@@ -211,19 +211,20 @@ is a boot for `authorization:check`, which reports every issue while the package
   `database.connections`, or, when it is null or empty, `database.default` must. Each is read from the configuration as
   it stands when the application boots, and nothing is connected to.
 - `cache.prefix` is a string that is not empty, and `cache.ttl` a whole number of seconds of at least 1.
-- `hierarchy.enabled` and `rank.enabled` are switches, checked as `gate.enabled` is.
+- `hierarchy.enabled` and `rank.enabled` are switches, checked as `gate.enabled` is. `rank.peer_managed_roles` is a list
+  of entries each setting exactly `name`, a non-empty string, and `guard`, a non-empty string or null.
 
 A setting the package reads after boot is read through the same checks, so one changed at run time (by `config()->set()`
 in a test, a queue worker or an Octane request) is refused with the same exception when it is read, never read as its
 default, cast or skipped. That covers the policy limits, the query scoping limits, the bulk chunk size, the
 administration limits, the access reviews' limit, usage tracking, the break-glass settings (through
-`Config\BreakGlassConfigValidator::read()`), `cache.ttl` and `cache.prefix`, the three switches, the permission enums
-and providers, `application_access` (an entry for an application that is not a permission name, null among it, is
-refused rather than opening the application), `session.scopes`, `context.keys` and `context.sources`, the attribute
-providers, `grant_hooks` and `events.decisions`, whose sensitive actions are checked after boot for their type only. A
-block on the way to a setting that is not an array is refused too, rather than read as one that leaves the setting out.
-A setting read on every check is read with a few array lookups and plain comparisons, so the checks add next to nothing
-to a request.
+`Config\BreakGlassConfigValidator::read()`), `cache.ttl` and `cache.prefix`, the three switches,
+`rank.peer_managed_roles`, the permission enums and providers, `application_access` (an entry for an application that is
+not a permission name, null among it, is refused rather than opening the application), `session.scopes`, `context.keys`
+and `context.sources`, the attribute providers, `grant_hooks` and `events.decisions`, whose sensitive actions are
+checked after boot for their type only. A block on the way to a setting that is not an array is refused too, rather than
+read as one that leaves the setting out. A setting read on every check is read with a few array lookups and plain
+comparisons, so the checks add next to nothing to a request.
 
 The names are checked after boot for their type only. A table name, a model class or `defaults.guard` that is not a
 string, or is empty, is refused with the same exception, and so is a `tables.prefix` that is not a string, a

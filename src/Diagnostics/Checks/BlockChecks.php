@@ -15,6 +15,7 @@ use SineMacula\Laravel\Authorization\Config\IntegerSetting;
 use SineMacula\Laravel\Authorization\Config\NamedEntryConfigValidator;
 use SineMacula\Laravel\Authorization\Config\PolicyConfigValidator;
 use SineMacula\Laravel\Authorization\Config\QueryScopingConfigValidator;
+use SineMacula\Laravel\Authorization\Config\RankConfigValidator;
 use SineMacula\Laravel\Authorization\Config\ReviewConfigValidator;
 use SineMacula\Laravel\Authorization\Config\SwitchConfigValidator;
 use SineMacula\Laravel\Authorization\Config\UsageConfigValidator;
@@ -100,13 +101,21 @@ final readonly class BlockChecks
     private function switch(string $switch): void
     {
         $path  = "authorization.{$switch}";
-        $block = $this->read($path, $this->blockOf($path), SwitchConfigValidator::KEYS);
+        $block = $this->read($path, $this->blockOf($path), SwitchConfigValidator::keys($switch));
 
         if ($block === null) {
             return;
         }
 
         $this->collector->verify("{$path}.enabled", static fn (): bool => SwitchConfigValidator::enabled($switch, $block));
+
+        if ($switch !== 'rank') {
+            return;
+        }
+
+        $roles = ConfigBlock::entry($block, RankConfigValidator::PEER_MANAGED_ROLES, []);
+
+        $this->collector->verify("{$path}." . RankConfigValidator::PEER_MANAGED_ROLES, static fn (): array => RankConfigValidator::roles($roles));
     }
 
     /**

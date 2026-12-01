@@ -674,10 +674,19 @@ return [
     | delegated administration weighs it beside every other check. Only true
     | or false is accepted: any other value is refused at boot.
     |
+    | `peer_managed_roles` lists platform roles, each by its `name` and its
+    | `guard` (null for a guard-agnostic role), whose holders may grant the
+    | role to, and revoke it from, a grantee of their own rank, where strict
+    | seniority would refuse. The actor must hold that role itself, by an
+    | ordinary live grant in the grant's tenant and application; a role a
+    | tenant owns never qualifies, and every other check still applies.
+    | Keeping a last holder is the application's job. Empty by default.
+    |
     */
 
     'rank' => [
-        'enabled' => env('AUTHORIZATION_RANK_ENABLED', true),
+        'enabled'            => env('AUTHORIZATION_RANK_ENABLED', true),
+        'peer_managed_roles' => [],
     ],
 
     /*
