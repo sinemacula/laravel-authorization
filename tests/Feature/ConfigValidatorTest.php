@@ -32,6 +32,7 @@ use SineMacula\Laravel\Authorization\Contracts\GrantHook;
 use SineMacula\Laravel\Authorization\Contracts\IdentityDirectory;
 use SineMacula\Laravel\Authorization\Contracts\PermissionProvider;
 use SineMacula\Laravel\Authorization\Contracts\ResourceTenantResolver;
+use SineMacula\Laravel\Authorization\Contracts\RoleProvider;
 use SineMacula\Laravel\Authorization\Contracts\SessionPolicySource;
 use SineMacula\Laravel\Authorization\Contracts\SubjectResolver;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
@@ -47,6 +48,7 @@ use SineMacula\Laravel\Authorization\Resolvers\NoResourceTenant;
 use SineMacula\Laravel\Authorization\Resolvers\NoSessionPolicy;
 use SineMacula\Laravel\Authorization\Resolvers\RefusingRequirementChecker;
 use Tests\Concerns\ReadsRefusedSettings;
+use Tests\Feature\Stubs\ConfigurableRoleProvider;
 use Tests\Feature\Stubs\ConflictingResourceAttributes;
 use Tests\Feature\Stubs\Contracts\PermissionEnumInterface;
 use Tests\Feature\Stubs\CustomPermission;
@@ -269,8 +271,8 @@ final class ConfigValidatorTest extends TestCase
     public static function blockProvider(): iterable
     {
         $blocks = [
-            'models', 'tables', 'defaults', 'permission_enums', 'permission_providers', 'gate', 'policies', 'query_scoping', 'bulk', 'context', 'attributes',
-            'application_access', 'session', 'cache', 'hierarchy', 'rank', 'administration', 'reviews', 'usage', 'break_glass', 'events', 'grant_hooks',
+            'models', 'tables', 'defaults', 'permission_enums', 'permission_providers', 'role_providers', 'gate', 'policies', 'query_scoping', 'bulk', 'context',
+            'attributes', 'application_access', 'session', 'cache', 'hierarchy', 'rank', 'administration', 'reviews', 'usage', 'break_glass', 'events', 'grant_hooks',
         ];
 
         foreach ($blocks as $key) {
@@ -935,6 +937,56 @@ final class ConfigValidatorTest extends TestCase
     {
         $config                         = $this->authorizationConfig();
         $config['permission_providers'] = $providers;
+
+        $this->assertRejected(fn () => ConfigValidator::validate($config, $this->container()), $key, $reason);
+    }
+
+    /**
+     * A list of classes implementing the `RoleProvider` contract passes
+     * validation, and the list is returned as it is.
+     *
+     * @return void
+     */
+    public function testRoleProvidersImplementingTheContractPass(): void
+    {
+        $config                   = $this->authorizationConfig();
+        $config['role_providers'] = [ConfigurableRoleProvider::class];
+
+        ConfigValidator::validate($config, $this->container());
+
+        self::assertSame([ConfigurableRoleProvider::class], ConfigValidator::roleProviders([ConfigurableRoleProvider::class]));
+    }
+
+    /**
+     * Provide `role_providers` values the validation refuses, with the key and
+     * the reason each is refused under.
+     *
+     * @return iterable<string, array{mixed, string, string}>
+     */
+    public static function invalidRoleProviderProvider(): iterable
+    {
+        $notAProvider = 'class \'' . StubPermissionProvider::class . '\' does not implement ' . RoleProvider::class . '.';
+
+        yield 'an empty entry' => [[ConfigurableRoleProvider::class, ''], 'authorization.role_providers.1', 'entry must be a non-empty class-string.'];
+        yield 'a missing class' => [['Missing\Provider'], 'authorization.role_providers.0', 'class \'Missing\Provider\' does not exist.'];
+        yield 'a permission provider' => [[StubPermissionProvider::class], 'authorization.role_providers.0', $notAProvider];
+        yield 'a string' => ['x', 'authorization.role_providers', 'expected an array of class names, got string.'];
+    }
+
+    /**
+     * A `role_providers` value that is not a list of classes implementing the
+     * contract is refused at boot, naming the entry or the list.
+     *
+     * @param  mixed  $providers
+     * @param  string  $key
+     * @param  string  $reason
+     * @return void
+     */
+    #[DataProvider('invalidRoleProviderProvider')]
+    public function testInvalidRoleProvidersAreRejected(mixed $providers, string $key, string $reason): void
+    {
+        $config                   = $this->authorizationConfig();
+        $config['role_providers'] = $providers;
 
         $this->assertRejected(fn () => ConfigValidator::validate($config, $this->container()), $key, $reason);
     }
