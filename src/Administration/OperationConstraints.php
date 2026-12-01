@@ -70,7 +70,10 @@ use SineMacula\Laravel\Authorization\Support\ResourceReference;
  *   would give it, or the change is refused as `administration.rank`, or
  *   `administration.rank_uncomparable` when either side's rank, or the reach,
  *   cannot be read (see `RankComparison`); a change that changes nothing
- *   included, so the refusal never depends on what the grantee holds;
+ *   included, so the refusal never depends on what the grantee holds; equal
+ *   rank passes only for a grant or revocation of a role listed under
+ *   `authorization.rank.peer_managed_roles` that the actor holds (see
+ *   `PeerAdministration`);
  * - **self**: a change to the actor itself, its principal or its identity, that
  *   may widen authority is refused as `administration.self` unless
  *   `authorization:administration.self` is also allowed on the operation, at
@@ -238,8 +241,9 @@ final class OperationConstraints
     /**
      * Return `administration.rank_uncomparable` or `administration.rank` when
      * the actor is not strictly senior to the grantee, as the grant would leave
-     * it, anywhere the change reaches; a change to the actor itself is weighed
-     * by the self rule instead (see `self()`).
+     * it, anywhere the change reaches, unless it is a peer-managed role's grant
+     * or revocation at equal rank (see `PeerAdministration`); a change to the
+     * actor itself is weighed by the self rule instead (see `self()`).
      *
      * @param  \SineMacula\Laravel\Authorization\Administration\OperationResource  $operation
      * @param  \SineMacula\Laravel\Authorization\Administration\OperationChange  $change
@@ -260,9 +264,10 @@ final class OperationConstraints
         $ranks = self::ranks($operation, $change, $checks->subject);
 
         return match (true) {
-            $ranks === null                             => DecisionReason::ADMINISTRATION_RANK_UNCOMPARABLE,
-            $ranks[0] !== null && $ranks[0] < $ranks[1] => null,
-            default                                     => DecisionReason::ADMINISTRATION_RANK,
+            $ranks === null                                                                                     => DecisionReason::ADMINISTRATION_RANK_UNCOMPARABLE,
+            $ranks[0] !== null      && $ranks[0] < $ranks[1]                                                    => null,
+            $ranks[0] === $ranks[1] && PeerAdministration::isPeerManaged($operation, $change, $checks->subject) => null,
+            default                                                                                             => DecisionReason::ADMINISTRATION_RANK,
         };
     }
 

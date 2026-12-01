@@ -249,22 +249,23 @@ final readonly class ResourceShape
         return match (true) {
             $kind === null               || ($name === $tenancy->typeColumn && $kind !== ColumnKind::STRING) => RefusalReason::COLUMN_TYPE,
             $model->hasGetMutator($name) || $model->hasAttributeGetMutator($name)                            => RefusalReason::COLUMN_ACCESSOR,
-            !self::isRawCast($model, $name, $isKey ? $kind : null)                                           => RefusalReason::COLUMN_CAST,
+            !self::isRawCast($model, $name, $kind, $isKey)                                                   => RefusalReason::COLUMN_CAST,
             default                                                                                          => null,
         };
     }
 
     /**
      * Determine whether a column's cast leaves it as `check()` compares it:
-     * none at all, or, for the key, its own kind's (an integer key's integer
-     * cast, a string or uuid key's string cast).
+     * none at all, a string cast on a string or uuid column, or, for the key
+     * alone, an integer cast on an integer column.
      *
      * @param  \Illuminate\Database\Eloquent\Model  $model
      * @param  string  $column
-     * @param  \SineMacula\Laravel\Authorization\Query\Enums\ColumnKind|null  $keyKind
+     * @param  \SineMacula\Laravel\Authorization\Query\Enums\ColumnKind|null  $kind
+     * @param  bool  $isKey
      * @return bool
      */
-    private static function isRawCast(Model $model, string $column, ?ColumnKind $keyKind): bool
+    private static function isRawCast(Model $model, string $column, ?ColumnKind $kind, bool $isKey): bool
     {
         $cast = $model->getCasts()[$column] ?? null;
 
@@ -274,7 +275,7 @@ final readonly class ResourceShape
 
         $cast = \strtolower($cast);
 
-        return $keyKind === ColumnKind::INTEGER ? \in_array($cast, ['int', 'integer'], true) : $keyKind !== null && $cast === 'string';
+        return $kind === ColumnKind::INTEGER ? $isKey && \in_array($cast, ['int', 'integer'], true) : $cast === 'string';
     }
 
     /**
