@@ -151,7 +151,8 @@ final class RootChecksTest extends TestCase
     /**
      * The names the configuration gives a connection, a log channel and the
      * default guard are each checked against the application's own
-     * configuration, and each permission provider and model on its own.
+     * configuration, and each permission and role provider and model on its
+     * own.
      *
      * @return void
      */
@@ -164,12 +165,14 @@ final class RootChecksTest extends TestCase
             ['authorization.models.extra', 'unknown_key'],
             ['authorization.models.role', 'unknown_class'],
             ['authorization.permission_providers.0', 'unknown_class'],
+            ['authorization.role_providers.0', 'unknown_class'],
         ], $this->issues([
             'connection'           => 'nowhere',
             'defaults'             => ['guard' => 'nowhere'],
             'log_channel'          => 'nowhere',
             'models'               => ['role' => 'Missing\Model', 'extra' => 'x'],
             'permission_providers' => ['Missing\Provider'],
+            'role_providers'       => ['Missing\Provider'],
         ]));
     }
 

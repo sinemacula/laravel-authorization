@@ -143,13 +143,17 @@ php artisan authorization:sync
     - **stale**: a row no enum or provider declares, not marked system. Listed as **prune** under `--prune`.
     - **protected**: a system row that is stale, or declared with a different description or category.
     - **unchanged**: declared, with a row that already matches.
-5. Unless this is a dry run, insert the additions, update the differing rows and, under `--prune`, delete the stale
-   rows, each through the model.
-6. Commit, dispatching the operation's events, then list every row with its action, ordered by action, then name,
+5. With `role_providers` set, read and check the declared roles (`RoleCatalogue`) before the transaction, and build
+   the role diff (`RoleDiffBuilder`) after the permission diff; see [Declared roles](#declared-roles).
+6. Unless this is a dry run, insert the additions, update the differing rows and, under `--prune`, delete the stale
+   rows, each through the model, then write the declared roles (`RoleCatalogueWriter`).
+7. Commit, dispatching the operation's events, then list every row with its action, ordered by action, then name,
    then guard (guard-agnostic first).
 
 The JSON output carries `dry_run`, `prune`, a `summary` with a count for each of the six actions, and `permissions`,
-one entry per row with its `action`, `name`, `guard`, `description` and `category`.
+one entry per row with its `action`, `name`, `guard`, `description` and `category`, then `role_summary` and `roles`,
+one entry per role with its `action`, `id`, `name`, `guard`, `rank`, `description`, and the names of the permissions
+it is to be granted (`grant`) and revoked (`revoke`).
 
 ### Exit Codes
 
@@ -157,7 +161,8 @@ one entry per row with its `action`, `name`, `guard`, `description` and `categor
 |------|----------------------------------------------------------------------------------------------------------|
 | 0    | Success, including a dry run that finds nothing to add, update or prune                                  |
 | 1    | `--dry-run` found something to add, update or (under `--prune`) prune, so CI can detect drift            |
-| 2    | A fatal error: an invalid catalogue or configuration, an unknown format, or a failed write (rolled back) |
+| 2    | A fatal error: an invalid catalogue or configuration, a declared role the stored roles conflict with, an |
+|      | unknown format, or a failed write (rolled back)                                                          |
 
 A stale row is drift only under `--prune`, since without it the sync would leave the row alone; run
 `--dry-run --prune` in CI to fail on stale rows too.
@@ -175,6 +180,33 @@ A stale row is drift only under `--prune`, since without it the sync would leave
 - The sync never changes a row's name, guard, system flag or tenant columns. Renaming a case adds a new permission and
   reports the old one as stale.
 
+## Declared roles
+
+Classes implementing `RoleProvider`, listed in `authorization.role_providers`, declare the platform's built-in roles as
+`RoleDefinition`s: a stable lower-case UUID, a name, the names of the declared permissions the role carries directly,
+and an optional guard, rank and description. With none configured the sync reads and lists no roles.
+
+1. **Every declaration is checked before anything is written.** A lower-case UUID id, a valid role name, a guard that is
+   null or non-empty, no id or name and guard declared twice, and every permission declared under the role's guard or
+   guard-agnostic. A failure is `InvalidRoleCatalogueException`, exit code 2.
+2. **The id is the identity.** A declaration with no row of its id creates a platform system role under it; one whose
+   row's name, rank or description differs updates the row in place, so a declaration renamed in code renames the role.
+3. **The sync never adopts a role.** A declaration whose id belongs to a tenant's role or to a role that is not a system
+   role, whose guard differs from its row's, whose name and guard another platform role holds, or whose name a tenant
+   role holds for an overlapping guard (which the role observer would refuse) fails the sync before anything is written.
+   Adopting a role, or changing a role's guard, is a migration of the application's own.
+4. **A declared role carries exactly the declared permissions, forever.** A missing one is granted, an expiring or
+   expired grant made permanent, and one the declaration leaves out revoked. Permissions are compared by name and guard,
+   so a dry run compares them before the catalogue is written. The declared roles' rows, and the permissions they carry,
+   are read under a row lock, so they hold until the sync commits. Inherited permissions, parents, policies and the
+   role's grants to its holders are left alone.
+5. **Undeclared system roles are reported, never changed.** A platform system role no provider declares is listed as
+   `undeclared`, with or without `--prune`, and is not drift: the sync cannot tell a role declared once from one made by
+   hand.
+6. **Every change is an override.** A declared role is a system role, so each change to it, its permissions included,
+   goes through `forceSystem()` and is reported with `SystemOverrideUsed`, in the sync's operation. A role that matches
+   is not written and dispatches nothing.
+
 ## Implementation Anchors
 
 - Contract: `src/Contracts/PermissionEnum.php`, `src/Contracts/PermissionProvider.php`
@@ -187,6 +219,9 @@ A stale row is drift only under `--prune`, since without it the sync would leave
 - Declared rule: `src/Support/DeclaredPermissions.php`, held by policies and by every permission the services create,
   rename or grant; refusal: `src/Exceptions/UndeclaredPermissionException.php`
 - Diff: `src/Console/Support/PermissionDiffBuilder.php`, `src/Console/Support/PermissionDiff.php`
+- Declared roles: `src/Contracts/RoleProvider.php`, `src/Support/RoleDefinition.php`, `src/Support/RoleCatalogue.php`,
+  `src/Console/Support/RoleDiffBuilder.php`, `src/Console/Support/RoleDiff.php`, `src/Console/Support/RoleChange.php`,
+  `src/Console/Support/RoleCatalogueWriter.php`, `src/Exceptions/InvalidRoleCatalogueException.php`
 - Command: `src/Console/SyncPermissionsCommand.php`
 - Exception: `src/Exceptions/InvalidPermissionCatalogueException.php`
 - Actor option: `src/Console/Support/ActorOption.php`
@@ -204,12 +239,14 @@ A stale row is drift only under `--prune`, since without it the sync would leave
 - `tests/Feature/DeclaredPermissionsTest.php`, and the undeclared-name tests of `PermissionServiceTest`,
   `RoleServiceTest`, `GrantServiceTest`, `MigrateSpatieCommandTest` and `DelegatedDefinitionsTest`.
 - `tests/Feature/ConfigValidatorTest.php`: enums backed by integers are refused at boot.
+- `tests/Feature/RoleCatalogueTest.php`, `tests/Feature/RoleDiffBuilderTest.php`,
+  `tests/Feature/RoleCatalogueWriterTest.php`, and the role tests of `SyncPermissionsCommandTest`.
 
 ## Change Triggers
 
 Update this note when any of the following changes:
 
-- The `#[Permission]` attribute or `PermissionDefinition` gains or loses a field.
+- The `#[Permission]` attribute, `PermissionDefinition` or `RoleDefinition` gains or loses a field.
 - An action is added or changes meaning, or the exit codes change.
 - Pruning moves to the services, or the treatment of system or tenant-owned rows changes.
 - A permission nothing declares becomes creatable or grantable, or the declared rule changes.
