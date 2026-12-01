@@ -18,6 +18,7 @@ use SineMacula\Laravel\Authorization\Administration\OperationResource;
 use SineMacula\Laravel\Authorization\Contracts\GrantHook;
 use SineMacula\Laravel\Authorization\Database\BreakGlassActivations;
 use SineMacula\Laravel\Authorization\Enums\BreakGlassRefusal;
+use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
 use SineMacula\Laravel\Authorization\Enums\GrantTarget;
 use SineMacula\Laravel\Authorization\Enums\WideningReason;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
@@ -34,6 +35,7 @@ use SineMacula\Laravel\Authorization\Exceptions\GrantRefusedException;
 use SineMacula\Laravel\Authorization\Exceptions\GrantScopeMismatchException;
 use SineMacula\Laravel\Authorization\Exceptions\InvalidGranteeException;
 use SineMacula\Laravel\Authorization\Exceptions\RoleExclusionConflictException;
+use SineMacula\Laravel\Authorization\Exceptions\RoleGrantLimitException;
 use SineMacula\Laravel\Authorization\Exceptions\UnknownRoleException;
 use SineMacula\Laravel\Authorization\Facades\Authorization;
 use SineMacula\Laravel\Authorization\Hooks\ProposedGrant;
@@ -431,6 +433,31 @@ final class BreakGlassServiceTest extends TestCase
         self::assertSame(0, BreakGlassActivation::query()->count());
 
         self::service()->activate($user, $owned, new GrantScope(self::tenant('acct1')), 10, 'incident');
+
+        self::assertSame(1, BreakGlassActivation::query()->count());
+    }
+
+    /**
+     * A role is activated only where its declared limits allow, as it is
+     * granted.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testARoleIsActivatedOnlyWhereItsLimitsAllow(): void
+    {
+        $user = StubGrantee::query()->create(['id' => 'user-1']);
+
+        self::emergencyRole(self::ACTION)->forceFill(['placement' => GrantPlacement::ROOT_TENANT])->save();
+
+        $refusal = self::refusalOf(static fn () => self::activateFor($user, scope: new GrantScope(self::tenant('acct1'))));
+
+        self::assertInstanceOf(RoleGrantLimitException::class, $refusal);
+        self::assertSame(DecisionReason::ADMINISTRATION_PLACEMENT, $refusal->getReason());
+        self::assertSame(0, BreakGlassActivation::query()->count());
+
+        self::activateFor($user, scope: new GrantScope(self::tenant('org1')));
 
         self::assertSame(1, BreakGlassActivation::query()->count());
     }

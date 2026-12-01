@@ -4,6 +4,8 @@ declare(strict_types = 1);
 
 namespace SineMacula\Laravel\Authorization\Console\Support;
 
+use SineMacula\Laravel\Authorization\Enums\GranteeKind;
+use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
 use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Support\RoleDefinition;
 
@@ -53,7 +55,23 @@ final readonly class RoleChange
         return $row === null
             || $row->name        !== $definition->name
             || $row->rank        !== $definition->rank
-            || $row->description !== $definition->description;
+            || $row->description !== $definition->description
+            || $this->changesLimits();
+    }
+
+    /**
+     * Determine whether the declaration limits the role otherwise than its row
+     * does, no limit stored counting as any.
+     *
+     * @return bool
+     */
+    public function changesLimits(): bool
+    {
+        $row        = $this->row;
+        $definition = $this->definition;
+
+        return $row !== null
+            && (($row->placement ?? GrantPlacement::ANY) !== $definition->placement || ($row->grantees ?? GranteeKind::ANY) !== $definition->grantees);
     }
 
     /**

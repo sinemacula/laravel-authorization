@@ -31,6 +31,7 @@ use SineMacula\Laravel\Authorization\Services\Support\ActivationEnds;
 use SineMacula\Laravel\Authorization\Services\Support\GrantChanges;
 use SineMacula\Laravel\Authorization\Services\Support\GrantScopes;
 use SineMacula\Laravel\Authorization\Services\Support\StoredRecords;
+use SineMacula\Laravel\Authorization\Support\GrantLimits;
 use SineMacula\Laravel\Authorization\Support\GrantScope;
 use SineMacula\Laravel\Authorization\Support\Operation;
 use SineMacula\Laravel\Authorization\Support\OperationScope;
@@ -360,8 +361,9 @@ final class BreakGlassService
 
     /**
      * Refuse the role where the grantee may not hold it, as a grant of it is
-     * refused: outside the tenant that owns it and the tenants below, or under
-     * another guard.
+     * refused: outside the tenant that owns it and the tenants below, under
+     * another guard, or where, or to a grantee, its stored grant limits do not
+     * allow.
      *
      * @param  \Illuminate\Database\Eloquent\Model  $grantee
      * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
@@ -371,10 +373,12 @@ final class BreakGlassService
      * @throws \SineMacula\Laravel\Authorization\Exceptions\GrantScopeMismatchException
      * @throws \SineMacula\Laravel\Authorization\Exceptions\GranteeGuardMismatchException
      * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidTenantColumnsException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\RoleGrantLimitException
      */
     private static function assertHoldable(Model $grantee, Role $role, GrantScope $scope): void
     {
         GrantScopes::assertGrantableIn(GrantTarget::ROLE, $role, $scope->tenant);
+        GrantLimits::assert(Reference::of($grantee), [[$role, $scope]]);
         RoleParity::assertGrantable(GrantTarget::ROLE->value, $role, GrantChanges::guard($grantee));
     }
 

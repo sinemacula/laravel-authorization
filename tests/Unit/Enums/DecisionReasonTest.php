@@ -22,14 +22,14 @@ use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
 final class DecisionReasonTest extends TestCase
 {
     /**
-     * The enum defines exactly the twenty-two denial reasons, in declaration
+     * The enum defines exactly the twenty-four denial reasons, in declaration
      * order, the administration constraints' last, the refusal of a mutation
-     * while a preview is evaluated after them: an allowed check carries no
-     * reason, so there is no allow case.
+     * while a preview is evaluated and the role grant limits after them: an
+     * allowed check carries no reason, so there is no allow case.
      *
      * @return void
      */
-    public function testExactlyTwentyTwoCases(): void
+    public function testExactlyTwentyFourCases(): void
     {
         self::assertSame(
             [
@@ -55,6 +55,8 @@ final class DecisionReasonTest extends TestCase
                 DecisionReason::ADMINISTRATION_IMPERSONATING,
                 DecisionReason::ADMINISTRATION_CONFLICT,
                 DecisionReason::ADMINISTRATION_PREVIEWING,
+                DecisionReason::ADMINISTRATION_PLACEMENT,
+                DecisionReason::ADMINISTRATION_GRANTEE,
             ],
             DecisionReason::cases(),
         );
@@ -89,6 +91,8 @@ final class DecisionReasonTest extends TestCase
         self::assertSame('administration.impersonating', DecisionReason::ADMINISTRATION_IMPERSONATING->value);
         self::assertSame('administration.conflict', DecisionReason::ADMINISTRATION_CONFLICT->value);
         self::assertSame('administration.previewing', DecisionReason::ADMINISTRATION_PREVIEWING->value);
+        self::assertSame('administration.placement', DecisionReason::ADMINISTRATION_PLACEMENT->value);
+        self::assertSame('administration.grantee', DecisionReason::ADMINISTRATION_GRANTEE->value);
     }
 
     /**
@@ -133,6 +137,8 @@ final class DecisionReasonTest extends TestCase
         self::assertSame('it is made while impersonating', DecisionReason::ADMINISTRATION_IMPERSONATING->label());
         self::assertSame('what it was decided on changed before it was written', DecisionReason::ADMINISTRATION_CONFLICT->label());
         self::assertSame('it is made while a preview is evaluated', DecisionReason::ADMINISTRATION_PREVIEWING->label());
+        self::assertSame('the role may not be granted there', DecisionReason::ADMINISTRATION_PLACEMENT->label());
+        self::assertSame('the role may not be granted to that grantee', DecisionReason::ADMINISTRATION_GRANTEE->label());
     }
 
     /**

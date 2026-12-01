@@ -17,6 +17,8 @@ use SineMacula\Laravel\Authorization\Concerns\ValidatesAuthorizationName;
 use SineMacula\Laravel\Authorization\Config\TableNames;
 use SineMacula\Laravel\Authorization\Contracts\SupportsPolicies;
 use SineMacula\Laravel\Authorization\Database\AuthorizationConnection;
+use SineMacula\Laravel\Authorization\Enums\GranteeKind;
+use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
 use SineMacula\Laravel\Authorization\Exceptions\SystemRoleProtectedException;
 use SineMacula\Laravel\Authorization\Observers\RoleObserver;
 
@@ -41,6 +43,8 @@ use SineMacula\Laravel\Authorization\Observers\RoleObserver;
  * @property int|null $rank
  * @property string|null $tenant_type
  * @property string|null $tenant_id
+ * @property \SineMacula\Laravel\Authorization\Enums\GrantPlacement|null $placement
+ * @property \SineMacula\Laravel\Authorization\Enums\GranteeKind|null $grantees
  *
  * @inheritable
  *
@@ -129,6 +133,8 @@ class Role extends Model implements SupportsPolicies
             'rank'        => 'integer',
             'tenant_type' => 'string',
             'tenant_id'   => 'string',
+            'placement'   => GrantPlacement::class,
+            'grantees'    => GranteeKind::class,
         ];
     }
 

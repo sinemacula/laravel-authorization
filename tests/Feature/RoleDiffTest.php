@@ -7,6 +7,8 @@ namespace Tests\Feature;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Console\Support\RoleChange;
 use SineMacula\Laravel\Authorization\Console\Support\RoleDiff;
+use SineMacula\Laravel\Authorization\Enums\GranteeKind;
+use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Support\PermissionDefinition;
@@ -35,17 +37,41 @@ final class RoleDiffTest extends TestCase
      */
     public function testListsAndCountsEveryRoleByAction(): void
     {
-        $add       = new RoleChange(new RoleDefinition('a', 'admin', ['posts:edit'], 'web', 1, 'Administers'), null, [new PermissionDefinition('posts:edit')], []);
+        $admin     = new RoleDefinition('a', 'admin', ['posts:edit'], 'web', 1, 'Administers', GrantPlacement::ROOT_TENANT, GranteeKind::NON_MACHINE);
+        $add       = new RoleChange($admin, null, [new PermissionDefinition('posts:edit')], []);
         $update    = new RoleChange(new RoleDefinition('b', 'editor'), new Role(['name' => 'editor']), [], [new Permission(['name' => 'posts:purge'])]);
         $unchanged = new RoleChange(new RoleDefinition('c', 'viewer'), new Role(['name' => 'viewer']), [], []);
-        $row       = (new Role)->forceFill(['id' => 'd', 'name' => 'owner', 'guard' => 'api', 'rank' => 0, 'description' => 'Owns']);
+        $row       = (new Role)->forceFill(['id' => 'd', 'name' => 'owner', 'guard' => 'api', 'rank' => 0, 'description' => 'Owns', 'placement' => GrantPlacement::PLATFORM]);
         $diff      = new RoleDiff([$add], [$update], [$row], [$unchanged]);
+        $defaults  = [
+            'action'      => '',
+            'id'          => '',
+            'name'        => '',
+            'guard'       => null,
+            'rank'        => null,
+            'description' => null,
+            'placement'   => 'any',
+            'grantees'    => 'any',
+            'grant'       => [],
+            'revoke'      => [],
+        ];
+        $entry = static fn (array $values): array => \array_replace($defaults, $values);
 
         self::assertSame([
-            ['action' => 'add', 'id' => 'a', 'name' => 'admin', 'guard' => 'web', 'rank' => 1, 'description' => 'Administers', 'grant' => ['posts:edit'], 'revoke' => []],
-            ['action' => 'update', 'id' => 'b', 'name' => 'editor', 'guard' => null, 'rank' => null, 'description' => null, 'grant' => [], 'revoke' => ['posts:purge']],
-            ['action' => 'undeclared', 'id' => 'd', 'name' => 'owner', 'guard' => 'api', 'rank' => 0, 'description' => 'Owns', 'grant' => [], 'revoke' => []],
-            ['action' => 'unchanged', 'id' => 'c', 'name' => 'viewer', 'guard' => null, 'rank' => null, 'description' => null, 'grant' => [], 'revoke' => []],
+            $entry([
+                'action'      => 'add',
+                'id'          => 'a',
+                'name'        => 'admin',
+                'guard'       => 'web',
+                'rank'        => 1,
+                'description' => 'Administers',
+                'placement'   => 'root_tenant',
+                'grantees'    => 'non_machine',
+                'grant'       => ['posts:edit'],
+            ]),
+            $entry(['action' => 'update', 'id' => 'b', 'name' => 'editor', 'revoke' => ['posts:purge']]),
+            $entry(['action' => 'undeclared', 'id' => 'd', 'name' => 'owner', 'guard' => 'api', 'rank' => 0, 'description' => 'Owns', 'placement' => 'platform']),
+            $entry(['action' => 'unchanged', 'id' => 'c', 'name' => 'viewer']),
         ], $diff->entries());
 
         self::assertSame(['add' => 1, 'update' => 1, 'undeclared' => 1, 'unchanged' => 1], $diff->summary());

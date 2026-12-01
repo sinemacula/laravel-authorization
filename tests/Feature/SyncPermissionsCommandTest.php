@@ -658,8 +658,8 @@ final class SyncPermissionsCommandTest extends TestCase
 
         $output = Artisan::output();
 
-        self::assertMatchesRegularExpression('/\|\s+Action\s+\|\s+Role\s+\|\s+Guard\s+\|\s+Rank\s+\|\s+Grant\s+\|\s+Revoke\s+\|/', $output);
-        self::assertMatchesRegularExpression('/\|\s+add\s+\|\s+admin\s+\|\s+\(any\)\s+\|\s+1\s+\|\s+posts:create, posts:archive\s+\|\s+\|/', $output);
+        self::assertMatchesRegularExpression('/\|\s+Action\s+\|\s+Role\s+\|\s+Guard\s+\|\s+Rank\s+\|\s+Placement\s+\|\s+Grantees\s+\|\s+Grant\s+\|\s+Revoke\s+\|/', $output);
+        self::assertMatchesRegularExpression('/\|\s+add\s+\|\s+admin\s+\|\s+\(any\)\s+\|\s+1\s+\|\s+any\s+\|\s+any\s+\|\s+posts:create, posts:archive\s+\|\s+\|/', $output);
         self::assertStringContainsString('. Roles: add: 1, update: 0, undeclared: 0, unchanged: 0.', $output);
 
         $role = Role::query()->findOrFail(self::ROLE);

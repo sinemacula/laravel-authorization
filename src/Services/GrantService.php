@@ -26,6 +26,7 @@ use SineMacula\Laravel\Authorization\Services\Support\StoredRecords;
 use SineMacula\Laravel\Authorization\Services\Support\SyncPlan;
 use SineMacula\Laravel\Authorization\Services\Support\SystemRoleGuard;
 use SineMacula\Laravel\Authorization\Support\DeclaredPermissions;
+use SineMacula\Laravel\Authorization\Support\GrantLimits;
 use SineMacula\Laravel\Authorization\Support\GrantScope;
 use SineMacula\Laravel\Authorization\Support\InlinePolicies;
 use SineMacula\Laravel\Authorization\Support\Operation;
@@ -641,6 +642,8 @@ final class GrantService
 
             $actor?->authorizeIn($operation, ...\array_map($resource, $grants));
 
+            GrantLimits::assert($reference, $grants);
+
             $hooks->assertCovers(static fn (): array => \array_map($propose, $grants));
 
             $pairs   = ExclusionGuard::pairsFor($kind, \array_map(static fn (array $grant): string => GrantChanges::key($grant[0]), $grants));
@@ -822,6 +825,8 @@ final class GrantService
             $rows    = $actor === null ? [] : $sync->table->liveRows($sync->kept(), $now);
 
             $actor?->authorizeIn($operation, ...GrantChanges::ofSync($sync, $reference, $rows, $dropped, $expiresAt));
+
+            GrantLimits::assert($reference, \array_map(static fn (Model $model): array => [$model, $sync->written], $sync->keep));
 
             $hooks->assertCovers(static fn (): array => WideningPhase::additions($sync, $expiresAt, isLocked: true));
 

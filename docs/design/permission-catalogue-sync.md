@@ -150,10 +150,10 @@ php artisan authorization:sync
 7. Commit, dispatching the operation's events, then list every row with its action, ordered by action, then name,
    then guard (guard-agnostic first).
 
-The JSON output carries `dry_run`, `prune`, a `summary` with a count for each of the six actions, and `permissions`,
-one entry per row with its `action`, `name`, `guard`, `description` and `category`, then `role_summary` and `roles`,
-one entry per role with its `action`, `id`, `name`, `guard`, `rank`, `description`, and the names of the permissions
-it is to be granted (`grant`) and revoked (`revoke`).
+The JSON output carries `dry_run`, `prune`, a `summary` with a count for each of the six actions, and `permissions`, one
+entry per row with its `action`, `name`, `guard`, `description` and `category`, then `role_summary` and `roles`, one
+entry per role with its `action`, `id`, `name`, `guard`, `rank`, `description`, `placement`, `grantees`, and the names
+of the permissions it is to be granted (`grant`) and revoked (`revoke`).
 
 ### Exit Codes
 
@@ -184,13 +184,14 @@ A stale row is drift only under `--prune`, since without it the sync would leave
 
 Classes implementing `RoleProvider`, listed in `authorization.role_providers`, declare the platform's built-in roles as
 `RoleDefinition`s: a stable lower-case UUID, a name, the names of the declared permissions the role carries directly,
-and an optional guard, rank and description. With none configured the sync reads and lists no roles.
+and an optional guard, rank, description and grant limits. With none configured the sync reads and lists no roles.
 
 1. **Every declaration is checked before anything is written.** A lower-case UUID id, a valid role name, a guard that is
    null or non-empty, no id or name and guard declared twice, and every permission declared under the role's guard or
    guard-agnostic. A failure is `InvalidRoleCatalogueException`, exit code 2.
 2. **The id is the identity.** A declaration with no row of its id creates a platform system role under it; one whose
-   row's name, rank or description differs updates the row in place, so a declaration renamed in code renames the role.
+   row's name, rank, description or grant limits differ updates the row in place, so a declaration renamed in code
+   renames the role.
 3. **The sync never adopts a role.** A declaration whose id belongs to a tenant's role or to a role that is not a system
    role, whose guard differs from its row's, whose name and guard another platform role holds, or whose name a tenant
    role holds for an overlapping guard (which the role observer would refuse) fails the sync before anything is written.
@@ -206,6 +207,13 @@ and an optional guard, rank and description. With none configured the sync reads
 6. **Every change is an override.** A declared role is a system role, so each change to it, its permissions included,
    goes through `forceSystem()` and is reported with `SystemOverrideUsed`, in the sync's operation. A role that matches
    is not written and dispatches nothing.
+7. **A grant limit is never set over a grant that breaks it.** A declaration's `placement` (`any`, `platform`, `tenant`
+   or `root_tenant`, a tenant the bound tree gives no ancestors) and `grantees` (`any` or `non_machine`) are stored on
+   the role and weighed on every grant, sync and break-glass activation of it, trusted or delegated, against the row as
+   stored (see [Delegated administration](delegated-administration.md)). The sync never revokes a grant: a change of
+   limits that a live grant, or an unexpired activation, of the role breaks fails the sync with exit code 2, naming
+   them, before anything is written; revoke them first. Those grants are read under a row lock, and a grant reads the
+   limits under a shared lock, so neither is made past the other.
 
 ## Implementation Anchors
 
@@ -222,6 +230,8 @@ and an optional guard, rank and description. With none configured the sync reads
 - Declared roles: `src/Contracts/RoleProvider.php`, `src/Support/RoleDefinition.php`, `src/Support/RoleCatalogue.php`,
   `src/Console/Support/RoleDiffBuilder.php`, `src/Console/Support/RoleDiff.php`, `src/Console/Support/RoleChange.php`,
   `src/Console/Support/RoleCatalogueWriter.php`, `src/Exceptions/InvalidRoleCatalogueException.php`
+- Grant limits: `src/Enums/GrantPlacement.php`, `src/Enums/GranteeKind.php`, `src/Support/GrantLimits.php`,
+  `src/Console/Support/RoleLimitConflicts.php`, `src/Exceptions/RoleGrantLimitException.php`
 - Command: `src/Console/SyncPermissionsCommand.php`
 - Exception: `src/Exceptions/InvalidPermissionCatalogueException.php`
 - Actor option: `src/Console/Support/ActorOption.php`
@@ -241,6 +251,8 @@ and an optional guard, rank and description. With none configured the sync reads
 - `tests/Feature/ConfigValidatorTest.php`: enums backed by integers are refused at boot.
 - `tests/Feature/RoleCatalogueTest.php`, `tests/Feature/RoleDiffBuilderTest.php`,
   `tests/Feature/RoleCatalogueWriterTest.php`, and the role tests of `SyncPermissionsCommandTest`.
+- `tests/Feature/Support/GrantLimitsTest.php`, `tests/Feature/RoleLimitConflictsTest.php`, and the grant limit tests of
+  `GrantServiceTest`, `BreakGlassServiceTest` and `OperationConstraintsTest`.
 
 ## Change Triggers
 

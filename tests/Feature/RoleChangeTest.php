@@ -7,6 +7,8 @@ namespace Tests\Feature;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use SineMacula\Laravel\Authorization\Console\Support\RoleChange;
+use SineMacula\Laravel\Authorization\Enums\GranteeKind;
+use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Support\PermissionDefinition;
@@ -76,5 +78,25 @@ final class RoleChangeTest extends TestCase
         self::assertTrue((new RoleChange($definition, $row, [new PermissionDefinition('posts:edit')], []))->isChanged());
         self::assertTrue((new RoleChange($definition, $row, [], [new Permission(['name' => 'posts:edit'])]))->isChanged());
         self::assertFalse((new RoleChange($definition, $row, [], []))->isChanged());
+    }
+
+    /**
+     * A row's limits differ from the declared ones only when either differs, no
+     * limit stored counting as any; a role with no row changes no limits.
+     *
+     * @return void
+     */
+    public function testTheLimitsChangeWhenEitherDiffers(): void
+    {
+        $limited = new RoleDefinition(self::ID, 'admin', placement: GrantPlacement::ROOT_TENANT, grantees: GranteeKind::NON_MACHINE);
+        $free    = new RoleDefinition(self::ID, 'admin');
+        $row     = static fn (?GrantPlacement $placement, ?GranteeKind $grantees): Role => (new Role)->forceFill(['placement' => $placement, 'grantees' => $grantees]);
+
+        self::assertFalse((new RoleChange($free, $row(null, null), [], []))->changesLimits());
+        self::assertFalse((new RoleChange($free, $row(GrantPlacement::ANY, GranteeKind::ANY), [], []))->isChanged());
+        self::assertFalse((new RoleChange($limited, $row(GrantPlacement::ROOT_TENANT, GranteeKind::NON_MACHINE), [], []))->changesLimits());
+        self::assertTrue((new RoleChange($limited, $row(GrantPlacement::ROOT_TENANT, null), [], []))->changesLimits());
+        self::assertTrue((new RoleChange($limited, $row(null, GranteeKind::NON_MACHINE), [], []))->isChanged());
+        self::assertFalse((new RoleChange($limited, null, [], []))->changesLimits());
     }
 }
