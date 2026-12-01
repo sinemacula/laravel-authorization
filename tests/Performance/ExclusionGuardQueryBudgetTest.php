@@ -56,8 +56,9 @@ final class ExclusionGuardQueryBudgetTest extends TestCase
     /**
      * Whatever a grant of a role no pair touches writes, a new row, a later or
      * an earlier expiry or a re-armed grant, it costs the grant table's own
-     * queries and the walk up from the role, first; a permission grant costs
-     * its table's own queries and the permission's lookup, and reads no role.
+     * queries, the walk up from the role, first, and the read of the role's
+     * grant limits; a permission grant costs its table's own queries and the
+     * permission's lookup, and reads no role.
      *
      * @return void
      *
@@ -88,7 +89,7 @@ final class ExclusionGuardQueryBudgetTest extends TestCase
 
             $queries = self::queriesOf(static fn () => self::grants()->grantRole($user, $idle, $expiresAt));
 
-            self::assertCount($cost + 1, $queries, "The {$name} grant cost other queries:\n" . \implode("\n", $queries));
+            self::assertCount($cost + 2, $queries, "The {$name} grant cost other queries:\n" . \implode("\n", $queries));
             self::assertCount($cost, self::naming('authorizable_roles', $queries), $name);
             self::assertStringContainsString('role_exclusions', $queries[0], $name);
         }

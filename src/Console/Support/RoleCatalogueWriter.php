@@ -20,11 +20,12 @@ use SineMacula\Laravel\Authorization\Support\TenantChain;
  * operation and transaction, once the permission catalogue is written.
  *
  * A role is created as a platform system role under its declared id through the
- * configured role model, so its observer runs. A role's name, rank and
- * description, and the permissions it carries directly, are changed through
- * `forceSystem()`, so each change is reported with `SystemOverrideUsed`, and
- * each declared permission is granted forever, an expiring grant of it made
- * permanent. The events are dispatched once the sync commits.
+ * configured role model, so its observer runs. A role's name, rank, description
+ * and grant limits, and the permissions it carries directly, are changed
+ * through `forceSystem()`, so each change is reported with
+ * `SystemOverrideUsed`, and each declared permission is granted forever, an
+ * expiring grant of it made permanent. The events are dispatched once the sync
+ * commits.
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
@@ -58,7 +59,13 @@ final readonly class RoleCatalogueWriter
     private static function saved(RoleChange $change): Role
     {
         $definition = $change->definition;
-        $columns    = ['name' => $definition->name, 'rank' => $definition->rank, 'description' => $definition->description];
+        $columns    = [
+            'name'        => $definition->name,
+            'rank'        => $definition->rank,
+            'description' => $definition->description,
+            'placement'   => $definition->placement,
+            'grantees'    => $definition->grantees,
+        ];
 
         if ($change->row === null) {
             /** @var class-string<\SineMacula\Laravel\Authorization\Models\Role> $class */
@@ -71,7 +78,7 @@ final readonly class RoleCatalogueWriter
         }
 
         if ($change->changesRole()) {
-            $change->row->forceSystem()->fill($columns)->save();
+            $change->row->forceSystem()->forceFill($columns)->save();
         }
 
         return $change->row;

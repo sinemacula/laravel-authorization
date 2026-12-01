@@ -4,6 +4,8 @@ declare(strict_types = 1);
 
 namespace SineMacula\Laravel\Authorization\Console\Support;
 
+use SineMacula\Laravel\Authorization\Enums\GranteeKind;
+use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Support\PermissionDefinition;
@@ -12,12 +14,17 @@ use SineMacula\Laravel\Authorization\Support\PermissionDefinition;
  * The difference between the declared roles and the platform's roles.
  *
  * - `add`: declared, with no row of its id.
- * - `update`: declared, with a row whose name, rank, description or direct
- *   permissions differ.
+ * - `update`: declared, with a row whose name, rank, description, grant limits
+ *   or direct permissions differ.
  * - `undeclared`: a platform system role no provider declares; reported and
  *   never changed, since the sync cannot tell one declared once from one made
  *   by hand.
  * - `unchanged`: declared, with a row that already matches.
+ *
+ * @phpstan-type RoleEntry array{
+ *     action: string, id: string, name: string, guard: string|null, rank: int|null, description: string|null,
+ *     placement: string, grantees: string, grant: list<string>, revoke: list<string>
+ * }
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
@@ -54,7 +61,7 @@ final readonly class RoleDiff
      * List every role of the diff with its action, in the order the actions are
      * listed.
      *
-     * @return list<array{action: string, id: string, name: string, guard: string|null, rank: int|null, description: string|null, grant: list<string>, revoke: list<string>}>
+     * @return list<RoleEntry>
      */
     public function entries(): array
     {
@@ -81,7 +88,7 @@ final readonly class RoleDiff
      *
      * @param  string  $action
      * @param  \SineMacula\Laravel\Authorization\Console\Support\RoleChange|\SineMacula\Laravel\Authorization\Models\Role  $role
-     * @return array{action: string, id: string, name: string, guard: string|null, rank: int|null, description: string|null, grant: list<string>, revoke: list<string>}
+     * @return RoleEntry
      */
     private static function entry(string $action, Role|RoleChange $role): array
     {
@@ -94,6 +101,8 @@ final readonly class RoleDiff
             'guard'       => $described->guard,
             'rank'        => $described->rank,
             'description' => $described->description,
+            'placement'   => ($described->placement ?? GrantPlacement::ANY)->value,
+            'grantees'    => ($described->grantees ?? GranteeKind::ANY)->value,
             'grant'       => $role instanceof RoleChange ? \array_map(static fn (PermissionDefinition $permission): string => $permission->name, $role->grant) : [],
             'revoke'      => $role instanceof RoleChange ? \array_map(static fn (Permission $permission): string => $permission->name, $role->revoke) : [],
         ];

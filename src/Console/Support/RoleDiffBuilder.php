@@ -24,7 +24,9 @@ use SineMacula\Laravel\Authorization\Support\TenantChain;
  * platform role holds, or which takes a name a tenant role holds for an
  * overlapping guard, which the role observer would refuse, is refused with
  * `InvalidRoleCatalogueException`: the sync never adopts a role, and leaves a
- * guard change to a migration of the application's own.
+ * guard change to a migration of the application's own. A change of a role's
+ * grant limits that a live grant of it breaks is refused too (see
+ * `RoleLimitConflicts`).
  *
  * The permissions a row carries directly, live or expired, are compared with
  * the declared ones by name and guard, so a dry run compares them before the
@@ -72,6 +74,8 @@ final readonly class RoleDiffBuilder
         $undeclared = \array_values(\array_filter($platform, static fn (Role $row): bool => $row->is_system && !isset($byId[$row->id])));
 
         \usort($undeclared, static fn (Role $left, Role $right): int => \strcmp(self::keyOf($left), self::keyOf($right)));
+
+        RoleLimitConflicts::assertNone($update);
 
         return new RoleDiff($add, $update, $undeclared, $unchanged);
     }

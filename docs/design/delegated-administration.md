@@ -108,6 +108,9 @@ administration never grants anything it cannot justify.
 11. **Direct grants.** The administration stage (`Administration\OperationConstraints`) weighs every change to an
     identity or a principal (`Administration\OperationGrantee`), in order, each further check decided as the actor
     through every stage up to the allow but never through the stage again (`Administration\FurtherChecks`):
+    - **limits** (`Support\GrantLimits`): a grant or break-glass activation of a role whose declared grant limits do not
+      allow its tenant, or its grantee, is `administration.placement` or `administration.grantee`, before the rules
+      below; the services hold trusted calls to the same limits, read from the row as stored;
     - **scope** (`Administration\AdministeredScope`): the actor must administer the whole reach of a change that may
       widen authority, or it is `administration.scope`. The change decides its own action again in the grant's tenant,
       standing just below it for a subtree grant (`TenantScope::within(..., isBelow: true)`), so only authority that

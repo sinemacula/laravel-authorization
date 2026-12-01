@@ -82,6 +82,12 @@ enum DecisionReason: string
     /** A package mutation was asked for while a preview is evaluated, which no right allows. */
     case ADMINISTRATION_PREVIEWING = 'administration.previewing';
 
+    /** The role is granted in a tenant, or platform-wide, where its declaration does not allow it. */
+    case ADMINISTRATION_PLACEMENT = 'administration.placement';
+
+    /** The role is granted to a kind of grantee its declaration does not allow. */
+    case ADMINISTRATION_GRANTEE = 'administration.grantee';
+
     /** @var array<string, string> The short description of each reason, for explanations, keyed by its value. */
     private const array LABELS = [
         'explicit_deny'                    => 'an applicable statement denies it',
@@ -106,6 +112,8 @@ enum DecisionReason: string
         'administration.impersonating'     => 'it is made while impersonating',
         'administration.conflict'          => 'what it was decided on changed before it was written',
         'administration.previewing'        => 'it is made while a preview is evaluated',
+        'administration.placement'         => 'the role may not be granted there',
+        'administration.grantee'           => 'the role may not be granted to that grantee',
     ];
 
     /**

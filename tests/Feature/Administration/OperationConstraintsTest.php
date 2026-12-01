@@ -12,6 +12,8 @@ use SineMacula\Laravel\Authorization\Administration\FurtherChecks;
 use SineMacula\Laravel\Authorization\Administration\OperationConstraints;
 use SineMacula\Laravel\Authorization\Administration\OperationResource;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
+use SineMacula\Laravel\Authorization\Enums\GranteeKind;
+use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
 use SineMacula\Laravel\Authorization\Evaluation\CheckContext;
 use SineMacula\Laravel\Authorization\Evaluation\CheckSources;
 use SineMacula\Laravel\Authorization\Evaluation\Decision;
@@ -38,6 +40,7 @@ use SineMacula\Laravel\Authorization\Support\Reference;
 use SineMacula\Laravel\Authorization\Support\ResourceReference;
 use Tests\Concerns\PreviewsSubjects;
 use Tests\Feature\Stubs\StubGrantee;
+use Tests\Feature\Stubs\StubMachine;
 use Tests\Feature\Stubs\StubRequirementChecker;
 use Tests\Feature\Stubs\StubTenant;
 use Tests\Feature\Stubs\StubTenantTree;
@@ -842,6 +845,37 @@ final class OperationConstraintsTest extends TestCase
 
         self::assertSame(DecisionReason::ADMINISTRATION_SCOPE, self::weigh(PackagePermissions::BREAK_GLASS_GRANT, $granted, $refusing)->reason);
         self::assertSame(DecisionReason::ADMINISTRATION_RANK, self::weigh(PackagePermissions::ROLE_GRANT, self::grantOf($peer, $chief, $tenant), $checks)->reason);
+    }
+
+    /**
+     * A grant or activation of a role where, or to a grantee, its limits do not
+     * allow is refused before anything else is weighed; ending one never is.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testARolesLimitsRefuseItsGrantFirst(): void
+    {
+        $actor   = self::user('admin');
+        $peer    = Reference::of(self::user('peer'));
+        $tenant  = new GrantScope(new Reference('tenant', 'a'), null, false);
+        $role    = Role::query()->create(['name' => 'platform-only']);
+        $checks  = $this->checks($actor, self::unexpected(...));
+        $granted = OperationResource::breakGlass(PackagePermissions::BREAK_GLASS_GRANT, $peer, $role, $tenant)->toResourceReference();
+        $self    = OperationResource::breakGlass(PackagePermissions::BREAK_GLASS_ACTIVATE, Reference::of($actor), $role, $tenant)->toResourceReference();
+        $ended   = OperationResource::breakGlass(PackagePermissions::BREAK_GLASS_REVOKE, $peer, $role, $tenant)->toResourceReference();
+
+        $role->forceFill(['placement' => GrantPlacement::PLATFORM, 'grantees' => GranteeKind::NON_MACHINE])->save();
+
+        self::assertSame(DecisionReason::ADMINISTRATION_PLACEMENT, self::weigh(PackagePermissions::ROLE_GRANT, self::grantOf($peer, $role, $tenant), $checks)->reason);
+        self::assertSame(DecisionReason::ADMINISTRATION_PLACEMENT, self::weigh(PackagePermissions::BREAK_GLASS_GRANT, $granted, $checks)->reason);
+        self::assertSame(DecisionReason::ADMINISTRATION_PLACEMENT, self::weigh(PackagePermissions::BREAK_GLASS_ACTIVATE, $self, $checks)->reason);
+        self::assertTrue(self::weigh(PackagePermissions::BREAK_GLASS_REVOKE, $ended, $checks)->isAllowed());
+
+        $machine = self::grantOf(new Reference(StubMachine::class, 'svc-1'), $role, GrantScope::platform());
+
+        self::assertSame(DecisionReason::ADMINISTRATION_GRANTEE, self::weigh(PackagePermissions::ROLE_GRANT, $machine, $checks)->reason);
     }
 
     /**

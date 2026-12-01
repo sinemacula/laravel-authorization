@@ -446,12 +446,14 @@ administration on anyone's behalf (`authorization:sync` records its `--actor` on
 **Reasons and errors.** A refusal throws `AuthorizationException`, or `InsufficientAuthenticationException` for a
 step-up, carrying the decision (`getDecision()`), its stage and its trace, for audit; the client sees the one `denied`
 line. The administration stage refuses with these reasons, each at the `administration` stage with a trace step naming
-it: `administration.impersonating`, `administration.scope`, `administration.rank_uncomparable`, `administration.rank`,
-`administration.self`, `administration.owner`, `administration.not_grantable` and `administration.unprovable`; a call
-that conflicted on every try is refused as `administration.conflict`, at the same stage, and every call made while a
-preview is evaluated as `administration.previewing` (see [Preview](preview-and-explanations.md#preview)). The owner rule
-applies to definitions (roles, permissions and policies), what a role carries (its permissions, policies and
-parent), never to a resource policy's attachment or to grant rows.
+it: `administration.impersonating`, `administration.placement` and `administration.grantee` (a declared role's grant
+limits, see [Declared roles](grants.md#declared-roles)), `administration.scope`, `administration.rank_uncomparable`,
+`administration.rank`, `administration.self`, `administration.owner`, `administration.not_grantable` and
+`administration.unprovable`; a call that conflicted on every try is refused as `administration.conflict`, at the same
+stage, and every call made while a preview is evaluated as `administration.previewing` (see
+[Preview](preview-and-explanations.md#preview)). The owner rule applies to definitions (roles, permissions and
+policies), what a role carries (its permissions, policies and parent), never to a resource policy's attachment or to
+grant rows.
 
 **Audit.** Each decision is reported with `DecisionEvaluated` when `events.decisions` selects it (an allow only when
 `allows` is `all`, or is `sensitive` and `sensitive_actions` lists its action, see [Which decisions are

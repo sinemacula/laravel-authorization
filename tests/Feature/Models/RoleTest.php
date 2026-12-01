@@ -8,6 +8,8 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Contracts\SupportsPolicies;
+use SineMacula\Laravel\Authorization\Enums\GranteeKind;
+use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
 use SineMacula\Laravel\Authorization\Models\Policy;
 use SineMacula\Laravel\Authorization\Models\Role;
 
@@ -39,6 +41,24 @@ final class RoleTest extends StringCastsTestCase
         self::assertInstanceOf(SupportsPolicies::class, $role);
         self::assertSame([$policy->id], $role->policies()->pluck('policies.id')->all());
         self::assertSame([$role->getMorphClass()], DB::table('authorizable_policies')->pluck('authorizable_type')->all());
+    }
+
+    /**
+     * A role's grant limits are read as their enums, null for none.
+     *
+     * @return void
+     */
+    public function testARolesGrantLimitsAreReadAsEnums(): void
+    {
+        $role = Role::query()->create(['name' => 'owner']);
+
+        self::assertSame([null, null], [$role->placement, $role->grantees]);
+
+        DB::table('roles')->where('id', $role->id)->update(['placement' => 'root_tenant', 'grantees' => 'non_machine']);
+
+        $role->refresh();
+
+        self::assertSame([GrantPlacement::ROOT_TENANT, GranteeKind::NON_MACHINE], [$role->placement, $role->grantees]);
     }
 
     /**

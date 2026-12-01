@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Console\Support\RoleCatalogueWriter;
 use SineMacula\Laravel\Authorization\Console\Support\RoleDiffBuilder;
+use SineMacula\Laravel\Authorization\Enums\GranteeKind;
+use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
 use SineMacula\Laravel\Authorization\Events\Role\Created as RoleCreated;
 use SineMacula\Laravel\Authorization\Events\Role\PermissionExpiryChanged;
 use SineMacula\Laravel\Authorization\Events\Role\PermissionGranted;
@@ -70,11 +72,12 @@ final class RoleCatalogueWriterTest extends TestCase
 
         $declared = [new PermissionDefinition('posts:edit', guard: 'web'), new PermissionDefinition('posts:read')];
 
-        self::sync(new RoleDefinition(self::ID, 'admin', ['posts:edit', 'posts:read'], 'web', 1, 'Administers'), $declared);
+        self::sync(new RoleDefinition(self::ID, 'admin', ['posts:edit', 'posts:read'], 'web', 1, 'Administers', GrantPlacement::ROOT_TENANT), $declared);
 
         $role = Role::query()->findOrFail(self::ID);
 
         self::assertSame(['admin', 'web', 1, 'Administers', true, null], [$role->name, $role->guard, $role->rank, $role->description, $role->is_system, $role->tenant_type]);
+        self::assertSame([GrantPlacement::ROOT_TENANT, GranteeKind::ANY], [$role->placement, $role->grantees]);
         self::assertEqualsCanonicalizing([['posts:edit', 'web', null], ['posts:read', null, null]], self::carried());
         self::assertCount(1, self::dispatchedEvents(RoleCreated::class));
         self::assertCount(2, self::dispatchedEvents(PermissionGranted::class));
@@ -144,6 +147,27 @@ final class RoleCatalogueWriterTest extends TestCase
         self::assertSame('Administers', $role->refresh()->description);
         Event::assertDispatchedTimes(RoleUpdated::class, 1);
         Event::assertNotDispatched(PermissionGranted::class);
+        self::assertSame(['modify'], self::overrides());
+    }
+
+    /**
+     * A role whose limits alone differ is written with the declared ones
+     * through the override.
+     *
+     * @return void
+     */
+    public function testARolesLimitsAreWrittenThroughTheOverride(): void
+    {
+        $role = Role::query()->forceCreate(['id' => self::ID, 'name' => 'admin', 'is_system' => true]);
+
+        Event::fake(self::EVENTS);
+
+        self::sync(new RoleDefinition(self::ID, 'admin', placement: GrantPlacement::PLATFORM, grantees: GranteeKind::NON_MACHINE), []);
+
+        $role->refresh();
+
+        self::assertSame([GrantPlacement::PLATFORM, GranteeKind::NON_MACHINE], [$role->placement, $role->grantees]);
+        Event::assertDispatchedTimes(RoleUpdated::class, 1);
         self::assertSame(['modify'], self::overrides());
     }
 

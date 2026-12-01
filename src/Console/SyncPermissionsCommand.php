@@ -275,12 +275,14 @@ final class SyncPermissionsCommand extends Command
 
         if ($roles !== null) {
             $this->table(
-                ['Action', 'Role', 'Guard', 'Rank', 'Grant', 'Revoke'],
+                ['Action', 'Role', 'Guard', 'Rank', 'Placement', 'Grantees', 'Grant', 'Revoke'],
                 \array_map(static fn (array $entry): array => [
                     $entry['action'],
                     $entry['name'],
                     $entry['guard'] ?? '(any)',
                     $entry['rank']  ?? '',
+                    $entry['placement'],
+                    $entry['grantees'],
                     \implode(', ', $entry['grant']),
                     \implode(', ', $entry['revoke']),
                 ], $roles->entries()),

@@ -11,6 +11,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use SineMacula\Laravel\Authorization\Console\Support\RoleChange;
 use SineMacula\Laravel\Authorization\Console\Support\RoleDiff;
 use SineMacula\Laravel\Authorization\Console\Support\RoleDiffBuilder;
+use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
 use SineMacula\Laravel\Authorization\Exceptions\InvalidRoleCatalogueException;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Role;
@@ -91,6 +92,27 @@ final class RoleDiffBuilderTest extends TestCase
         self::assertCount(1, $diff->update);
         self::assertTrue($diff->update[0]->changesRole());
         self::assertSame([[], []], [$diff->update[0]->grant, $diff->update[0]->revoke]);
+    }
+
+    /**
+     * A row is updated when its declaration changes its grant limits, and
+     * refused when a live grant of it breaks the new ones.
+     *
+     * @return void
+     */
+    public function testARowWhoseLimitsChangeIsUpdatedUnlessAGrantBreaksThem(): void
+    {
+        $role = self::systemRole(self::ID, 'admin');
+
+        DB::table('authorizable_roles')->insert(['role_id' => $role->id, 'authorizable_type' => 'user', 'authorizable_id' => '1', 'tenant_type' => 'team', 'tenant_id' => '1']);
+
+        $diff = self::build(new RoleDefinition(self::ID, 'admin', placement: GrantPlacement::TENANT), []);
+
+        self::assertTrue($diff->update[0]->changesLimits());
+
+        $this->expectException(InvalidRoleCatalogueException::class);
+
+        self::build(new RoleDefinition(self::ID, 'admin', placement: GrantPlacement::PLATFORM), []);
     }
 
     /**

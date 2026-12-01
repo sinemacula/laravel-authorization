@@ -23,7 +23,9 @@ use SineMacula\Laravel\Authorization\Administration\OperationResource;
 use SineMacula\Laravel\Authorization\Cache\ResolutionCache;
 use SineMacula\Laravel\Authorization\Contracts\GrantHook;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
+use SineMacula\Laravel\Authorization\Enums\GranteeKind;
 use SineMacula\Laravel\Authorization\Enums\GrantOutcome;
+use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
 use SineMacula\Laravel\Authorization\Enums\GrantTarget;
 use SineMacula\Laravel\Authorization\Enums\WideningReason;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
@@ -50,6 +52,7 @@ use SineMacula\Laravel\Authorization\Exceptions\InlinePolicyAttachmentException;
 use SineMacula\Laravel\Authorization\Exceptions\InvalidGranteeException;
 use SineMacula\Laravel\Authorization\Exceptions\InvalidGrantTargetException;
 use SineMacula\Laravel\Authorization\Exceptions\RoleExclusionConflictException;
+use SineMacula\Laravel\Authorization\Exceptions\RoleGrantLimitException;
 use SineMacula\Laravel\Authorization\Exceptions\SystemRoleProtectedException;
 use SineMacula\Laravel\Authorization\Exceptions\TransactionConflictException;
 use SineMacula\Laravel\Authorization\Exceptions\UndeclaredPermissionException;
@@ -97,6 +100,7 @@ use Tests\Feature\Stubs\CustomPermission;
 use Tests\Feature\Stubs\CustomRole;
 use Tests\Feature\Stubs\RecordingLogger;
 use Tests\Feature\Stubs\StubGrantee;
+use Tests\Feature\Stubs\StubMachine;
 use Tests\Feature\Stubs\StubSecondGrantee;
 use Tests\Feature\Stubs\StubTenant;
 use Tests\Feature\Stubs\StubTenantTree;
@@ -4062,6 +4066,54 @@ final class GrantServiceTest extends TestCase
     }
 
     /**
+     * A role is granted only where its limits allow, by its row as stored
+     * rather than the model in hand, trusted or delegated, and a batch holding
+     * one it refuses writes nothing.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testARoleIsGrantedOnlyWhereItsStoredLimitsAllow(): void
+    {
+        $user     = self::user();
+        $tenant   = self::createTenant('tenant-a');
+        $free     = self::role('free');
+        $platform = self::limited('platform', GrantPlacement::PLATFORM);
+
+        $platform->placement = GrantPlacement::ANY;
+
+        $refusal = self::grantLimitRefusal(static fn (): mixed => self::service()->grantRoles($user, [$free, $platform], tenant: $tenant));
+
+        self::assertSame(DecisionReason::ADMINISTRATION_PLACEMENT, $refusal->getReason());
+        self::assertSame(0, DB::table('authorizable_roles')->count());
+        self::assertSame(GrantOutcome::GRANTED, self::service()->grantRole($user, $platform));
+
+        $actor = self::administrator();
+        $grant = static fn (): GrantOutcome => self::service()->grantRole($user, $platform, actor: $actor, tenant: $tenant);
+
+        self::assertDelegatedRefusal(DecisionReason::ADMINISTRATION_PLACEMENT, $grant);
+    }
+
+    /**
+     * A sync keeps a role only where, and for a grantee, its limits allow.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testASyncKeepsARoleOnlyForTheGranteesItsLimitsAllow(): void
+    {
+        $machine = StubMachine::query()->create(['id' => 'svc-1']);
+        $people  = self::limited('people', grantees: GranteeKind::NON_MACHINE);
+
+        $refusal = self::grantLimitRefusal(static fn (): SyncResult => self::service()->syncRoles($machine, [$people]));
+
+        self::assertSame(DecisionReason::ADMINISTRATION_GRANTEE, $refusal->getReason());
+        self::assertSame([$people->id], self::service()->syncRoles(self::user(), [$people])->granted);
+    }
+
+    /**
      * Run the raced tests outside the test's transaction, where the second
      * session sees their rows.
      *
@@ -4295,6 +4347,41 @@ final class GrantServiceTest extends TestCase
     private static function service(): GrantService
     {
         return app(GrantService::class);
+    }
+
+    /**
+     * Create a platform role with the grant limits given.
+     *
+     * @param  string  $name
+     * @param  \SineMacula\Laravel\Authorization\Enums\GrantPlacement|null  $placement
+     * @param  \SineMacula\Laravel\Authorization\Enums\GranteeKind|null  $grantees
+     * @return \SineMacula\Laravel\Authorization\Models\Role
+     */
+    private static function limited(string $name, ?GrantPlacement $placement = null, ?GranteeKind $grantees = null): Role
+    {
+        $role = self::role($name);
+
+        $role->forceFill(['placement' => $placement, 'grantees' => $grantees])->save();
+
+        return $role;
+    }
+
+    /**
+     * Return the refusal of the call by a role's grant limits, which writes
+     * nothing.
+     *
+     * @param  \Closure(): mixed  $call
+     * @return \SineMacula\Laravel\Authorization\Exceptions\RoleGrantLimitException
+     */
+    private static function grantLimitRefusal(\Closure $call): RoleGrantLimitException
+    {
+        try {
+            $call();
+        } catch (RoleGrantLimitException $exception) {
+            return $exception;
+        }
+
+        self::fail('The grant was not refused by the role\'s limits.');
     }
 
     /**

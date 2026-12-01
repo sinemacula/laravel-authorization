@@ -13,6 +13,7 @@ use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Policy;
 use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Subject;
+use SineMacula\Laravel\Authorization\Support\GrantLimits;
 use SineMacula\Laravel\Authorization\Support\PackagePermissions;
 use SineMacula\Laravel\Authorization\Support\ResourceReference;
 
@@ -47,6 +48,10 @@ use SineMacula\Laravel\Authorization\Support\ResourceReference;
  *    policies or parent, is weighed by the owner rule and by what it changes,
  *    and a change to a resource's policies by what it changes alone, which the
  *    owner rule never weighs (see `DefinitionConstraints`).
+ *
+ * A grant or break-glass activation of a role is first refused as
+ * `administration.placement` or `administration.grantee` where, or to a
+ * grantee, the role's declared limits do not allow (see `GrantLimits`).
  *
  * A break-glass activation or its end is weighed by the scope rule alone:
  * holding the right across the reach is the gate, so neither rank, self nor
@@ -195,8 +200,26 @@ final class OperationConstraints
         $breakGlass   = [PackagePermissions::BREAK_GLASS_ACTIVATE, PackagePermissions::BREAK_GLASS_GRANT, PackagePermissions::BREAK_GLASS_REVOKE];
         $isBreakGlass = \in_array($operation->action, $breakGlass, true);
 
-        return self::scope($operation, $change, $resource, $checks)
+        return self::limits($operation, $change)
+            ?? self::scope($operation, $change, $resource, $checks)
             ?? ($isBreakGlass ? null : self::rank($operation, $change, $resource, $checks) ?? self::widening($operation, $change, $resource, $checks));
+    }
+
+    /**
+     * Return `administration.placement` or `administration.grantee` when a
+     * grant or break-glass activation of a role is made where, or to a grantee,
+     * the role's declared limits do not allow (see `GrantLimits`).
+     *
+     * @param  \SineMacula\Laravel\Authorization\Administration\OperationResource  $operation
+     * @param  \SineMacula\Laravel\Authorization\Administration\OperationChange  $change
+     * @return \SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason|null
+     */
+    private static function limits(OperationResource $operation, OperationChange $change): ?DecisionReason
+    {
+        $grants = [PackagePermissions::ROLE_GRANT, PackagePermissions::BREAK_GLASS_ACTIVATE, PackagePermissions::BREAK_GLASS_GRANT];
+        $role   = $change->target;
+
+        return \in_array($operation->action, $grants, true) && $role instanceof Role ? GrantLimits::refusalOf($role, $change->grantee, $change->scope->tenant) : null;
     }
 
     /**

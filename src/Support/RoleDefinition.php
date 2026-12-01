@@ -4,13 +4,18 @@ declare(strict_types = 1);
 
 namespace SineMacula\Laravel\Authorization\Support;
 
+use SineMacula\Laravel\Authorization\Enums\GranteeKind;
+use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
+
 /**
  * One platform system role the application declares in code.
  *
  * The id is the role's identity: `authorization:sync` creates the role under it
  * and finds it by it, so a declaration renamed in code renames the row. The
  * permissions are the names of declared permissions the role carries directly,
- * each read under the role's guard, else guard-agnostic.
+ * each read under the role's guard, else guard-agnostic. The placement and the
+ * grantees limit where the role may be granted and to whom, on every grant and
+ * break-glass activation of it, trusted or delegated (see `GrantLimits`).
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
@@ -26,6 +31,8 @@ final readonly class RoleDefinition
      * @param  string|null  $guard
      * @param  int|null  $rank
      * @param  string|null  $description
+     * @param  \SineMacula\Laravel\Authorization\Enums\GrantPlacement  $placement
+     * @param  \SineMacula\Laravel\Authorization\Enums\GranteeKind  $grantees
      */
     public function __construct(
 
@@ -46,5 +53,11 @@ final readonly class RoleDefinition
 
         /** Human-readable description written to the `description` column. */
         public ?string $description = null,
+
+        /** Where the role may be granted. */
+        public GrantPlacement $placement = GrantPlacement::ANY,
+
+        /** Which grantees the role may be granted to. */
+        public GranteeKind $grantees = GranteeKind::ANY,
     ) {}
 }

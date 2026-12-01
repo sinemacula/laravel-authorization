@@ -115,10 +115,12 @@ php artisan authorization:sync --dry-run --format=json
 
 A class implementing `RoleProvider`, listed under `role_providers`, declares the platform's built-in roles, each a
 `RoleDefinition` with a stable lower-case UUID, a name, the names of the declared permissions it carries, and optionally
-a guard, a rank and a description:
+a guard, a rank, a description and grant limits:
 
 ```php
 use SineMacula\Laravel\Authorization\Contracts\RoleProvider;
+use SineMacula\Laravel\Authorization\Enums\GranteeKind;
+use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
 use SineMacula\Laravel\Authorization\Support\RoleDefinition;
 
 final class PlatformRoles implements RoleProvider
@@ -132,6 +134,8 @@ final class PlatformRoles implements RoleProvider
                 permissions: ['posts:edit', 'posts:publish'],
                 rank: 1,
                 description: 'Administers the platform',
+                placement: GrantPlacement::ROOT_TENANT,
+                grantees: GranteeKind::NON_MACHINE,
             ),
         ];
     }
@@ -146,6 +150,15 @@ and one left out revoked. A permission name is read under the role's guard, else
 neither fails the sync. Each change goes through `forceSystem()`, so it is reported with `SystemOverrideUsed`. The roles
 are listed in a table of their own, and under `roles` in JSON; `--dry-run` exits with `1` when a role would be added or
 updated.
+
+The grant limits restrict where the role is granted and to whom. `placement` is `any` (the default), `platform`
+(platform-wide only), `tenant` (in a tenant only) or `root_tenant` (in a tenant the bound tree gives no ancestors);
+`grantees` is `any` (the default) or `non_machine`, which refuses an `AuthorizableMachine` and a grantee whose type
+resolves to no class. They are stored on the role and weighed on every grant, sync and break-glass activation of it,
+trusted or delegated, against the row as stored, never the model in hand; revocation is never limited. A trusted call is
+refused with `RoleGrantLimitException`, a delegated one with `AuthorizationException` as `administration.placement` or
+`administration.grantee`, and a batch with one refused writes nothing. A sync that would set limits a live grant or
+break-glass activation of the role breaks fails with exit code `2`, naming them; revoke them first.
 
 The sync never adopts a role. A declaration whose id belongs to a tenant's role or a role that is not a system role,
 whose guard differs from its role's, whose name and guard another platform role holds, or whose name a tenant role holds
