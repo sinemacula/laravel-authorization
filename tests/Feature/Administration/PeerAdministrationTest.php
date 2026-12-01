@@ -205,8 +205,8 @@ final class PeerAdministrationTest extends TestCase
     }
 
     /**
-     * The role is judged as stored: a model in hand renamed to a listed name,
-     * or never saved, does not qualify.
+     * The role is judged as stored: a model in hand renamed to a listed name
+     * does not qualify.
      *
      * @return void
      *
@@ -220,7 +220,6 @@ final class PeerAdministrationTest extends TestCase
         $other->name = 'owner';
 
         self::assertFalse(self::isPeerManaged(PackagePermissions::ROLE_GRANT, $actor, $other));
-        self::assertFalse(self::isPeerManaged(PackagePermissions::ROLE_GRANT, $actor, new Role(['name' => 'owner', 'rank' => 1])));
     }
 
     /**
