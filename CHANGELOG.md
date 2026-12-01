@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.2.0](https://github.com/sinemacula/laravel-authorization/compare/v0.1.0...v0.2.0) (2026-12-01)
+
+
+### Features
+
+* add an optional lifetime for the cache's version tokens ([#268](https://github.com/sinemacula/laravel-authorization/issues/268)) ([3fc7968](https://github.com/sinemacula/laravel-authorization/commit/3fc79681d6e4431b0627ed60b665640bdb226bc6))
+* let holders of a configured role manage its grants ([#270](https://github.com/sinemacula/laravel-authorization/issues/270)) ([d5cdb84](https://github.com/sinemacula/laravel-authorization/commit/d5cdb846a97a107ec3ad397b7c2fd362a8b74531))
+* limit where a declared role may be granted and to whom ([#276](https://github.com/sinemacula/laravel-authorization/issues/276)) ([169b9f8](https://github.com/sinemacula/laravel-authorization/commit/169b9f8820e2664011f314a0b6e74076b6f26a44))
+* return the grantees reaching or within a tenant as a query to nest ([#274](https://github.com/sinemacula/laravel-authorization/issues/274)) ([65fe95b](https://github.com/sinemacula/laravel-authorization/commit/65fe95b3b9b99e16b4cba606bd1bc51645841d71))
+* sync declared platform system roles with authorization:sync ([#273](https://github.com/sinemacula/laravel-authorization/issues/273)) ([32bb7be](https://github.com/sinemacula/laravel-authorization/commit/32bb7be893f4112e506aeacac7dc4cb059d0b040))
+
+
+### Bug Fixes
+
+* accept a string cast on a tenant column that holds text ([#272](https://github.com/sinemacula/laravel-authorization/issues/272)) ([712be44](https://github.com/sinemacula/laravel-authorization/commit/712be44508e7ca14eaef87079ec9686f88d25d7a))
+* do not take a wildcard listener for a model's retrieved hook ([#275](https://github.com/sinemacula/laravel-authorization/issues/275)) ([35233cc](https://github.com/sinemacula/laravel-authorization/commit/35233cca91db16a896ca89cc9e544cc770b452cb))
+
 ## 0.1.0 (2026-11-21)
 
 First release. Role-based access control and IAM-style policy evaluation for Laravel: roles and permissions granted to
