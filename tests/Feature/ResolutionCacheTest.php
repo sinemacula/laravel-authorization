@@ -372,6 +372,29 @@ final class ResolutionCacheTest extends TestCase
     }
 
     /**
+     * Once a version token's lifetime ends, an entry that recorded it misses
+     * and is resolved again, though the entry itself has not lapsed.
+     *
+     * @return void
+     */
+    public function testAnEntryMissesOnceATokenItRecordedLapses(): void
+    {
+        $this->permissions($this->request(tokenTtl: 30));
+
+        Carbon::setTestNow('2026-07-01 12:00:29');
+
+        $this->permissions($this->request(tokenTtl: 30));
+
+        self::assertSame(1, $this->resolutions);
+
+        Carbon::setTestNow('2026-07-01 12:00:30');
+
+        $this->permissions($this->request(tokenTtl: 30));
+
+        self::assertSame(2, $this->resolutions);
+    }
+
+    /**
      * An entry lives no longer than the configured maximum, in either tier.
      *
      * @return void
@@ -1664,11 +1687,12 @@ final class ResolutionCacheTest extends TestCase
      * Start a request: a fresh cache over the test's store.
      *
      * @param  int  $ttl
+     * @param  int|null  $tokenTtl
      * @return \SineMacula\Laravel\Authorization\Cache\ResolutionCache
      */
-    private function request(int $ttl = 300): ResolutionCache
+    private function request(int $ttl = 300, ?int $tokenTtl = null): ResolutionCache
     {
-        $cache = new ResolutionCache($this->store, $ttl, 'authorization-test', activations: $this->app?->make(BreakGlassActivations::class));
+        $cache = new ResolutionCache($this->store, $ttl, 'authorization-test', activations: $this->app?->make(BreakGlassActivations::class), tokenTtl: $tokenTtl);
 
         $this->app?->instance(ResolutionCache::class, $cache);
 

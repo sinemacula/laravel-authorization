@@ -1387,6 +1387,38 @@ final class AuthorizationServiceProviderTest extends TestCase
     }
 
     /**
+     * The resolution cache gives its version tokens the configured lifetime, so
+     * an entry misses once a token it recorded lapses.
+     *
+     * @return void
+     */
+    public function testTheResolutionCacheKeepsToTheConfiguredTokenLifetime(): void
+    {
+        $app         = $this->application();
+        $grantee     = new Reference('user', 'user-1');
+        $resolutions = 0;
+        $counts      = [];
+        $resolve     = static function () use (&$resolutions): Resolution {
+            $resolutions++;
+
+            return new Resolution(['posts:read']);
+        };
+
+        config(['authorization.cache' => ['store' => 'array', 'ttl' => 300, 'token_ttl' => '30']]);
+
+        foreach (['12:00:00', '12:00:29', '12:00:30'] as $time) {
+            Carbon::setTestNow("2026-07-01 {$time}");
+
+            $app->forgetScopedInstances();
+            $app->make(ResolutionCache::class)->rememberPermissions($grantee, $resolve);
+
+            $counts[] = $resolutions;
+        }
+
+        self::assertSame([1, 1, 2], $counts);
+    }
+
+    /**
      * Without a configured lifetime, entries live five minutes.
      *
      * @return void

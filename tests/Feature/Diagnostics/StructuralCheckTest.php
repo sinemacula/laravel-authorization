@@ -94,7 +94,7 @@ final class StructuralCheckTest extends TestCase
             ['authorization.cache.ttl', 'out_of_range'],
         ], self::pathsAndCodes($findings));
 
-        self::assertSame('one of store, ttl, prefix', $findings->issues[0]->expected);
+        self::assertSame('one of store, ttl, prefix, token_ttl', $findings->issues[0]->expected);
         self::assertSame('int', $findings->issues[2]->gotType);
     }
 
@@ -113,6 +113,7 @@ final class StructuralCheckTest extends TestCase
             ['authorization.cache.store', 'skipped'],
             ['authorization.cache.ttl', 'skipped'],
             ['authorization.cache.prefix', 'skipped'],
+            ['authorization.cache.token_ttl', 'skipped'],
         ], self::pathsAndCodes($findings));
 
         self::assertSame('authorization.cache', $findings->issues[1]->dependsOn);

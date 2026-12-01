@@ -20,7 +20,9 @@ use SineMacula\Laravel\Authorization\Exceptions\InvalidAuthorizationConfigExcept
  *   300 by default; null is refused, as there is no "forever": an entry that
  *   missed an invalidation would otherwise never heal;
  * - `prefix`: the prefix of every key the cache writes, a non-empty string,
- *   `authorization` by default.
+ *   `authorization` by default;
+ * - `token_ttl`: how long a version token lives in the store, a whole number of
+ *   seconds of at least 1, or null, the default, for until a write replaces it.
  *
  * Any other key is refused. The resolution cache reads the lifetime and the
  * prefix through the same checks when it is built, so a value changed after
@@ -37,7 +39,7 @@ final class CacheConfigValidator
     public const string KEY = 'authorization.cache';
 
     /** @var list<string> The settings the block may set. */
-    public const array SETTINGS = ['store', 'ttl', 'prefix'];
+    public const array SETTINGS = ['store', 'ttl', 'prefix', 'token_ttl'];
 
     /** @var int The longest an entry lives, in seconds, when `ttl` is not set. */
     public const int TTL = 300;
@@ -61,6 +63,7 @@ final class CacheConfigValidator
         self::validateStore(ConfigBlock::entry($block, 'store', null), $container);
         self::ttl(ConfigBlock::entry($block, 'ttl', self::TTL));
         self::prefix(ConfigBlock::entry($block, 'prefix', self::PREFIX));
+        self::tokenTtl(ConfigBlock::entry($block, 'token_ttl', null));
     }
 
     /**
@@ -75,6 +78,21 @@ final class CacheConfigValidator
     public static function ttl(mixed $ttl): int
     {
         return IntegerSetting::require(self::KEY . '.ttl', $ttl, 1, 'a whole number of seconds');
+    }
+
+    /**
+     * Return how long a version token lives, null for until a write replaces
+     * it, refusing a value that is neither null nor a whole number of seconds
+     * of at least 1.
+     *
+     * @param  mixed  $ttl
+     * @return int|null
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidAuthorizationConfigException
+     */
+    public static function tokenTtl(mixed $ttl): ?int
+    {
+        return $ttl === null ? null : IntegerSetting::require(self::KEY . '.token_ttl', $ttl, 1, 'a whole number of seconds');
     }
 
     /**

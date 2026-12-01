@@ -126,6 +126,7 @@ final readonly class BlockChecks
         $store  = ConfigBlock::entry($block, 'store', null);
         $ttl    = ConfigBlock::entry($block, 'ttl', CacheConfigValidator::TTL);
         $prefix = ConfigBlock::entry($block, 'prefix', CacheConfigValidator::PREFIX);
+        $tokens = ConfigBlock::entry($block, 'token_ttl', null);
         $named  = $this->collector->verify(CacheConfigValidator::KEY . '.store', static fn (): ?string => CacheConfigValidator::storeName($store));
 
         if ($named && $store !== null) {
@@ -134,6 +135,7 @@ final readonly class BlockChecks
 
         $this->collector->verify(CacheConfigValidator::KEY . '.ttl', static fn (): int => CacheConfigValidator::ttl($ttl));
         $this->collector->verify(CacheConfigValidator::KEY . '.prefix', static fn (): string => CacheConfigValidator::prefix($prefix));
+        $this->collector->verify(CacheConfigValidator::KEY . '.token_ttl', static fn (): ?int => CacheConfigValidator::tokenTtl($tokens));
     }
 
     /**
