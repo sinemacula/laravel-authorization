@@ -4,7 +4,6 @@ declare(strict_types = 1);
 
 namespace SineMacula\Laravel\Authorization\Administration;
 
-use Illuminate\Contracts\Database\Query\Builder;
 use SineMacula\Laravel\Authorization\Config\RankConfigValidator;
 use SineMacula\Laravel\Authorization\Contracts\SupportsRoles;
 use SineMacula\Laravel\Authorization\Database\BreakGlassActivations;
@@ -14,6 +13,7 @@ use SineMacula\Laravel\Authorization\Support\AuthorizationScope;
 use SineMacula\Laravel\Authorization\Support\PackagePermissions;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use SineMacula\Laravel\Authorization\Support\SubjectGrants;
+use SineMacula\Laravel\Authorization\Support\TenantChain;
 
 /**
  * The one exception to strict seniority: a grant or revocation of a role listed
@@ -59,7 +59,7 @@ final class PeerAdministration
 
     /**
      * Determine whether the role's stored row is a platform role whose name and
-     * guard match a listed entry.
+     * guard match a listed entry byte for byte, whatever the collation.
      *
      * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
      * @return bool
@@ -67,23 +67,10 @@ final class PeerAdministration
     private static function isListed(Role $role): bool
     {
         $listed = RankConfigValidator::peerManagedRoles();
+        $query  = $role->newQuery()->withoutGlobalScopes()->useWritePdo()->whereKey($role->getKey());
+        $stored = TenantChain::whereNullTenant($query, $role->qualifyColumn('tenant_type'), $role->qualifyColumn('tenant_id'))->first();
 
-        if ($listed === []) {
-            return false;
-        }
-
-        return $role->newQuery()->withoutGlobalScopes()->useWritePdo()
-            ->whereKey($role->getKey())
-            ->whereNull($role->qualifyColumn('tenant_type'))
-            ->whereNull($role->qualifyColumn('tenant_id'))
-            ->where(static function (Builder $query) use ($listed, $role): void {
-                foreach ($listed as $entry) {
-                    $query->orWhere(static fn (Builder $match): Builder => $match
-                        ->where($role->qualifyColumn('name'), $entry['name'])
-                        ->where($role->qualifyColumn('guard'), $entry['guard']));
-                }
-            })
-            ->exists();
+        return $stored !== null && \in_array(['name' => $stored->name, 'guard' => $stored->guard], $listed, true);
     }
 
     /**

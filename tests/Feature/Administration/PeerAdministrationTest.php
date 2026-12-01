@@ -174,7 +174,8 @@ final class PeerAdministrationTest extends TestCase
 
     /**
      * A role a tenant owns under a listed name never qualifies, nor does a
-     * listed name under another guard.
+     * listed name under another guard, nor one differing only in case or
+     * trailing space.
      *
      * @return void
      *
@@ -197,6 +198,10 @@ final class PeerAdministrationTest extends TestCase
 
         self::assertTrue(self::isPeerManaged(PackagePermissions::ROLE_GRANT, $actor, $web, new GrantScope($tenant)));
         self::assertFalse(self::isPeerManaged(PackagePermissions::ROLE_GRANT, $actor, $owned, new GrantScope($tenant)));
+
+        config(['authorization.rank.peer_managed_roles' => [['name' => 'OWNER', 'guard' => 'web'], ['name' => 'owner ', 'guard' => 'web']]]);
+
+        self::assertFalse(self::isPeerManaged(PackagePermissions::ROLE_GRANT, $actor, $web, new GrantScope($tenant)));
     }
 
     /**
