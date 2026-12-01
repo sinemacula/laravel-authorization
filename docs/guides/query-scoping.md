@@ -192,7 +192,7 @@ else that could change a decision refuses, with no pruning:
 | `model_contract`                                         | A model implementing `AuthorizableResource`, or a morph type too long to identify a record                                                           |
 | `model_override`                                         | An override of `getMorphClass`, `newFromBuilder`, `getKey`, `getKeyName`, `getAttribute`, `getAttributes`, `getAttributeValue` or `setRawAttributes` |
 | `model_listener`                                         | A `retrieved` listener or observer, or a model dispatching its own event when retrieved                                                              |
-| `column_accessor`, `column_cast`                         | An accessor, or a cast other than the key's own kind, on the key or a tenant column                                                                  |
+| `column_accessor`, `column_cast`                         | An accessor on the key or a tenant column, or a cast other than `string` on a string or uuid column, or `int` on an integer key                      |
 | `column_type`                                            | A key or tenant column missing, or of a type that cannot be compared exactly; an integer key PHP may read otherwise, once it is compared             |
 | `column_collation`                                       | A string key compared under a collation that is not exact, or an authorization table's tenant column so, once rows are cut below or admitted         |
 | `connection_charset`, `driver`                           | A connection that is not UTF-8, or not SQLite, PostgreSQL or MySQL                                                                                   |
