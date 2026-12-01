@@ -477,9 +477,10 @@ final class ExclusionGuardTest extends TestCase
 
     /**
      * A grant no pair touches costs the one query that walks up from its role,
-     * under a shared lock, and a permission grant none; one a pair touches
-     * locks no role for update and reads the report under shared locks, unless
-     * it leaves the grant as it was, which reads no report.
+     * and the read of the role's grant limits, each under a shared lock, and a
+     * permission grant none; one a pair touches locks no role for update and
+     * reads the report under shared locks, unless it leaves the grant as it
+     * was, which reads no report.
      *
      * @return void
      *
@@ -504,7 +505,7 @@ final class ExclusionGuardTest extends TestCase
         });
 
         self::assertCount(1, \array_filter($queries, static fn (string $sql): bool => \str_contains($sql, 'role_exclusions')));
-        self::assertSame([[false, [$idle->id]]], $locks);
+        self::assertSame([[false, [$idle->id]], [false, [$idle->id]]], $locks);
         self::assertSame(0, $resolved);
         self::assertSame([], self::queriesNaming('role_exclusions', static fn () => self::grants()->grantPermission($user, 'posts:edit')));
 

@@ -642,11 +642,12 @@ final class GrantService
 
             $actor?->authorizeIn($operation, ...\array_map($resource, $grants));
 
-            GrantLimits::assert($reference, $grants);
-
             $hooks->assertCovers(static fn (): array => \array_map($propose, $grants));
 
-            $pairs   = ExclusionGuard::pairsFor($kind, \array_map(static fn (array $grant): string => GrantChanges::key($grant[0]), $grants));
+            $pairs = ExclusionGuard::pairsFor($kind, \array_map(static fn (array $grant): string => GrantChanges::key($grant[0]), $grants));
+
+            GrantLimits::assert($reference, $grants);
+
             $events  = [];
             $changed = [];
             $written = [];
