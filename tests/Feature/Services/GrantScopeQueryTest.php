@@ -697,10 +697,12 @@ final class GrantScopeQueryTest extends TestCase
         });
 
         $this->assertEachRefused([
-            'forIdentity'      => static fn () => self::scopes()->forIdentity(new Reference('stub_grantee', 'user-1'), self::tenant('t1')),
-            'hasGrantIn'       => static fn () => self::scopes()->hasGrantIn($user, self::tenant('t1')),
-            'granteesReaching' => static fn () => self::scopes()->granteesReaching(self::tenant('t1')),
-            'granteesWithin'   => static fn () => self::scopes()->granteesWithin(self::tenant('t1')),
+            'forIdentity'                            => static fn () => self::scopes()->forIdentity(new Reference('stub_grantee', 'user-1'), self::tenant('t1')),
+            'hasGrantIn'                             => static fn () => self::scopes()->hasGrantIn($user, self::tenant('t1')),
+            'granteesReachingQuery through the list' => static fn () => self::scopes()->granteesReaching(self::tenant('t1')),
+            'granteesWithinQuery through the list'   => static fn () => self::scopes()->granteesWithin(self::tenant('t1')),
+            'granteesReachingQuery'                  => static fn () => self::scopes()->granteesReachingQuery(self::tenant('t1')),
+            'granteesWithinQuery'                    => static fn () => self::scopes()->granteesWithinQuery(self::tenant('t1')),
         ]);
 
         self::assertSame([], \array_values(\array_intersect($resolved, [SubjectResolver::class, IdentityDirectory::class, TenantTree::class])));
@@ -955,7 +957,9 @@ final class GrantScopeQueryTest extends TestCase
     /**
      * Each list reads the grants in one query, whatever the number of grants
      * and grantees: the subtree is nested in it, and only the ancestors the
-     * grantees reaching the tenant are read through cost the tree's one read.
+     * grantees reaching the tenant are read through cost the tree's one read,
+     * and, while break-glass is enabled, the activations' grantee types one
+     * more.
      *
      * @return void
      */
@@ -967,12 +971,17 @@ final class GrantScopeQueryTest extends TestCase
         $within   = $this->queriesOf(static fn (): array => self::scopes()->granteesWithin(self::tenant('org1')));
 
         self::assertSame([[], []], [$reaching['answer'], $within['answer']]);
-        self::assertCount(2, $reaching['queries']);
-        self::assertCount(1, $within['queries']);
+        self::assertCount(3, $reaching['queries']);
+        self::assertCount(2, $within['queries']);
 
         foreach (['b-one', 'c-two', 'd-three'] as $id) {
             $this->holders('role', $id . '-');
         }
+
+        self::assertCount(3, $this->queriesOf(static fn (): array => self::scopes()->granteesReaching(self::tenant('team1')))['queries']);
+        self::assertCount(2, $this->queriesOf(static fn (): array => self::scopes()->granteesWithin(self::tenant('org1')))['queries']);
+
+        self::switchBreakGlass(false);
 
         self::assertCount(2, $this->queriesOf(static fn (): array => self::scopes()->granteesReaching(self::tenant('team1')))['queries']);
         self::assertCount(1, $this->queriesOf(static fn (): array => self::scopes()->granteesWithin(self::tenant('org1')))['queries']);
@@ -1247,7 +1256,7 @@ final class GrantScopeQueryTest extends TestCase
      * of grants of their roles in their scopes, each once beside a grant; an
      * ended or expired one, a machine's, and any while break-glass is disabled
      * are not, a grantee read after a machine's still is, and each list still
-     * reads in one query.
+     * reads the grants in one query.
      *
      * @return void
      */
@@ -1274,12 +1283,104 @@ final class GrantScopeQueryTest extends TestCase
             self::scopes()->granteesReaching(self::tenant('acct1')),
         );
         self::assertEquals([...self::references('a-below', 'd-tenant-node', 'h-tenant-subtree'), Reference::of($second)], self::scopes()->granteesWithin(self::tenant('acct1')));
-        self::assertCount(1, $this->queriesOf(static fn (): array => self::scopes()->granteesWithin(self::tenant('org1')))['queries']);
+        self::assertCount(2, $this->queriesOf(static fn (): array => self::scopes()->granteesWithin(self::tenant('org1')))['queries']);
 
         self::switchBreakGlass(false);
 
         self::assertEquals(self::references('d-tenant-node'), self::scopes()->granteesReaching(self::tenant('acct1')));
         self::assertEquals(self::references('d-tenant-node'), self::scopes()->granteesWithin(self::tenant('acct1')));
+    }
+
+    /**
+     * Each query reads the grantees its list lists, as two string columns on
+     * the write connection, each once: a machine's activation is no grant, its
+     * ordinary grant is, and an expired grant is none.
+     *
+     * @return void
+     */
+    public function testEachQueryReadsWhatItsListLists(): void
+    {
+        $this->tree();
+        $this->holders('activation');
+
+        $machine = new StubMachine(['id' => 'machine']);
+        $robot   = new StubMachine(['id' => 'robot']);
+
+        $machine->save();
+        $robot->save();
+
+        self::grant($machine, 'activation', self::tenant('acct1'));
+        self::grant($robot, 'activation', self::tenant('acct1'));
+        self::grant($robot, 'permission', self::tenant('acct1'));
+        self::grant(self::identity('mobile'), 'policy', self::tenant('acct1'), application: 'mobile');
+        self::grant(self::identity('expiring'), 'role', self::tenant('team1'), expiresAt: Carbon::now()->addHour());
+        self::grant(StubGrantee::query()->findOrFail('d-tenant-node'), 'role', self::tenant('acct1'));
+
+        $query = self::scopes()->granteesWithinQuery(self::tenant('acct1'));
+        $row   = (array) $query->first();
+
+        self::assertSame(['grantee_type', 'grantee_id'], \array_keys($row));
+        self::assertContainsOnlyString($row);
+        self::assertTrue($query->useWritePdo);
+        self::assertTrue(self::scopes()->granteesReachingQuery(self::tenant('acct1'))->useWritePdo);
+        self::assertEquals(
+            [...self::references('a-below', 'd-tenant-node', 'expiring', 'h-tenant-subtree', 'mobile'), Reference::of($robot)],
+            self::read(self::scopes()->granteesWithinQuery(self::tenant('acct1'))),
+        );
+
+        foreach ([0, 2] as $hours) {
+            Carbon::setTestNow(Carbon::now()->addHours($hours));
+
+            foreach ([['acct1', null], ['acct1', 'mobile'], ['team1', null], ['org2', null]] as [$id, $application]) {
+                $tenant = self::tenant($id);
+
+                self::assertEquals(self::scopes()->granteesReaching($tenant, $application), self::read(self::scopes()->granteesReachingQuery($tenant, $application)));
+                self::assertEquals(self::scopes()->granteesWithin($tenant, $application), self::read(self::scopes()->granteesWithinQuery($tenant, $application)));
+            }
+        }
+
+        Carbon::setTestNow();
+    }
+
+    /**
+     * A query nests whole in another on the package's connection, filtered as a
+     * whole by the outer query, so no grantee is bound one by one.
+     *
+     * @return void
+     */
+    public function testAQueryNestsInAnotherOnThePackagesConnection(): void
+    {
+        $this->tree();
+        $this->holders('role');
+
+        $machine = new StubMachine(['id' => 'a-below']);
+
+        $machine->save();
+
+        self::grant($machine, 'role', self::tenant('acct1'));
+
+        $type    = (new StubGrantee)->getMorphClass();
+        $holders = static fn (Builder $grantees): array => StubGrantee::query()
+            ->whereIn('id', $grantees->where('grantee_type', $type)->select('grantee_id'))
+            ->orderBy('id')
+            ->pluck('id')
+            ->all();
+
+        self::assertSame(['a-below', 'd-tenant-node', 'h-tenant-subtree'], $holders(self::scopes()->granteesWithinQuery(self::tenant('acct1'))));
+        self::assertSame(['c-ancestor-subtree', 'd-tenant-node', 'e-platform', 'h-tenant-subtree'], $holders(self::scopes()->granteesReachingQuery(self::tenant('acct1'))));
+    }
+
+    /**
+     * Return the grantees the query reads, by type and then key.
+     *
+     * @param  \Illuminate\Database\Query\Builder  $grantees
+     * @return list<\SineMacula\Laravel\Authorization\Support\Reference>
+     */
+    private static function read(\Illuminate\Database\Query\Builder $grantees): array
+    {
+        $rows = $grantees->get()->all();
+
+        return Reference::sorted(\array_map(static fn (\stdClass $row): Reference => new Reference((string) $row->grantee_type, (string) $row->grantee_id), $rows));
     }
 
     /**
