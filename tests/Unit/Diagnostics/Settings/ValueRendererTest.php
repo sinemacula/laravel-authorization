@@ -39,6 +39,8 @@ final class ValueRendererTest extends TestCase
         yield 'a switch' => [SettingCatalogue::SWITCH, false, false];
         yield 'a whole number' => [SettingCatalogue::WHOLE_NUMBER, 300, 300];
         yield 'a whole number as the environment writes it' => [SettingCatalogue::WHOLE_NUMBER, '300', 300];
+        yield 'an optional whole number' => [SettingCatalogue::OPTIONAL_WHOLE_NUMBER, '600', 600];
+        yield 'no whole number' => [SettingCatalogue::OPTIONAL_WHOLE_NUMBER, null, null];
         yield 'a name' => [SettingCatalogue::NAME, 'redis-cache', 'redis-cache'];
         yield 'no name' => [SettingCatalogue::NAME, null, null];
         yield 'a map of names' => [SettingCatalogue::NAME_MAP, ['admin' => 'admin.access'], ['admin' => 'admin.access']];
@@ -83,6 +85,8 @@ final class ValueRendererTest extends TestCase
         yield 'no table prefix' => [SettingCatalogue::TABLE_PREFIX, null];
         yield 'a switch as a string' => [SettingCatalogue::SWITCH, 'true'];
         yield 'a number with a fraction' => [SettingCatalogue::WHOLE_NUMBER, '3.5'];
+        yield 'no number where one is required' => [SettingCatalogue::WHOLE_NUMBER, null];
+        yield 'an optional number with a fraction' => [SettingCatalogue::OPTIONAL_WHOLE_NUMBER, '3.5'];
         yield 'a name holding a space' => [SettingCatalogue::NAME, 'p@ss word'];
         yield 'a map of names to a non-name' => [SettingCatalogue::NAME_MAP, ['admin' => 'p@ss word']];
         yield 'an opaque value' => [SettingCatalogue::OPAQUE, 'prefix'];

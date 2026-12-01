@@ -22,7 +22,9 @@ use SineMacula\Laravel\Authorization\Support\Reference;
  * was built from, and holds only while every one of them is unchanged, so a
  * write invalidates exactly the entries it affects on any store, with or
  * without tags. A token is random rather than a counter, so a token the store
- * evicted and created again can never match an entry recorded before.
+ * evicted and created again can never match an entry recorded before, and a
+ * token given a lifetime, for a store that needs every key to expire, only
+ * makes the entries that recorded it miss once it lapses.
  *
  * A store fails when it throws, or when a write returns false. A store that
  * fails is never fatal to a check: the read or write is skipped, the failure is
@@ -45,6 +47,7 @@ final class VersionedStore
      *
      * @param  \Illuminate\Contracts\Cache\Repository  $store
      * @param  string  $prefix
+     * @param  int|null  $tokenTtl
      */
     public function __construct(
 
@@ -53,6 +56,9 @@ final class VersionedStore
 
         /** Namespace prefix for every key written here. */
         private readonly string $prefix,
+
+        /** How long a version token lives, in seconds; null for until a write replaces it. */
+        private readonly ?int $tokenTtl = null,
     ) {}
 
     /**
@@ -262,7 +268,7 @@ final class VersionedStore
         if ($missing !== []) {
             $this->attempt(function () use ($missing): void {
                 foreach ($missing as $key) {
-                    $this->store->add($key, self::token());
+                    $this->store->add($key, self::token(), $this->tokenTtl);
                 }
             });
 
@@ -285,7 +291,7 @@ final class VersionedStore
      */
     public function bump(array $keys): void
     {
-        if (!$this->store->setMultiple(\array_fill_keys($keys, self::token()))) {
+        if (!$this->store->setMultiple(\array_fill_keys($keys, self::token()), $this->tokenTtl)) {
             throw new CacheWriteRefusedException;
         }
     }

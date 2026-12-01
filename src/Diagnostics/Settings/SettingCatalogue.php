@@ -43,6 +43,9 @@ final class SettingCatalogue
     /** @var string A whole number. */
     public const string WHOLE_NUMBER = 'integer';
 
+    /** @var string A whole number, or null for none. */
+    public const string OPTIONAL_WHOLE_NUMBER = 'optional_integer';
+
     /** @var string The name of a guard, a connection, a cache store, a queue or a log channel, or null. */
     public const string NAME = 'name';
 
@@ -108,6 +111,7 @@ final class SettingCatalogue
         'authorization.cache.store'                                  => self::NAME,
         'authorization.cache.ttl'                                    => self::WHOLE_NUMBER,
         'authorization.cache.prefix'                                 => self::OPAQUE,
+        'authorization.cache.token_ttl'                              => self::OPTIONAL_WHOLE_NUMBER,
         'authorization.hierarchy.enabled'                            => self::SWITCH,
         'authorization.rank.enabled'                                 => self::SWITCH,
         'authorization.administration.max_impact'                    => self::WHOLE_NUMBER,

@@ -447,6 +447,7 @@ final class AuthorizationServiceProvider extends ServiceProvider
             $storeName = CacheConfigValidator::storeName(ConfigBlock::entry($cache, 'store', null));
             $ttl       = CacheConfigValidator::ttl(ConfigBlock::entry($cache, 'ttl', CacheConfigValidator::TTL));
             $prefix    = CacheConfigValidator::prefix(ConfigBlock::entry($cache, 'prefix', CacheConfigValidator::PREFIX));
+            $tokenTtl  = CacheConfigValidator::tokenTtl(ConfigBlock::entry($cache, 'token_ttl', null));
 
             $store = null;
 
@@ -462,6 +463,7 @@ final class AuthorizationServiceProvider extends ServiceProvider
                 prefix: $prefix,
                 isTrackingUsage: UsageTracking::isEnabled(),
                 activations: $app->make(BreakGlassActivations::class),
+                tokenTtl: $tokenTtl,
             );
         });
     }
