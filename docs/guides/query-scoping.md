@@ -87,9 +87,11 @@ The resource tenant resolver the package binds answers a declared model's tenant
 reads the same columns the scope compares, raw; every other model is still answered by the resolver
 `authorization.resource_tenant_resolver` configures. A record whose type or id is null has no tenant.
 
-By declaring its tenancy a model promises that its key and its tenant columns are read raw, as the database holds
-them: no accessor, cast or override changes them on load, and no hook, such as a `retrieved` listener or observer,
-changes them once a record is loaded. The scope refuses every breach it can detect.
+By declaring its tenancy a model promises that its key and its tenant columns are read raw, as the database holds them:
+no accessor, cast or override changes them on load, and no hook, such as a `retrieved` listener or observer, changes
+them once a record is loaded. The scope refuses every breach it can detect. A wildcard listener (`*` or `eloquent.*`, as
+an audit log or Telescope registers) is not refused, since it hears every event; it must not change a loaded model's key
+or tenant columns.
 
 ## What compiles
 
@@ -191,7 +193,7 @@ else that could change a decision refuses, with no pruning:
 | `model_undeclared`                                       | A model that does not implement `QueryableResource`                                                                                                  |
 | `model_contract`                                         | A model implementing `AuthorizableResource`, or a morph type too long to identify a record                                                           |
 | `model_override`                                         | An override of `getMorphClass`, `newFromBuilder`, `getKey`, `getKeyName`, `getAttribute`, `getAttributes`, `getAttributeValue` or `setRawAttributes` |
-| `model_listener`                                         | A `retrieved` listener or observer, or a model dispatching its own event when retrieved                                                              |
+| `model_listener`                                         | A `retrieved` listener registered by name or an observer, or a model dispatching its own event when retrieved                                        |
 | `column_accessor`, `column_cast`                         | An accessor on the key or a tenant column, or a cast other than `string` on a string or uuid column, or `int` on an integer key                      |
 | `column_type`                                            | A key or tenant column missing, or of a type that cannot be compared exactly; an integer key PHP may read otherwise, once it is compared             |
 | `column_collation`                                       | A string key compared under a collation that is not exact, or an authorization table's tenant column so, once rows are cut below or admitted         |

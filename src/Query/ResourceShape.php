@@ -6,6 +6,7 @@ namespace SineMacula\Laravel\Authorization\Query;
 
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Events\Dispatcher;
 use SineMacula\Laravel\Authorization\Contracts\AuthorizableResource;
 use SineMacula\Laravel\Authorization\Contracts\QueryableResource;
 use SineMacula\Laravel\Authorization\Exceptions\QueryScopeRefusedException;
@@ -191,7 +192,7 @@ final readonly class ResourceShape
         // A model may dispatch its own event class on retrieval, which a
         // listener of that class hears instead.
         $events     = (new \ReflectionProperty($model, 'dispatchesEvents'))->getValue($model);
-        $isListened = (\is_array($events) && isset($events['retrieved'])) || $model::getEventDispatcher()?->hasListeners('eloquent.retrieved: ' . $model::class) === true;
+        $isListened = (\is_array($events) && isset($events['retrieved'])) || self::isRetrievalListened($model);
 
         return match (true) {
             $model instanceof AuthorizableResource => [RefusalReason::MODEL_CONTRACT, AuthorizableResource::class],
@@ -199,6 +200,23 @@ final readonly class ResourceShape
             $isListened                            => [RefusalReason::MODEL_LISTENER, 'retrieved'],
             default                                => null,
         };
+    }
+
+    /**
+     * Determine whether a listener is registered for the model's `retrieved`
+     * event by its exact name, as an observer's is. A wildcard listener, such
+     * as an audit log's or Telescope's, is trusted to leave the model as
+     * loaded; another dispatcher is asked whether anything listens at all.
+     *
+     * @param  \Illuminate\Database\Eloquent\Model  $model
+     * @return bool
+     */
+    private static function isRetrievalListened(Model $model): bool
+    {
+        $dispatcher = $model::getEventDispatcher();
+        $event      = 'eloquent.retrieved: ' . $model::class;
+
+        return $dispatcher instanceof Dispatcher ? isset($dispatcher->getRawListeners()[$event]) : $dispatcher?->hasListeners($event) === true;
     }
 
     /**

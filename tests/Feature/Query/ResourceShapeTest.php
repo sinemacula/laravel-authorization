@@ -8,6 +8,7 @@ use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\After;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -146,6 +147,37 @@ final class ResourceShapeTest extends TestCase
 
         self::assertRefused(RefusalReason::MODEL_LISTENER, new ScopedDocument);
         self::assertInstanceOf(ResourceShape::class, self::shapeOf(new ScopedPost));
+    }
+
+    /**
+     * A wildcard listener, which hears every event, is not taken for a
+     * `retrieved` hook.
+     *
+     * @return void
+     */
+    public function testAWildcardListenerIsNotARetrievedHook(): void
+    {
+        Event::listen('*', static function (): void {});
+        Event::listen('eloquent.*', static function (): void {});
+
+        self::assertInstanceOf(ResourceShape::class, self::shapeOf(new ScopedPost));
+    }
+
+    /**
+     * A dispatcher other than Laravel's is asked whether anything listens to
+     * the model's `retrieved` event.
+     *
+     * @return void
+     */
+    public function testAnotherDispatcherIsAskedForAnyListener(): void
+    {
+        Event::fake();
+
+        self::assertInstanceOf(ResourceShape::class, self::shapeOf(new ScopedPost));
+
+        Event::listen('*', static function (): void {});
+
+        self::assertRefused(RefusalReason::MODEL_LISTENER, new ScopedPost);
     }
 
     /**
