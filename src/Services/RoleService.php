@@ -14,20 +14,17 @@ use SineMacula\Laravel\Authorization\Concerns\HasContainerInstance;
 use SineMacula\Laravel\Authorization\Config\ModelClasses;
 use SineMacula\Laravel\Authorization\Contracts\AuthorizableTenant;
 use SineMacula\Laravel\Authorization\Database\LiveGrants;
-use SineMacula\Laravel\Authorization\Database\UtcDateTime;
 use SineMacula\Laravel\Authorization\Diagnostics\PackageState;
 use SineMacula\Laravel\Authorization\Enums\GrantOutcome;
 use SineMacula\Laravel\Authorization\Enums\GrantTarget;
-use SineMacula\Laravel\Authorization\Events\Role\PermissionExpiryChanged as RolePermissionExpiryChanged;
-use SineMacula\Laravel\Authorization\Events\Role\PermissionGranted as RolePermissionGranted;
 use SineMacula\Laravel\Authorization\Events\Role\PermissionRevoked as RolePermissionRevoked;
 use SineMacula\Laravel\Authorization\Exceptions\DependencyChangedException;
 use SineMacula\Laravel\Authorization\Exceptions\UnknownRoleException;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Scopes\TenantScope;
-use SineMacula\Laravel\Authorization\Services\Support\GrantChange;
 use SineMacula\Laravel\Authorization\Services\Support\RecordWriter;
+use SineMacula\Laravel\Authorization\Services\Support\RolePermissionEvents;
 use SineMacula\Laravel\Authorization\Services\Support\RolePermissionTable;
 use SineMacula\Laravel\Authorization\Services\Support\StoredRecords;
 use SineMacula\Laravel\Authorization\Support\DeclaredPermissions;
@@ -332,7 +329,7 @@ final class RoleService
 
             $change = StoredRecords::written((new RolePermissionTable($model))->grant($target->id, $expiresAt), 'permission', $target, $model);
 
-            $model->dispatchRelationChange('permission-change', ...self::changeEvents($operation, $model, $target, $change, $expiresAt));
+            $model->dispatchRelationChange('permission-change', ...RolePermissionEvents::granted($operation, $model, $target, $change, $expiresAt));
 
             return $change->outcome;
         }, $actor);
@@ -388,7 +385,7 @@ final class RoleService
             $model->unsetRelation('permissions');
             $model->permissions()->detach(\array_map(static fn (Permission $target): string => $target->id, $revoked));
 
-            $events = \array_map(static fn (Permission $target): RolePermissionRevoked => self::revokedEvent($operation, $model, $target), $revoked);
+            $events = \array_map(static fn (Permission $target): RolePermissionRevoked => RolePermissionEvents::revoked($operation, $model, $target), $revoked);
 
             $model->dispatchRelationChange('permission-change', ...$events);
 
@@ -449,7 +446,7 @@ final class RoleService
 
             foreach ($desired as $target) {
                 $change = StoredRecords::written($table->rearm($target->id, $expiresAt, $now), 'permission', $target, $model);
-                $events = [...$events, ...self::changeEvents($operation, $model, $target, $change, $expiresAt)];
+                $events = [...$events, ...RolePermissionEvents::granted($operation, $model, $target, $change, $expiresAt)];
 
                 // A permission decided as carried live is never written back:
                 // one gone by the write was not what was decided.
@@ -464,7 +461,7 @@ final class RoleService
             $removed = GrantTarget::PERMISSION->find($revoked);
 
             foreach ($removed as $target) {
-                $events[] = self::revokedEvent($operation, $model, $target);
+                $events[] = RolePermissionEvents::revoked($operation, $model, $target);
             }
 
             $model->dispatchRelationChange('permission-change', ...$events);
@@ -651,44 +648,6 @@ final class RoleService
         $model = RecordWriter::existing('role', $role);
 
         return $actor === null ? $model : StoredRecords::of('role', $model);
-    }
-
-    /**
-     * Build the events a grant of a permission to the role dispatches: none
-     * when it changed nothing, the granted event for a new grant, and also the
-     * expiry-changed event for a re-armed grant or a changed expiry.
-     *
-     * @param  \SineMacula\Laravel\Authorization\Support\Operation  $operation
-     * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
-     * @param  \SineMacula\Laravel\Authorization\Models\Permission  $permission
-     * @param  \SineMacula\Laravel\Authorization\Services\Support\GrantChange  $change
-     * @param  \DateTimeInterface|null  $expiresAt
-     * @return list<\SineMacula\Laravel\Authorization\Events\Role\PermissionExpiryChanged|\SineMacula\Laravel\Authorization\Events\Role\PermissionGranted>
-     */
-    private static function changeEvents(Operation $operation, Role $role, Permission $permission, GrantChange $change, ?\DateTimeInterface $expiresAt): array
-    {
-        $grant     = [$operation, Reference::of($role), $role->name, Reference::of($permission), $permission->name, Reference::tenantOf($role)];
-        $expiresAt = UtcDateTime::toUtc($expiresAt)?->toImmutable();
-        $granted   = new RolePermissionGranted(...[...$grant, $expiresAt]);
-
-        return match ($change->outcome) {
-            GrantOutcome::UNCHANGED => [],
-            GrantOutcome::GRANTED   => [$granted],
-            default                 => [$granted, new RolePermissionExpiryChanged(...[...$grant, $change->previousExpiresAt?->toImmutable(), $expiresAt])],
-        };
-    }
-
-    /**
-     * Build the event the revocation of a permission from the role dispatches.
-     *
-     * @param  \SineMacula\Laravel\Authorization\Support\Operation  $operation
-     * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
-     * @param  \SineMacula\Laravel\Authorization\Models\Permission  $permission
-     * @return \SineMacula\Laravel\Authorization\Events\Role\PermissionRevoked
-     */
-    private static function revokedEvent(Operation $operation, Role $role, Permission $permission): RolePermissionRevoked
-    {
-        return new RolePermissionRevoked($operation, Reference::of($role), $role->name, Reference::of($permission), $permission->name, Reference::tenantOf($role));
     }
 
     /**
