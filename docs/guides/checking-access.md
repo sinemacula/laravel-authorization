@@ -9,34 +9,35 @@ Every check goes through `SineMacula\Laravel\Authorization\AuthorizationManager`
 proxies and the container injects. Each method decides about the current subject, as the subject resolver gives it,
 or about the subject of the scoped manager it is called on:
 
-| Method                                            | What it does                                                                                                                           |
-|---------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|
-| `can($action, $resource, $context)`               | Decides the action and returns whether it is allowed                                                                                   |
-| `cannot($action, $resource, $context)`            | Returns the opposite of `can()`                                                                                                        |
-| `authorize($action, $resource, $context)`         | Decides the action and throws when it is not allowed                                                                                   |
-| `check($action, $resource, $context)`             | Decides the action and returns the full `Decision`                                                                                     |
-| `any($actions, $resource, $context)`              | Returns whether at least one of the actions is allowed                                                                                 |
-| `all($actions, $resource, $context)`              | Returns whether every one of the actions is allowed                                                                                    |
-| `checkMany($checks)`                              | Decides each `CheckInput` and returns its `Decision`, keyed as the checks are (see [Bulk checks](#bulk-checks))                        |
-| `canEach($action, $resources, $context)`          | Decides the action on each resource and returns whether each is allowed, keyed as the resources are                                    |
-| `filterAuthorized($action, $resources, $context)` | Returns the resources the action is allowed on, with their keys and order, a `Collection` as its own class                             |
-| `explain($action, $resource, $context)`           | Decides the action in explain mode and returns its `Explanation` (see [Explanations](preview-and-explanations.md#explanations))        |
-| `lastDecision()`                                  | Returns the latest decision of the request or job, whichever manager made it                                                           |
-| `lastDecisionProvenance()`                        | Returns who the latest decision was about, who previewed it and where it was made, or null whenever `lastDecision()` is                |
-| `forgetLastDecision()`                            | Clears the latest decision of the request or job                                                                                       |
-| `forgetDecisionsFor($session, $identity)`         | Forgets everything the request or job remembers towards its decisions (see [Forgetting](context.md#forgetting-decisions))              |
-| `permissionsFor($subject, $scope, $context)`      | Lists the actions of the permission catalogue the subject may take in the scope                                                        |
-| `heldPermissionsFor($subject, $scope, $context)`  | Lists the same actions, each a `HeldPermission` naming the authentication requirements its decision read                               |
-| `for($subject)`                                   | Returns a scoped manager deciding about the model named, in the request's scope, or a `Subject` in its own scope                       |
-| `forUser($user)`                                  | Returns a scoped manager deciding about the subject the resolver translates the user into                                              |
-| `previewFor($subject, $scope)`                    | Returns a preview deciding about the subject as the caller, admitted at every use (see [Preview](preview-and-explanations.md#preview)) |
-| `capped($actions)`                                | Returns a scoped manager whose checks are capped by the actions given                                                                  |
-| `withPolicies($policies)`                         | Returns a scoped manager that evaluates only the policies given                                                                        |
-| `queryScope($model, $action, $context)`           | Returns the scope `whereAuthorized()` puts on a query (see [Query scoping](query-scoping.md#query-scoping))                            |
-| `GrantScopeQuery::forIdentity()`, `hasGrantIn()`  | Not on the manager: grant scope and presence in a tenant (see [Grant scope query](administration.md#grant-scope-query))                |
-| `granteesReaching()`, `granteesWithin()`          | Not on the manager: whose grants reach a tenant or lie within it (see [Grant scope query](administration.md#grant-scope-query))        |
-| `AccessReview::review()`, `trusted()`             | Not on the manager: holders, holdings, expiries, grants by actor, unused (see [Access reviews](access-reviews.md#access-reviews))      |
-| `AccessReview::page()`, `stream()`, `export()`    | Not on the manager: a review a keyset page, a lazy stream or JSON Lines at a time, each with a `trusted*()` counterpart                |
+| Method                                             | What it does                                                                                                                           |
+|----------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|
+| `can($action, $resource, $context)`                | Decides the action and returns whether it is allowed                                                                                   |
+| `cannot($action, $resource, $context)`             | Returns the opposite of `can()`                                                                                                        |
+| `authorize($action, $resource, $context)`          | Decides the action and throws when it is not allowed                                                                                   |
+| `check($action, $resource, $context)`              | Decides the action and returns the full `Decision`                                                                                     |
+| `any($actions, $resource, $context)`               | Returns whether at least one of the actions is allowed                                                                                 |
+| `all($actions, $resource, $context)`               | Returns whether every one of the actions is allowed                                                                                    |
+| `checkMany($checks)`                               | Decides each `CheckInput` and returns its `Decision`, keyed as the checks are (see [Bulk checks](#bulk-checks))                        |
+| `canEach($action, $resources, $context)`           | Decides the action on each resource and returns whether each is allowed, keyed as the resources are                                    |
+| `filterAuthorized($action, $resources, $context)`  | Returns the resources the action is allowed on, with their keys and order, a `Collection` as its own class                             |
+| `explain($action, $resource, $context)`            | Decides the action in explain mode and returns its `Explanation` (see [Explanations](preview-and-explanations.md#explanations))        |
+| `lastDecision()`                                   | Returns the latest decision of the request or job, whichever manager made it                                                           |
+| `lastDecisionProvenance()`                         | Returns who the latest decision was about, who previewed it and where it was made, or null whenever `lastDecision()` is                |
+| `forgetLastDecision()`                             | Clears the latest decision of the request or job                                                                                       |
+| `forgetDecisionsFor($session, $identity)`          | Forgets everything the request or job remembers towards its decisions (see [Forgetting](context.md#forgetting-decisions))              |
+| `permissionsFor($subject, $scope, $context)`       | Lists the actions of the permission catalogue the subject may take in the scope                                                        |
+| `heldPermissionsFor($subject, $scope, $context)`   | Lists the same actions, each a `HeldPermission` naming the authentication requirements its decision read                               |
+| `for($subject)`                                    | Returns a scoped manager deciding about the model named, in the request's scope, or a `Subject` in its own scope                       |
+| `forUser($user)`                                   | Returns a scoped manager deciding about the subject the resolver translates the user into                                              |
+| `previewFor($subject, $scope)`                     | Returns a preview deciding about the subject as the caller, admitted at every use (see [Preview](preview-and-explanations.md#preview)) |
+| `capped($actions)`                                 | Returns a scoped manager whose checks are capped by the actions given                                                                  |
+| `withPolicies($policies)`                          | Returns a scoped manager that evaluates only the policies given                                                                        |
+| `queryScope($model, $action, $context)`            | Returns the scope `whereAuthorized()` puts on a query (see [Query scoping](query-scoping.md#query-scoping))                            |
+| `GrantScopeQuery::forIdentity()`, `hasGrantIn()`   | Not on the manager: grant scope and presence in a tenant (see [Grant scope query](administration.md#grant-scope-query))                |
+| `granteesReaching()`, `granteesWithin()`           | Not on the manager: whose grants reach a tenant or lie within it (see [Grant scope query](administration.md#grant-scope-query))        |
+| `granteesReachingQuery()`, `granteesWithinQuery()` | Not on the manager: the same grantees as a query to nest in another (see [Grant scope query](administration.md#grant-scope-query))     |
+| `AccessReview::review()`, `trusted()`              | Not on the manager: holders, holdings, expiries, grants by actor, unused (see [Access reviews](access-reviews.md#access-reviews))      |
+| `AccessReview::page()`, `stream()`, `export()`     | Not on the manager: a review a keyset page, a lazy stream or JSON Lines at a time, each with a `trusted*()` counterpart                |
 
 `check()` is the one decision, and `checkMany()` the same decision over many checks, `check()` deciding as `checkMany()`
 decides a batch of one: every other method but `queryScope()` and the listings adapts one of them, and each decision

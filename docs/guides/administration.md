@@ -704,6 +704,7 @@ $grants->hasGrantIn($user, $account);                         // GrantPresence::
 $grants->hasGrantIn($user, $account, application: 'admin');   // only the grants that hold in the admin app
 $grants->granteesReaching($account);                          // list<Reference>: whoever holds a grant reaching it
 $grants->granteesWithin($organisation, application: 'admin'); // list<Reference>: whoever holds one made in or below it
+$grants->granteesWithinQuery($organisation);                  // the same grantees as a query to nest in another
 ```
 
 **The identity directory.** Principals and their identities live in the application, so the package learns which
@@ -820,6 +821,29 @@ through their own grant of it. A list has no `UNKNOWN` to fall back on, so neith
 thrown, a subtree query on another connection than the package's is refused with an `UnexpectedValueException`, and a
 subtree query that fails as it runs is thrown as its `QueryException`, once the savepoint it runs in has rolled back, so
 your transaction stays usable.
+
+**Nesting the grantees in a query.** To filter your own models by whose grants reach or lie within a tenant, without
+loading the grantees and binding each one, `granteesReachingQuery()` and `granteesWithinQuery()` take the same arguments
+and return the query the lists run, as an `Illuminate\Database\Query\Builder` with two string columns, `grantee_type`
+and `grantee_id`, each pair once and in no order:
+
+```php
+$grantees = $grants->granteesWithinQuery($organisation)
+    ->where('grantee_type', (new User)->getMorphClass())
+    ->select('grantee_id');
+
+DB::connection(config('authorization.connection'))->transaction(
+    fn () => User::query()->whereIn('id', $grantees)->get(),
+);
+```
+
+Nest it in a query on the package's connection: a query on another connection reads it as SQL on its own database, which
+holds no grant tables or holds others. Run that query on the write connection, as the lists do: the query has
+`useWritePdo()` set, but a query nested in another is run on the connection the outer one picks, so give the outer query
+`useWritePdo()` or run it in a transaction, which also lets a subtree query that fails as it runs roll back only its own
+savepoint. The grantee ids are text, so compare them with your key as text; an integer key is compared as its digits.
+The ancestors, which grantee types are machines' and the instant a grant must outlive are read as the query is built, so
+build one for each run.
 
 **What counts as a grant.** A live role granted, permission granted directly or policy attached, a policy that only
 denies included. A live break-glass activation counts as a grant of its role in its scope, as a check reads it: none
