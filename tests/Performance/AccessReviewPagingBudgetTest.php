@@ -158,10 +158,10 @@ final class AccessReviewPagingBudgetTest extends TestCase
 
         DB::connection()->disableQueryLog();
 
-        $queries = 0;
+        $queries = new \ArrayObject;
 
-        DB::listen(static function () use (&$queries): void {
-            $queries++;
+        DB::listen(static function () use ($queries): void {
+            $queries->append(true);
         });
 
         $query = ReviewQuery::holders($top, ReviewScope::everywhere());
@@ -174,7 +174,7 @@ final class AccessReviewPagingBudgetTest extends TestCase
 
         $stream = self::reviews()->trustedStream($query, self::PAGE);
 
-        self::assertSame(0, $queries, 'The stream read before its rows were taken.');
+        self::assertCount(0, $queries, 'The stream read before its rows were taken.');
 
         $read = 0;
 
@@ -187,7 +187,7 @@ final class AccessReviewPagingBudgetTest extends TestCase
         $held = \memory_get_peak_usage() - $baseline;
 
         self::assertSame(self::HOLDERS, $read);
-        self::assertGreaterThanOrEqual(\intdiv(self::HOLDERS, self::PAGE), $queries, 'The stream was not read a chunk at a time.');
+        self::assertGreaterThanOrEqual(\intdiv(self::HOLDERS, self::PAGE), \count($queries), 'The stream was not read a chunk at a time.');
         self::assertLessThan(8 * 1024 * 1024, $held, 'The stream held more than a few chunks at once: ' . $held . ' bytes.');
     }
 
