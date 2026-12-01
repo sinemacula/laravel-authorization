@@ -9,6 +9,7 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Carbon;
 use SineMacula\Laravel\Authorization\Config\ModelClasses;
 use SineMacula\Laravel\Authorization\Config\TableNames;
 use SineMacula\Laravel\Authorization\Contracts\AuthorizableTenant;
@@ -16,7 +17,6 @@ use SineMacula\Laravel\Authorization\Contracts\IdentityDirectory;
 use SineMacula\Laravel\Authorization\Contracts\SubjectResolver;
 use SineMacula\Laravel\Authorization\Database\AuthorizationConnection;
 use SineMacula\Laravel\Authorization\Database\BreakGlassActivations;
-use SineMacula\Laravel\Authorization\Database\ComposedExpression;
 use SineMacula\Laravel\Authorization\Database\GrantApplications;
 use SineMacula\Laravel\Authorization\Database\LiveGrants;
 use SineMacula\Laravel\Authorization\Diagnostics\PackageState;
@@ -58,9 +58,12 @@ use SineMacula\Laravel\Authorization\Support\TenantChain;
  *
  * Each answer reads the grants in one query on the write connection, however
  * many grants and grantees there are and however deep the tree, plus the tree's
- * own reads and the identity directory's; only when the tree's subtree query
- * fails as it runs is a second read, for the platform-wide grants, made for
- * `forIdentity()`.
+ * own reads and the identity directory's, and, for the grantees while
+ * break-glass is enabled, one read of the grantee types among the live
+ * activations; only when the tree's subtree query fails as it runs is a second
+ * read, for the platform-wide grants, made for `forIdentity()`. The grantees
+ * are also returned as a query to nest in another rather than load
+ * (`granteesReachingQuery()` and `granteesWithinQuery()`), which the lists run.
  *
  * Each answer refuses, before the tenant is read or a seam resolved, while the
  * package is not healthy (see `PackageState`).
@@ -108,7 +111,7 @@ final readonly class GrantScopeQuery
         PackageState::guard($this->container);
 
         $scope      = self::referenceTo($tenant);
-        $principals = $this->directory()->principalsOf($identity);
+        $principals = $this->container->make(IdentityDirectory::class)->principalsOf($identity);
         $status     = self::placed(new GrantRoots([$identity, ...$principals->principals], $principals->principals), $scope);
 
         return $status === GrantScopeStatus::OUTSIDE || $principals->isComplete ? $status : GrantScopeStatus::UNKNOWN;
@@ -147,7 +150,7 @@ final readonly class GrantScopeQuery
         PackageState::guard($this->container);
 
         $scope   = self::referenceTo($tenant);
-        $subject = $principal instanceof Subject ? $principal : $this->resolver()->forUser($principal);
+        $subject = $principal instanceof Subject ? $principal : $this->container->make(SubjectResolver::class)->forUser($principal);
         $chain   = self::chainOf($scope);
 
         [$grantees, $activated, $isEveryGranteeRead] = self::granteesOf($subject);
@@ -190,11 +193,36 @@ final readonly class GrantScopeQuery
      */
     public function granteesReaching(AuthorizableTenant|Model|Reference $tenant, ?string $application = null): array
     {
+        return self::holding($this->granteesReachingQuery($tenant, $application));
+    }
+
+    /**
+     * Return the query of the grantees `granteesReaching()` lists, to nest in
+     * another query rather than load: one row per grantee, its `grantee_type`
+     * and `grantee_id` as its rows store them, in no order.
+     *
+     * The query is built for one execution: the ancestors and, while
+     * break-glass is enabled, which grantee types among the live activations
+     * are machines' are read as it is built, and a grant's liveness is decided
+     * at that instant. It reads the package's connection, so it must be nested
+     * in a query on that connection, and run on the write connection: nested,
+     * its own `useWritePdo()` is not read, so the outer query needs its own, or
+     * a transaction.
+     *
+     * @param  \Illuminate\Database\Eloquent\Model|\SineMacula\Laravel\Authorization\Contracts\AuthorizableTenant|\SineMacula\Laravel\Authorization\Support\Reference  $tenant
+     * @param  string|null  $application
+     * @return \Illuminate\Database\Query\Builder
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidTenantException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidAuthorizationConfigException
+     */
+    public function granteesReachingQuery(AuthorizableTenant|Model|Reference $tenant, ?string $application = null): Builder
+    {
         PackageState::guard($this->container);
 
         $chain = TenantChain::of(self::referenceTo($tenant), TenantChain::tree(), isFresh: true);
 
-        return self::holding(static function (Builder $query, string $table) use ($chain): void {
+        return self::grantees(static function (Builder $query, string $table) use ($chain): void {
             $chain->grants($query, $table);
         }, $application);
     }
@@ -228,11 +256,34 @@ final readonly class GrantScopeQuery
      */
     public function granteesWithin(AuthorizableTenant|Model|Reference $tenant, ?string $application = null): array
     {
+        $grantees = $this->granteesWithinQuery($tenant, $application);
+
+        return AuthorizationConnection::connection()->transaction(static fn (): array => self::holding($grantees));
+    }
+
+    /**
+     * Return the query of the grantees `granteesWithin()` lists, to nest in
+     * another query rather than load, as `granteesReachingQuery()` returns its
+     * own.
+     *
+     * The subtree is nested whole, as for the list, and its query is run only
+     * when this one is: run it in a transaction on the package's connection for
+     * a subtree query that fails as it runs to roll back only its own
+     * savepoint.
+     *
+     * @param  \Illuminate\Database\Eloquent\Model|\SineMacula\Laravel\Authorization\Contracts\AuthorizableTenant|\SineMacula\Laravel\Authorization\Support\Reference  $tenant
+     * @param  string|null  $application
+     * @return \Illuminate\Database\Query\Builder
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidTenantException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidAuthorizationConfigException
+     * @throws \UnexpectedValueException
+     */
+    public function granteesWithinQuery(AuthorizableTenant|Model|Reference $tenant, ?string $application = null): Builder
+    {
         PackageState::guard($this->container);
 
-        $within = GrantRoots::within(self::referenceTo($tenant), TenantChain::tree());
-
-        return AuthorizationConnection::connection()->transaction(static fn (): array => self::holding($within, $application));
+        return self::grantees(GrantRoots::within(self::referenceTo($tenant), TenantChain::tree()), $application);
     }
 
     /**
@@ -377,44 +428,53 @@ final readonly class GrantScopeQuery
     }
 
     /**
-     * Return every grantee holding a live grant, or a live break-glass
-     * activation, that meets the condition and holds in the application, read
-     * from every grant table and the activations in one query on the write
-     * connection, each grantee once, by type and then key, byte by byte, as
-     * every database orders them alike; a machine's activation is no grant. An
-     * inline policy attached to a grantee it does not belong to is no grant
-     * (see `InlinePolicies`), and a role a policy is attached to no grantee:
-     * whoever holds the role is listed through their own grant of it (see
-     * `RolePolicies`).
+     * Return the query of every grantee holding a live grant, or a live
+     * break-glass activation, that meets the condition and holds in the
+     * application, read from every grant table and the activations in one query
+     * on the write connection, each grantee once; a machine's activation is no
+     * grant. An inline policy attached to a grantee it does not belong to is no
+     * grant (see `InlinePolicies`), and a role a policy is attached to no
+     * grantee: whoever holds the role is listed through their own grant of it
+     * (see `RolePolicies`).
      *
      * @param  \Closure(\Illuminate\Database\Query\Builder, string): void  $constrain
      * @param  string|null  $application
-     * @return list<\SineMacula\Laravel\Authorization\Support\Reference>
+     * @return \Illuminate\Database\Query\Builder
      */
-    private static function holding(\Closure $constrain, ?string $application): array
+    private static function grantees(\Closure $constrain, ?string $application): Builder
     {
         $connection  = AuthorizationConnection::connection();
         $activations = TableNames::get('break_glass');
-        $union       = self::holdersOf(BreakGlassActivations::live($connection->table($activations), $activations), $activations, $constrain, $application, true);
+        $now         = Carbon::now('UTC');
+        $type        = $activations . '.authorizable_type';
+        $live        = static fn (): Builder => BreakGlassActivations::live($connection->table($activations), $activations, $now);
+
+        // Whether a grantee is a machine is known only to PHP, so the types
+        // among the live activations are read and the machines' left out.
+        $types    = BreakGlassActivations::isEnabled() ? $live()->useWritePdo()->distinct()->pluck($type)->all() : [];
+        $machines = \array_filter($types, static fn (mixed $type): bool => ExclusionHoldings::isMachine(new Reference(self::text($type), '')));
+        $union    = self::holdersOf($live()->whereNotIn($type, $machines), $activations, $constrain, $application);
 
         foreach (GrantTarget::cases() as $target) {
-            $union->union(self::holdersIn($connection, $target, $constrain, $application));
+            $union->union(self::holdersIn($connection, $target, $constrain, $application, $now));
         }
 
-        $holders = [];
+        return $connection->query()->fromSub($union, 'grantees')->select(['grantee_type', 'grantee_id'])->useWritePdo();
+    }
 
-        foreach ($union->useWritePdo()->get() as $row) {
-            /** @var \stdClass $row */
-            $holder = new Reference(self::text($row->authorizable_type), self::text($row->authorizable_id));
+    /**
+     * Return the grantees the query reads, by type and then key, byte by byte,
+     * as every database orders them alike.
+     *
+     * @param  \Illuminate\Database\Query\Builder  $grantees
+     * @return list<\SineMacula\Laravel\Authorization\Support\Reference>
+     */
+    private static function holding(Builder $grantees): array
+    {
+        /** @var list<\stdClass> $rows */
+        $rows = $grantees->get()->all();
 
-            if (\in_array($row->is_activated, [1, '1', true], true) && ExclusionHoldings::isMachine($holder)) {
-                continue;
-            }
-
-            $holders[ExclusionHoldings::key($holder)] = $holder;
-        }
-
-        return Reference::sorted($holders);
+        return Reference::sorted(\array_map(static fn (\stdClass $row): Reference => new Reference(self::text($row->grantee_type), self::text($row->grantee_id)), $rows));
     }
 
     /**
@@ -425,12 +485,13 @@ final readonly class GrantScopeQuery
      * @param  \SineMacula\Laravel\Authorization\Enums\GrantTarget  $target
      * @param  \Closure(\Illuminate\Database\Query\Builder, string): void  $constrain
      * @param  string|null  $application
+     * @param  \Illuminate\Support\Carbon  $now
      * @return \Illuminate\Database\Query\Builder
      */
-    private static function holdersIn(Connection $connection, GrantTarget $target, \Closure $constrain, ?string $application): Builder
+    private static function holdersIn(Connection $connection, GrantTarget $target, \Closure $constrain, ?string $application, Carbon $now): Builder
     {
         $table = $target->table();
-        $query = self::holdersOf(LiveGrants::only($connection->table($table), $table), $table, $constrain, $application, false);
+        $query = self::holdersOf(LiveGrants::only($connection->table($table), $table, $now), $table, $constrain, $application);
 
         if ($target === GrantTarget::POLICY) {
             /** @var class-string<\SineMacula\Laravel\Authorization\Models\Role> $role */
@@ -448,20 +509,17 @@ final readonly class GrantScopeQuery
 
     /**
      * Return the query of the grantees of the table's rows the query reads that
-     * meet the condition and hold in the application, each marked by whether it
-     * is an activation's.
+     * meet the condition and hold in the application.
      *
      * @param  \Illuminate\Database\Query\Builder  $query
      * @param  string  $table
      * @param  \Closure(\Illuminate\Database\Query\Builder, string): void  $constrain
      * @param  string|null  $application
-     * @param  bool  $isActivated
      * @return \Illuminate\Database\Query\Builder
      */
-    private static function holdersOf(Builder $query, string $table, \Closure $constrain, ?string $application, bool $isActivated): Builder
+    private static function holdersOf(Builder $query, string $table, \Closure $constrain, ?string $application): Builder
     {
-        $query->select([$table . '.authorizable_type', $table . '.authorizable_id'])
-            ->addSelect(new ComposedExpression(($isActivated ? '1' : '0') . ' as ' . $query->getGrammar()->wrap('is_activated')));
+        $query->select([$table . '.authorizable_type as grantee_type', $table . '.authorizable_id as grantee_id']);
 
         if ($application !== null) {
             GrantApplications::only($query, $table, $application);
@@ -495,27 +553,5 @@ final readonly class GrantScopeQuery
     private static function referenceTo(AuthorizableTenant|Model|Reference $tenant): Reference
     {
         return $tenant instanceof Reference ? $tenant : new Reference(...TenantScope::extractTenantPair($tenant));
-    }
-
-    /**
-     * Return the bound identity directory.
-     *
-     * @return \SineMacula\Laravel\Authorization\Contracts\IdentityDirectory
-     */
-    private function directory(): IdentityDirectory
-    {
-        /** @var \SineMacula\Laravel\Authorization\Contracts\IdentityDirectory */
-        return $this->container->make(IdentityDirectory::class);
-    }
-
-    /**
-     * Return the bound subject resolver.
-     *
-     * @return \SineMacula\Laravel\Authorization\Contracts\SubjectResolver
-     */
-    private function resolver(): SubjectResolver
-    {
-        /** @var \SineMacula\Laravel\Authorization\Contracts\SubjectResolver */
-        return $this->container->make(SubjectResolver::class);
     }
 }

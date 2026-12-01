@@ -170,8 +170,8 @@ which grants widen an identity's scope, the hook contract and its binding, and w
     tests, and is the client of a routed request or none, never one read from the request Laravel binds for the console
     and the queue.
 
-17. **The grantees reaching or within a tenant.** `treeChanged()` runs no grant hook, so a sibling that reports a move
-    of a tenant to its sign-on scope widening asks whose grants the move concerns. `granteesReaching($tenant,
+17. **The grantees reaching or within a tenant.** `treeChanged()` runs no grant hook, so a sibling that reports a
+    move of a tenant to its sign-on scope widening asks whose grants the move concerns. `granteesReaching($tenant,
     $application = null)` lists every grantee, a principal or an identity as its rows store it, holding a live grant
     that reaches the tenant as a check there reads it (`TenantChain::grants()`): made in the tenant, for it alone or
     reaching below it, made in an ancestor and reaching below it, or platform-wide. The ancestors are read from the
@@ -187,10 +187,19 @@ which grants widen an identity's scope, the hook contract and its binding, and w
     identity, and whoever holds the role is listed through their own grant of it. A named application counts the grants
     made for it or for every application, as `hasGrantIn()` does; none counts every grant. Each grantee is listed once,
     ordered by type and then key byte by byte, in PHP (`Reference::sorted()`), so every database lists them alike. A
-    machine's activation lists no one, and a grantee holding both a grant and an activation is listed once. Each list is
-    one `UNION` query over the three grant tables and the activations on the write connection, plus the tree's read of
-    the ancestors for `granteesReaching()`, and refuses first while the package is not healthy. A list cannot say
-    `unknown`, so a tree that throws is thrown, a subtree on another connection than the package's is refused with
+    machine's activation lists no one, and a grantee holding both a grant and an activation is listed once: whether a
+    grantee is a machine is known only to PHP, so while break-glass is enabled the grantee types among the live
+    activations are read first and the machines' left out of the activations. Each list is one `UNION` query over the
+    three grant tables and the activations on the write connection, plus that read and the tree's read of the ancestors
+    for `granteesReaching()`, and refuses first while the package is not healthy. `granteesReachingQuery()` and
+    `granteesWithinQuery()` return that query rather than run it, which the lists run, so the two cannot disagree: two
+    string columns, `grantee_type` and `grantee_id`, each pair once and in no order, wrapped whole so a nesting query
+    filters every grant table alike, for a model to be filtered by its grants without binding each grantee. The
+    ancestors, the machines' types and the instant a grant must outlive are read as the query is built, so it serves one
+    execution. It is a query on the package's connection with `useWritePdo()` set, which a nesting query does not read,
+    so it is nested in a query on that connection that reads the write connection itself or runs in a transaction, and a
+    subtree query that fails as it runs rolls back only its savepoint inside one. A list cannot say `unknown`, so a tree
+    that throws is thrown, a subtree on another connection than the package's is refused with
     `UnexpectedValueException`, and a subtree query that fails as it runs is thrown as its `QueryException` once
     `granteesWithin()`'s savepoint has rolled back, never answered as an empty list.
 
@@ -254,7 +263,8 @@ it again first; it is still covered, so the role is granted and `RoleAssigned` i
   its answer and the default.
 - `Support\GrantRoots` -- the union over the grant tables, `within()`, `against()` and `appliesIn()`.
 - `Services\GrantScopeQuery` -- `forIdentity()`, `hasGrantIn()`, the grantees and the tree's failures, and
-  `granteesReaching()` and `granteesWithin()` with their one query over the grant tables (`holding()`).
+  `granteesReaching()` and `granteesWithin()` with their one query over the grant tables (`grantees()`), returned by
+  `granteesReachingQuery()` and `granteesWithinQuery()`.
 - `Enums\GrantScopeStatus` and `Enums\GrantPresence` -- the answers.
 - `Config\SeamConfigValidator` and `Config\ConfigValidator` -- the `identity_directory` validation.
 - `AuthorizationServiceProvider::registerConfiguredDefaults()` and `registerManagementServices()` -- the scoped

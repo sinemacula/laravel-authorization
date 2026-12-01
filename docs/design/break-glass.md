@@ -176,7 +176,8 @@ This note records the invariants they fix.
     `Support\GrantRoots`) counts a live activation (`BreakGlassActivations::live()`) as a grant of its role in its
     scope, as a check does: `forIdentity()` its principals', `hasGrantIn()` the principal's, never an identity's or a
     machine's, and `granteesReaching()` and `granteesWithin()` list the grantee of every live activation but a
-    machine's, once beside any grant, in the same one query. None counts while break-glass is disabled.
+    machine's, once beside any grant, in the same one query, the machines' types read from the live activations first.
+    None counts while break-glass is disabled.
 
 18. **The widening counts none.** Whether a grant widens what an identity holds (`Hooks\WideningClassifier`) reads
     role grants alone: an activation is never a grant already held, so a grant beside one widens as without it.
