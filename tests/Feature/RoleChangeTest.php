@@ -90,7 +90,7 @@ final class RoleChangeTest extends TestCase
     {
         $limited = new RoleDefinition(self::ID, 'admin', placement: GrantPlacement::ROOT_TENANT, grantees: GranteeKind::NON_MACHINE);
         $free    = new RoleDefinition(self::ID, 'admin');
-        $row     = static fn (?GrantPlacement $placement, ?GranteeKind $grantees): Role => (new Role)->forceFill(['placement' => $placement, 'grantees' => $grantees]);
+        $row     = static fn (?GrantPlacement $placement, ?GranteeKind $limit): Role => (new Role)->forceFill(['name' => 'admin', 'placement' => $placement, 'grantees' => $limit]);
 
         self::assertFalse((new RoleChange($free, $row(null, null), [], []))->changesLimits());
         self::assertFalse((new RoleChange($free, $row(GrantPlacement::ANY, GranteeKind::ANY), [], []))->isChanged());

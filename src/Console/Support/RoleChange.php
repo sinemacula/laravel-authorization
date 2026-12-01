@@ -53,9 +53,7 @@ final readonly class RoleChange
         $definition = $this->definition;
 
         return $row === null
-            || $row->name        !== $definition->name
-            || $row->rank        !== $definition->rank
-            || $row->description !== $definition->description
+            || [$row->name, $row->rank, $row->description] !== [$definition->name, $definition->rank, $definition->description]
             || $this->changesLimits();
     }
 
@@ -67,11 +65,10 @@ final readonly class RoleChange
      */
     public function changesLimits(): bool
     {
-        $row        = $this->row;
-        $definition = $this->definition;
+        $row    = $this->row;
+        $stored = [$row->placement ?? GrantPlacement::ANY, $row->grantees ?? GranteeKind::ANY];
 
-        return $row !== null
-            && (($row->placement ?? GrantPlacement::ANY) !== $definition->placement || ($row->grantees ?? GranteeKind::ANY) !== $definition->grantees);
+        return $row !== null && $stored !== [$this->definition->placement, $this->definition->grantees];
     }
 
     /**
