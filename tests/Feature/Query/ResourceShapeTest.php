@@ -164,11 +164,12 @@ final class ResourceShapeTest extends TestCase
     }
 
     /**
-     * A key may be cast to its own kind alone, and a tenant column not at all.
+     * A key may be cast to its own kind alone, and a tenant column to a string
+     * when it holds text.
      *
      * @return void
      */
-    public function testACastIsRefusedUnlessItIsTheKeysOwnKind(): void
+    public function testACastIsRefusedUnlessItIsTheColumnsOwnKind(): void
     {
         self::assertSame('id', self::assertRefused(RefusalReason::COLUMN_CAST, SealedModels::withCasts(['id' => 'string'])));
         self::assertTrue(self::shapeOf(SealedModels::withCasts(['id' => 'integer']))->isIntegerCast);
@@ -176,7 +177,12 @@ final class ResourceShapeTest extends TestCase
 
         AbstractQueryablePost::$tenancy = ResourceTenancy::columns();
 
-        self::assertSame('tenant_type', self::assertRefused(RefusalReason::COLUMN_CAST, SealedModels::withCasts(['tenant_type' => 'string'])));
+        self::assertSame(ColumnKind::INTEGER, self::shapeOf(SealedModels::withCasts(['tenant_type' => 'string', 'tenant_id' => 'String']))->keyKind);
+        self::assertSame('tenant_id', self::assertRefused(RefusalReason::COLUMN_CAST, SealedModels::withCasts(['tenant_id' => 'integer'])));
+
+        AbstractQueryablePost::$tenancy = ResourceTenancy::columns('tenant_type', 'id');
+
+        self::assertSame('id', self::assertRefused(RefusalReason::COLUMN_CAST, SealedModels::withCasts(['id' => 'integer'])));
 
         $document = (new ScopedDocument)->mergeCasts(['code' => 'string']);
 
