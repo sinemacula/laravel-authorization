@@ -41,6 +41,7 @@ final class BlockChecksTest extends TestCase
             ['authorization.gate.enabled', 'invalid_type'],
             ['authorization.rank', 'invalid_type'],
             ['authorization.rank.enabled', 'skipped'],
+            ['authorization.rank.peer_managed_roles', 'skipped'],
             ['authorization.cache.store', 'invalid_type'],
             ['authorization.cache.prefix', 'invalid_type'],
             ['authorization.cache.token_ttl', 'out_of_range'],
@@ -95,6 +96,20 @@ final class BlockChecksTest extends TestCase
                 $block,
             );
         }
+    }
+
+    /**
+     * The roles rank lets their holders manage at their own rank are checked
+     * once `enabled` is, a malformed entry reported under its own path.
+     *
+     * @return void
+     */
+    public function testThePeerManagedRolesAreChecked(): void
+    {
+        $roles = ['enabled' => true, 'peer_managed_roles' => [['name' => 'owner', 'guard' => 'web'], ['name' => '', 'guard' => null]]];
+
+        self::assertSame([['authorization.rank.peer_managed_roles.1.name', 'invalid_type']], self::pathsAndCodes($this->check(['rank' => $roles])));
+        self::assertSame([], self::pathsAndCodes($this->check(['rank' => ['peer_managed_roles' => [['name' => 'owner', 'guard' => null]]]])));
     }
 
     /**

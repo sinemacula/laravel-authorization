@@ -115,6 +115,7 @@ final class SettingCatalogue
         'authorization.cache.token_ttl'                              => self::OPTIONAL_WHOLE_NUMBER,
         'authorization.hierarchy.enabled'                            => self::SWITCH,
         'authorization.rank.enabled'                                 => self::SWITCH,
+        'authorization.rank.peer_managed_roles'                      => self::OPAQUE,
         'authorization.administration.max_impact'                    => self::WHOLE_NUMBER,
         'authorization.administration.retries'                       => self::WHOLE_NUMBER,
         'authorization.reviews.limit'                                => self::WHOLE_NUMBER,

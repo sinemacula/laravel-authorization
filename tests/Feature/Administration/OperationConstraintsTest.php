@@ -506,6 +506,40 @@ final class OperationConstraintsTest extends TestCase
     }
 
     /**
+     * A holder of a role listed as peer-managed grants it, and revokes it from
+     * a peer, at its own rank; rank still refuses with the list empty, a role
+     * not listed at the same rank, and a grantee more senior than the actor.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAPeerManagedRoleIsManagedAtEqualRank(): void
+    {
+        $allowed = Decision::allow(DecisionStage::ALLOW);
+        $checks  = $this->checks(self::senior('admin'), static fn (): Decision => $allowed);
+        $chief   = Role::query()->where('name', 'chief')->firstOrFail();
+        $deputy  = Role::query()->create(['name' => 'deputy', 'rank' => 1]);
+        $top     = self::senior('top');
+        $grant   = OperationResource::grant(PackagePermissions::ROLE_GRANT, self::user('user'), $chief, GrantScope::platform())->toResourceReference();
+        $revoke  = OperationResource::revoke(PackagePermissions::ROLE_REVOKE, self::senior('peer'), $chief, GrantScope::platform())->toResourceReference();
+        $other   = OperationResource::grant(PackagePermissions::ROLE_GRANT, self::user('user'), $deputy, GrantScope::platform())->toResourceReference();
+        $senior  = OperationResource::revoke(PackagePermissions::ROLE_REVOKE, $top, $chief, GrantScope::platform())->toResourceReference();
+
+        GrantService::instance()?->grantRole($top, Role::query()->create(['name' => 'founder', 'rank' => 0]));
+
+        self::assertSame(DecisionReason::ADMINISTRATION_RANK, self::weigh(PackagePermissions::ROLE_GRANT, $grant, $checks)->reason);
+        self::assertSame(DecisionReason::ADMINISTRATION_RANK, self::weigh(PackagePermissions::ROLE_REVOKE, $revoke, $checks)->reason);
+
+        config(['authorization.rank.peer_managed_roles' => [['name' => 'chief', 'guard' => null]]]);
+
+        self::assertTrue(self::weigh(PackagePermissions::ROLE_GRANT, $grant, $checks)->isAllowed());
+        self::assertTrue(self::weigh(PackagePermissions::ROLE_REVOKE, $revoke, $checks)->isAllowed());
+        self::assertSame(DecisionReason::ADMINISTRATION_RANK, self::weigh(PackagePermissions::ROLE_GRANT, $other, $checks)->reason);
+        self::assertSame(DecisionReason::ADMINISTRATION_RANK, self::weigh(PackagePermissions::ROLE_REVOKE, $senior, $checks)->reason);
+    }
+
+    /**
      * A change to the actor itself is never weighed by rank; one that may widen
      * authority asks for `authorization:administration.self`, and is refused as
      * self without it, while one that only narrows asks nothing; once allowed

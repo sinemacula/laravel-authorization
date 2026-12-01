@@ -10,7 +10,8 @@ use SineMacula\Laravel\Authorization\Exceptions\InvalidAuthorizationConfigExcept
 
 /**
  * Validator and reader of the switches of the authorization config: `gate`,
- * `hierarchy` and `rank`, each a block holding one `enabled` setting.
+ * `hierarchy` and `rank`, each a block holding an `enabled` setting; `rank`
+ * also holds `peer_managed_roles` (see `RankConfigValidator`).
  *
  * A block must be an array setting no key but `enabled`, which must be true or
  * false: anything else, `null`, `0`, `1`, `'0'`, `'false'` or `'off'` among it,
@@ -31,8 +32,11 @@ final class SwitchConfigValidator
     /** @var list<string> The blocks that are switches. */
     public const array SWITCHES = ['gate', 'hierarchy', 'rank'];
 
-    /** @var list<string> The keys a switch's block may set. */
+    /** @var list<string> The keys every switch's block may set. */
     public const array KEYS = ['enabled'];
+
+    /** @var array<string, list<string>> The keys a switch's block may set beside `enabled`. */
+    private const array OWN_KEYS = ['rank' => [RankConfigValidator::PEER_MANAGED_ROLES]];
 
     /**
      * Validate the switch's block, throwing on the first failure.
@@ -45,9 +49,26 @@ final class SwitchConfigValidator
      */
     public static function validate(string $switch, mixed $config): void
     {
-        $block = ConfigBlock::of("authorization.{$switch}", $config, self::KEYS);
+        $block = ConfigBlock::of("authorization.{$switch}", $config, self::keys($switch));
 
         self::enabled($switch, $block);
+
+        if ($switch !== 'rank') {
+            return;
+        }
+
+        RankConfigValidator::roles(ConfigBlock::entry($block, RankConfigValidator::PEER_MANAGED_ROLES, []));
+    }
+
+    /**
+     * Return the keys the switch's block may set.
+     *
+     * @param  string  $switch
+     * @return list<string>
+     */
+    public static function keys(string $switch): array
+    {
+        return [...self::KEYS, ...(self::OWN_KEYS[$switch] ?? [])];
     }
 
     /**
