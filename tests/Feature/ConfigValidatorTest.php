@@ -188,7 +188,7 @@ final class ConfigValidatorTest extends TestCase
             'defaults'         => NamedEntryConfigValidator::DEFAULTS,
             'gate'             => SwitchConfigValidator::KEYS,
             'hierarchy'        => SwitchConfigValidator::KEYS,
-            'rank'             => SwitchConfigValidator::KEYS,
+            'rank'             => SwitchConfigValidator::keys('rank'),
             'policies'         => PolicyConfigValidator::SETTINGS,
             'policies.limits'  => PolicyLimits::KEYS,
             'query_scoping'    => QueryScopingConfigValidator::LIMITS,
