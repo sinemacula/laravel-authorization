@@ -52,7 +52,7 @@ final class ValueRenderer
     ];
 
     /** @var list<string> The kinds whose value may be null, meaning none or the default. */
-    private const array NULLABLE = [SettingCatalogue::CLASS_NAME, SettingCatalogue::NAME];
+    private const array NULLABLE = [SettingCatalogue::CLASS_NAME, SettingCatalogue::NAME, SettingCatalogue::OPTIONAL_WHOLE_NUMBER];
 
     /**
      * Return the value as the report shows it, wrapped in a list so a value
@@ -68,7 +68,7 @@ final class ValueRenderer
             return null;
         }
 
-        return [$kind === SettingCatalogue::WHOLE_NUMBER ? IntegerSetting::of($value) : $value];
+        return [self::isWholeNumber($kind) ? IntegerSetting::of($value) : $value];
     }
 
     /**
@@ -98,7 +98,7 @@ final class ValueRenderer
             \array_key_exists($kind, self::PATTERNS) => self::matches(self::PATTERNS[$kind], $value),
             \array_key_exists($kind, self::MAPS)     => self::isMap($value, ...self::MAPS[$kind]),
             $kind === SettingCatalogue::SWITCH       => \is_bool($value),
-            $kind === SettingCatalogue::WHOLE_NUMBER => IntegerSetting::of($value) !== null,
+            self::isWholeNumber($kind)               => IntegerSetting::of($value) !== null,
             default                                  => false,
         };
     }
@@ -137,5 +137,16 @@ final class ValueRenderer
         }
 
         return true;
+    }
+
+    /**
+     * Determine whether a value of the kind is a whole number.
+     *
+     * @param  string  $kind
+     * @return bool
+     */
+    private static function isWholeNumber(string $kind): bool
+    {
+        return \in_array($kind, [SettingCatalogue::WHOLE_NUMBER, SettingCatalogue::OPTIONAL_WHOLE_NUMBER], true);
     }
 }

@@ -42,6 +42,9 @@ final class CacheConfigValidatorTest extends TestCase
     /** @var string The path of the store. */
     private const string STORE = 'authorization.cache.store';
 
+    /** @var string The path of the version tokens' lifetime. */
+    private const string TOKEN_TTL = 'authorization.cache.token_ttl';
+
     /**
      * An empty block takes every default, and a configured store, a whole
      * lifetime of at least 1, written as the environment gives it too, and a
@@ -53,9 +56,14 @@ final class CacheConfigValidatorTest extends TestCase
     {
         CacheConfigValidator::validate([], $this->container());
         CacheConfigValidator::validate(['store' => null, 'ttl' => 1, 'prefix' => 'a'], $this->container());
-        CacheConfigValidator::validate(['store' => 'array', 'ttl' => '300', 'prefix' => 'authorization'], $this->container());
+        CacheConfigValidator::validate(['store' => 'array', 'ttl' => '300', 'prefix' => 'authorization', 'token_ttl' => '600'], $this->container());
+        CacheConfigValidator::validate(['token_ttl' => null], $this->container());
+        CacheConfigValidator::validate(['token_ttl' => 1], $this->container());
 
-        self::assertSame(['store', 'ttl', 'prefix'], CacheConfigValidator::SETTINGS);
+        self::assertSame(['store', 'ttl', 'prefix', 'token_ttl'], CacheConfigValidator::SETTINGS);
+        self::assertNull(CacheConfigValidator::tokenTtl(null));
+        self::assertSame(600, CacheConfigValidator::tokenTtl('600'));
+        self::assertSame(1, CacheConfigValidator::tokenTtl(1));
         self::assertSame(300, CacheConfigValidator::TTL);
         self::assertSame('authorization', CacheConfigValidator::PREFIX);
         self::assertSame(300, CacheConfigValidator::ttl('300'));
@@ -76,7 +84,7 @@ final class CacheConfigValidatorTest extends TestCase
 
         yield 'null' => [null, 'authorization.cache', 'expected an array, got \'null\' (null).'];
         yield 'a string' => ['redis', 'authorization.cache', 'expected an array, got \'redis\' (string).'];
-        yield 'an unknown key' => [['tll' => 300], 'authorization.cache.tll', 'unknown key \'tll\'; expected one of store, ttl, prefix.'];
+        yield 'an unknown key' => [['tll' => 300], 'authorization.cache.tll', 'unknown key \'tll\'; expected one of store, ttl, prefix, token_ttl.'];
         yield 'an empty store' => [['store' => ''], self::STORE, $store . '\'\' (string).'];
         yield 'a store that is not a name' => [['store' => 5], self::STORE, $store . '5 (int).'];
         yield 'a null lifetime' => [['ttl' => null], self::TTL, $seconds . '\'null\' (null).'];
@@ -89,6 +97,11 @@ final class CacheConfigValidatorTest extends TestCase
         yield 'a decimal lifetime' => [['ttl' => '5.0'], self::TTL, $seconds . '\'5.0\' (string).'];
         yield 'an empty lifetime' => [['ttl' => ''], self::TTL, $seconds . '\'\' (string).'];
         yield 'a fractional lifetime' => [['ttl' => 1.5], self::TTL, $seconds . '1.5 (float).'];
+        yield 'a token lifetime of 0' => [['token_ttl' => 0], self::TOKEN_TTL, $seconds . '0 (int).'];
+        yield 'a negative token lifetime' => [['token_ttl' => '-1'], self::TOKEN_TTL, $seconds . '\'-1\' (string).'];
+        yield 'an empty token lifetime' => [['token_ttl' => ''], self::TOKEN_TTL, $seconds . '\'\' (string).'];
+        yield 'a fractional token lifetime' => [['token_ttl' => 1.5], self::TOKEN_TTL, $seconds . '1.5 (float).'];
+        yield 'a token lifetime that is a switch' => [['token_ttl' => true], self::TOKEN_TTL, $seconds . 'true (bool).'];
         yield 'a null prefix' => [['prefix' => null], self::PREFIX, $prefix . '\'null\' (null).'];
         yield 'an empty prefix' => [['prefix' => ''], self::PREFIX, $prefix . '\'\' (string).'];
         yield 'a prefix that is not a string' => [['prefix' => ['a']], self::PREFIX, $prefix . '\'array\' (array).'];
@@ -182,6 +195,11 @@ final class CacheConfigValidatorTest extends TestCase
         $config->set(self::PREFIX, '');
 
         $this->assertRefused(static fn () => $app->make(ResolutionCache::class), self::PREFIX, 'expected a non-empty string, got \'\' (string).');
+
+        $config->set(self::PREFIX, 'authorization');
+        $config->set(self::TOKEN_TTL, '0');
+
+        $this->assertRefused(static fn () => $app->make(ResolutionCache::class), self::TOKEN_TTL, 'expected a whole number of seconds of at least 1, got \'0\' (string).');
     }
 
     /**

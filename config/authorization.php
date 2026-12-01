@@ -626,14 +626,18 @@ return [
     | entry also lapses a second before the nearest grant it counts expires.
     | It must be a whole number of at least 1; null is refused, as there is no
     | "forever". `prefix` starts every key the cache writes, a non-empty
-    | string. `store` is null for no shared store.
+    | string. `store` is null for no shared store. `token_ttl` is how long, in
+    | seconds, a version lives in the store, for a store that needs every key
+    | to expire; null, the default, keeps a version until a write replaces it.
+    | A version that lapses only makes the entries that recorded it miss.
     |
     */
 
     'cache' => [
-        'store'  => env('AUTHORIZATION_CACHE_STORE'),
-        'ttl'    => env('AUTHORIZATION_CACHE_TTL_SECONDS', 300),
-        'prefix' => env('AUTHORIZATION_CACHE_PREFIX', 'authorization'),
+        'store'     => env('AUTHORIZATION_CACHE_STORE'),
+        'ttl'       => env('AUTHORIZATION_CACHE_TTL_SECONDS', 300),
+        'prefix'    => env('AUTHORIZATION_CACHE_PREFIX', 'authorization'),
+        'token_ttl' => env('AUTHORIZATION_CACHE_TOKEN_TTL_SECONDS'),
     ],
 
     /*
