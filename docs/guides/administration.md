@@ -185,7 +185,12 @@ operation's constraints, in this order, and can only refuse:
   role held through a live break-glass activation included. Expired grants never count. A role grant is also weighed
   against the rank the role would give the grantee, so it never leaves the grantee equal to or senior to the actor. An
   unranked grantee is the most junior, an unranked actor acts on no one, two unranked sides are equal and refused, and
-  with `authorization.rank.enabled` off rank is no constraint.
+  with `authorization.rank.enabled` off rank is no constraint. Equal rank passes for one case only: a grant or
+  revocation of a platform role listed under `authorization.rank.peer_managed_roles` by its `name` and `guard`, by an
+  actor that holds that role itself through an ordinary live grant (not a break-glass activation) in the grant's tenant
+  and application. So the holders of a top role can add and remove each other, while a grantee more senior than the
+  actor is still refused, a role a tenant owns never qualifies, and every other rule still applies. The list is empty by
+  default; keeping at least one holder of such a role is the application's job.
 - **Self.** A change to the actor itself, its principal or its identity, that may widen authority is refused as
   `administration.self` unless the actor is also allowed `authorization:administration.self` on the same operation, at
   the node it is decided at and across the change's whole reach, as its action is: an actor allowed the right at the

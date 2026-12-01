@@ -56,8 +56,13 @@ final class SwitchConfigValidatorTest extends TestCase
             SwitchConfigValidator::validate($switch, ['enabled' => false]);
         }
 
+        SwitchConfigValidator::validate('rank', ['enabled' => true, 'peer_managed_roles' => [['name' => 'owner', 'guard' => null]]]);
+
         self::assertSame(['gate', 'hierarchy', 'rank'], SwitchConfigValidator::SWITCHES);
         self::assertSame(['enabled'], SwitchConfigValidator::KEYS);
+        self::assertSame(['enabled'], SwitchConfigValidator::keys('gate'));
+        self::assertSame(['enabled'], SwitchConfigValidator::keys('hierarchy'));
+        self::assertSame(['enabled', 'peer_managed_roles'], SwitchConfigValidator::keys('rank'));
     }
 
     /**
@@ -70,10 +75,11 @@ final class SwitchConfigValidatorTest extends TestCase
     {
         foreach (SwitchConfigValidator::SWITCHES as $switch) {
             $enabled = "authorization.{$switch}.enabled";
+            $keys    = $switch === 'rank' ? 'enabled, peer_managed_roles' : 'enabled';
 
             yield "{$switch} as null" => [$switch, null, "authorization.{$switch}", 'expected an array, got \'null\' (null).'];
             yield "{$switch} as a boolean" => [$switch, true, "authorization.{$switch}", 'expected an array, got true (bool).'];
-            yield "{$switch} with an unknown key" => [$switch, ['enabeld' => true], "authorization.{$switch}.enabeld", 'unknown key \'enabeld\'; expected one of enabled.'];
+            yield "{$switch} with an unknown key" => [$switch, ['enabeld' => true], "authorization.{$switch}.enabeld", "unknown key 'enabeld'; expected one of {$keys}."];
             yield "{$switch} enabled as null" => [$switch, ['enabled' => null], $enabled, 'expected true or false, got \'null\' (null).'];
             yield "{$switch} enabled as off" => [$switch, ['enabled' => 'off'], $enabled, 'expected true or false, got \'off\' (string).'];
             yield "{$switch} enabled as no" => [$switch, ['enabled' => 'no'], $enabled, 'expected true or false, got \'no\' (string).'];
@@ -82,6 +88,16 @@ final class SwitchConfigValidatorTest extends TestCase
             yield "{$switch} enabled as 1" => [$switch, ['enabled' => 1], $enabled, 'expected true or false, got 1 (int).'];
             yield "{$switch} enabled as 0" => [$switch, ['enabled' => 0], $enabled, 'expected true or false, got 0 (int).'];
         }
+
+        foreach (['gate', 'hierarchy'] as $switch) {
+            $path = "authorization.{$switch}.peer_managed_roles";
+
+            yield "{$switch} listing peer-managed roles" => [$switch, ['peer_managed_roles' => []], $path, 'unknown key \'peer_managed_roles\'; expected one of enabled.'];
+        }
+
+        $unguarded = ['peer_managed_roles' => [['name' => 'owner']]];
+
+        yield 'rank listing a role without a guard' => ['rank', $unguarded, 'authorization.rank.peer_managed_roles.0.guard', '\'guard\' is required.'];
     }
 
     /**
