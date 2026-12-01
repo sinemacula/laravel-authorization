@@ -85,6 +85,7 @@ final class SettingCatalogue
         'authorization.defaults.guard'                               => self::NAME,
         'authorization.permission_enums'                             => self::CLASS_LIST,
         'authorization.permission_providers'                         => self::CLASS_LIST,
+        'authorization.role_providers'                               => self::CLASS_LIST,
         'authorization.gate.enabled'                                 => self::SWITCH,
         'authorization.log_channel'                                  => self::NAME,
         'authorization.policy_store'                                 => self::CLASS_NAME,

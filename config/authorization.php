@@ -208,6 +208,23 @@ return [
 
     /*
     |---------------------------------------------------------------------------
+    | Role providers
+    |---------------------------------------------------------------------------
+    |
+    | Class-strings implementing `RoleProvider`. Each provider returns
+    | `RoleDefinition` objects, each a platform system role's stable UUID,
+    | name, guard, rank, description and the declared permissions it carries.
+    | `authorization:sync` writes them after the permission catalogue, finding
+    | each role by its id, and makes its direct permissions exactly the declared
+    | ones. A declared role whose id, or name and guard, another role holds is
+    | refused, and a system role no longer declared is reported, never changed.
+    |
+    */
+
+    'role_providers' => [],
+
+    /*
+    |---------------------------------------------------------------------------
     | Gate
     |---------------------------------------------------------------------------
     |

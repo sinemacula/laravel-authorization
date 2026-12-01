@@ -10,6 +10,9 @@ use SineMacula\Laravel\Authorization\Config\ModelClasses;
 use SineMacula\Laravel\Authorization\Console\Support\ActorOption;
 use SineMacula\Laravel\Authorization\Console\Support\PermissionDiff;
 use SineMacula\Laravel\Authorization\Console\Support\PermissionDiffBuilder;
+use SineMacula\Laravel\Authorization\Console\Support\RoleCatalogueWriter;
+use SineMacula\Laravel\Authorization\Console\Support\RoleDiff;
+use SineMacula\Laravel\Authorization\Console\Support\RoleDiffBuilder;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Scopes\TenantScope;
 use SineMacula\Laravel\Authorization\Support\Operation;
@@ -17,6 +20,7 @@ use SineMacula\Laravel\Authorization\Support\OperationScope;
 use SineMacula\Laravel\Authorization\Support\PermissionCatalogue;
 use SineMacula\Laravel\Authorization\Support\PermissionDefinition;
 use SineMacula\Laravel\Authorization\Support\Reference;
+use SineMacula\Laravel\Authorization\Support\RoleCatalogue;
 use SineMacula\Laravel\Authorization\Support\TenantChain;
 
 /**
@@ -34,6 +38,14 @@ use SineMacula\Laravel\Authorization\Support\TenantChain;
  * when stale, or declared with different metadata, it is reported as protected.
  * Tenant-owned permissions are never read or changed.
  *
+ * With `authorization.role_providers` set, the declared platform system roles
+ * are then synced in the same transaction (see `RoleDiffBuilder` and
+ * `RoleCatalogueWriter`): a role is created or updated, and the permissions it
+ * carries directly made exactly the declared ones; a system role no provider
+ * declares is reported as `undeclared` and never changed, `--prune` included.
+ * Every declaration is checked, and every conflict with the stored roles found,
+ * before anything is written.
+ *
  * The sync is one operation: every event its writes dispatch shares one
  * operation id and is dispatched once the transaction commits.
  * `--actor={morphType}:{key}` names the actor making the change, which those
@@ -43,9 +55,12 @@ use SineMacula\Laravel\Authorization\Support\TenantChain;
  * `protected` or `unchanged`), as a table or, with `--format=json`, as JSON.
  *
  * Exit codes: 0 on success; 1 when `--dry-run` finds a permission to add,
- * update or prune, so CI can detect drift; 2 on a fatal error (an invalid
- * catalogue or configuration, an unknown format, or a failed write, after which
+ * update or prune, or a role to add or update, so CI can detect drift; 2 on a
+ * fatal error (an invalid catalogue or configuration, a declared role the
+ * stored roles conflict with, an unknown format, or a failed write, after which
  * nothing has been written).
+ *
+ * @phpstan-import-type DeclaredRole from \SineMacula\Laravel\Authorization\Support\RoleCatalogue
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
@@ -77,16 +92,17 @@ final class SyncPermissionsCommand extends Command
         EOD;
 
     /** @var string The console command description. */
-    protected $description = 'Sync the permission catalogue declared by the configured enums and providers to the database';
+    protected $description = 'Sync the permission catalogue and the system roles declared by the configured enums and providers to the database';
 
     /**
      * Execute the console command.
      *
      * @param  \SineMacula\Laravel\Authorization\Support\PermissionCatalogue  $catalogue
      * @param  \SineMacula\Laravel\Authorization\Console\Support\PermissionDiffBuilder  $builder
+     * @param  \SineMacula\Laravel\Authorization\Support\RoleCatalogue  $roles
      * @return int
      */
-    public function handle(PermissionCatalogue $catalogue, PermissionDiffBuilder $builder): int
+    public function handle(PermissionCatalogue $catalogue, PermissionDiffBuilder $builder, RoleCatalogue $roles): int
     {
         $format = $this->option('format');
 
@@ -102,46 +118,61 @@ final class SyncPermissionsCommand extends Command
 
             ConfigValidator::validate($config, $this->laravel);
 
-            $entries = $this->entries($this->reconcile($catalogue->definitions(), $builder, ActorOption::parse($this->option('actor'))));
+            $definitions = $catalogue->definitions();
+            $declared    = $roles->isDeclared() ? $roles->roles($definitions) : null;
+
+            [$diff, $roleDiff] = $this->reconcile($definitions, $declared, $builder, ActorOption::parse($this->option('actor')));
         } catch (\Throwable $exception) {
             $this->error('Nothing was synced: ' . $exception->getMessage());
 
             return self::EXIT_FATAL;
         }
 
-        $format === 'json' ? $this->renderJson($entries) : $this->renderTable($entries);
+        $entries = $this->entries($diff);
 
-        return $this->exitCode($entries);
+        $format === 'json' ? $this->renderJson($entries, $roleDiff) : $this->renderTable($entries, $roleDiff);
+
+        return $this->exitCode($entries, $roleDiff);
     }
 
     /**
-     * Compare the declared definitions with the platform rows and, unless this
-     * is a dry run, apply the difference, all within one transaction on the
-     * package's connection, as one operation for the given actor.
+     * Compare the declared definitions, and the declared roles when any
+     * provider declares them, with the platform rows and, unless this is a dry
+     * run, apply the difference, the permissions first, all within one
+     * transaction on the package's connection, as one operation for the given
+     * actor.
+     *
+     * @formatter:off
      *
      * @param  list<\SineMacula\Laravel\Authorization\Support\PermissionDefinition>  $definitions
+     * @param  list<DeclaredRole>|null  $roles
      * @param  \SineMacula\Laravel\Authorization\Console\Support\PermissionDiffBuilder  $builder
      * @param  \SineMacula\Laravel\Authorization\Support\Reference|null  $actor
-     * @return \SineMacula\Laravel\Authorization\Console\Support\PermissionDiff
+     * @return array{\SineMacula\Laravel\Authorization\Console\Support\PermissionDiff, \SineMacula\Laravel\Authorization\Console\Support\RoleDiff|null}
      *
      * @throws \Throwable
      */
-    private function reconcile(array $definitions, PermissionDiffBuilder $builder, ?Reference $actor): PermissionDiff
+    private function reconcile(array $definitions, ?array $roles, PermissionDiffBuilder $builder, ?Reference $actor): array
     {
         $model = $this->permissionModel();
 
-        /** @var \SineMacula\Laravel\Authorization\Console\Support\PermissionDiff */
-        return OperationScope::run(Operation::begin($actor), function () use ($definitions, $builder, $model): PermissionDiff {
+        /** @var array{\SineMacula\Laravel\Authorization\Console\Support\PermissionDiff, \SineMacula\Laravel\Authorization\Console\Support\RoleDiff|null} */
+        return OperationScope::run(Operation::begin($actor), function () use ($definitions, $roles, $builder, $model): array {
             /** @var list<\SineMacula\Laravel\Authorization\Models\Permission> $rows */
             $rows = TenantChain::whereNullTenant($model->newQueryWithoutScope(TenantScope::class), 'tenant_type', 'tenant_id')->get()->all();
 
-            $diff = $builder->build($definitions, $rows);
+            $diff     = $builder->build($definitions, $rows);
+            $roleDiff = $roles === null ? null : (new RoleDiffBuilder)->build($roles);
 
             if (!$this->isDryRun()) {
                 $this->apply($diff, $model);
+
+                if ($roleDiff !== null) {
+                    (new RoleCatalogueWriter)->apply($roleDiff);
+                }
             }
 
-            return $diff;
+            return [$diff, $roleDiff];
         });
     }
 
@@ -220,12 +251,14 @@ final class SyncPermissionsCommand extends Command
     }
 
     /**
-     * Render the entries as a table, followed by a summary line.
+     * Render the entries as a table, then the roles when any provider declares
+     * them, followed by a summary line.
      *
      * @param  list<array{action: string, name: string, guard: string|null, description: string|null, category: string|null}>  $entries
+     * @param  \SineMacula\Laravel\Authorization\Console\Support\RoleDiff|null  $roles
      * @return void
      */
-    private function renderTable(array $entries): void
+    private function renderTable(array $entries, ?RoleDiff $roles): void
     {
         $this->table(
             ['Action', 'Name', 'Guard', 'Category', 'Description'],
@@ -238,31 +271,60 @@ final class SyncPermissionsCommand extends Command
             ], $entries),
         );
 
-        $summary = [];
+        $summary = self::counts(self::summary($entries));
 
-        foreach (self::summary($entries) as $action => $count) {
-            $summary[] = "{$action}: {$count}";
+        if ($roles !== null) {
+            $this->table(
+                ['Action', 'Role', 'Guard', 'Rank', 'Grant', 'Revoke'],
+                \array_map(static fn (array $entry): array => [
+                    $entry['action'],
+                    $entry['name'],
+                    $entry['guard'] ?? '(any)',
+                    $entry['rank']  ?? '',
+                    \implode(', ', $entry['grant']),
+                    \implode(', ', $entry['revoke']),
+                ], $roles->entries()),
+            );
+
+            $summary .= '. Roles: ' . self::counts($roles->summary());
         }
 
-        $this->line(($this->isDryRun() ? 'Dry run, nothing was written. ' : '') . \implode(', ', $summary) . '.');
+        $this->line(($this->isDryRun() ? 'Dry run, nothing was written. ' : '') . $summary . '.');
     }
 
     /**
-     * Render the entries as JSON, with the run's mode and a count per action.
+     * Render the entries, and the roles, as JSON, with the run's mode and a
+     * count per action.
      *
      * @param  list<array{action: string, name: string, guard: string|null, description: string|null, category: string|null}>  $entries
+     * @param  \SineMacula\Laravel\Authorization\Console\Support\RoleDiff|null  $roles
      * @return void
      *
      * @throws \JsonException
      */
-    private function renderJson(array $entries): void
+    private function renderJson(array $entries, ?RoleDiff $roles): void
     {
+        $roles ??= new RoleDiff;
+
         $this->line(\json_encode([
-            'dry_run'     => $this->isDryRun(),
-            'prune'       => $this->isPruning(),
-            'summary'     => self::summary($entries),
-            'permissions' => $entries,
+            'dry_run'      => $this->isDryRun(),
+            'prune'        => $this->isPruning(),
+            'summary'      => self::summary($entries),
+            'permissions'  => $entries,
+            'role_summary' => $roles->summary(),
+            'roles'        => $roles->entries(),
         ], \JSON_THROW_ON_ERROR | \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES));
+    }
+
+    /**
+     * Render a count per action as one line.
+     *
+     * @param  array<string, int>  $summary
+     * @return string
+     */
+    private static function counts(array $summary): string
+    {
+        return \implode(', ', \array_map(static fn (string $action, int $count): string => "{$action}: {$count}", \array_keys($summary), $summary));
     }
 
     /**
@@ -284,15 +346,16 @@ final class SyncPermissionsCommand extends Command
 
     /**
      * Return the exit code: drift when a dry run finds a permission to add,
-     * update or prune, success otherwise.
+     * update or prune, or a role to add or update, success otherwise.
      *
      * @param  list<array{action: string, name: string, guard: string|null, description: string|null, category: string|null}>  $entries
+     * @param  \SineMacula\Laravel\Authorization\Console\Support\RoleDiff|null  $roles
      * @return int
      */
-    private function exitCode(array $entries): int
+    private function exitCode(array $entries, ?RoleDiff $roles): int
     {
         $summary = self::summary($entries);
-        $changes = $summary['add'] + $summary['update'] + $summary['prune'];
+        $changes = $summary['add'] + $summary['update'] + $summary['prune'] + \count($roles->add ?? []) + \count($roles->update ?? []);
 
         return $this->isDryRun() && $changes > 0 ? self::EXIT_DRIFT : self::SUCCESS;
     }
