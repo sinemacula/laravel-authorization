@@ -98,7 +98,8 @@ final class RoleCatalogueTest extends TestCase
         $shared = '\'admin\' (' . self::OTHER . ') shares its id, or its name and guard, with another declared role.';
 
         yield 'not a definition' => [['admin'], [], 'roles() must return ' . RoleDefinition::class . ' instances, got string.'];
-        yield 'an id that is no UUID' => [[new RoleDefinition('admin-1', 'admin')], [], 'the id of \'admin\' must be a UUID.'];
+        yield 'an id that is no UUID' => [[new RoleDefinition('admin-1', 'admin')], [], 'the id of \'admin\' must be a UUID in lower case.'];
+        yield 'an id in upper case' => [[new RoleDefinition(\strtoupper(self::ID), 'admin')], [], 'the id of \'admin\' must be a UUID in lower case.'];
         yield 'an invalid name' => [[new RoleDefinition(self::ID, 'an admin')], [], '\'an admin\' is not a valid role name.'];
         yield 'an empty guard' => [[new RoleDefinition(self::ID, 'admin', guard: '')], [], 'the guard of \'admin\' must be null or a non-empty string.'];
         yield 'an id declared twice' => [[new RoleDefinition(self::OTHER, 'editor'), new RoleDefinition(self::OTHER, 'admin')], [], $shared];

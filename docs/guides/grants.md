@@ -114,8 +114,8 @@ php artisan authorization:sync --dry-run --format=json
 ### Declared roles
 
 A class implementing `RoleProvider`, listed under `role_providers`, declares the platform's built-in roles, each a
-`RoleDefinition` with a stable UUID, a name, the names of the declared permissions it carries, and optionally a guard, a
-rank and a description:
+`RoleDefinition` with a stable lower-case UUID, a name, the names of the declared permissions it carries, and optionally
+a guard, a rank and a description:
 
 ```php
 use SineMacula\Laravel\Authorization\Contracts\RoleProvider;

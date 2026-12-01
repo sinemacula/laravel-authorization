@@ -17,9 +17,9 @@ use SineMacula\Laravel\Authorization\Exceptions\InvalidRoleCatalogueException;
  * classes in `authorization.role_providers`, each with the declared permissions
  * it carries.
  *
- * Every declaration is checked before anything is written: a UUID id, a name
- * within the configured role model's name rules, a guard that is null or a
- * non-empty string, no id or name and guard declared twice, and every
+ * Every declaration is checked before anything is written: a lower-case UUID
+ * id, a name within the configured role model's name rules, a guard that is
+ * null or a non-empty string, no id or name and guard declared twice, and every
  * permission declared, under the role's guard or guard-agnostic. The first that
  * fails is refused with `InvalidRoleCatalogueException`.
  *
@@ -154,10 +154,10 @@ final readonly class RoleCatalogue
         $model = ModelClasses::get('role', $this->config);
 
         $reason = match (true) {
-            !Str::isUuid($definition->id)                        => "the id of '{$definition->name}' must be a UUID.",
-            !$model::isValidAuthorizationName($definition->name) => "'{$definition->name}' is not a valid role name.",
-            $definition->guard === ''                            => "the guard of '{$definition->name}' must be null or a non-empty string.",
-            default                                              => null,
+            !Str::isUuid($definition->id) || \strtolower($definition->id) !== $definition->id => "the id of '{$definition->name}' must be a UUID in lower case.",
+            !$model::isValidAuthorizationName($definition->name)                              => "'{$definition->name}' is not a valid role name.",
+            $definition->guard === ''                                                         => "the guard of '{$definition->name}' must be null or a non-empty string.",
+            default                                                                           => null,
         };
 
         if ($reason !== null) {

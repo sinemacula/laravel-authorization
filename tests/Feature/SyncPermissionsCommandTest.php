@@ -68,6 +68,9 @@ final class SyncPermissionsCommandTest extends TestCase
     /** @var string The declared role's id. */
     private const string ROLE = '0f5a2b1e-6c1d-4f7a-9b3e-2d4c5e6f7a8b';
 
+    /** @var string Another declared role's id. */
+    private const string OTHER_ROLE = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+
     /**
      * Declare the catalogue enum and the configurable provider, emptied.
      *
@@ -751,6 +754,33 @@ final class SyncPermissionsCommandTest extends TestCase
         self::assertStringContainsString('Nothing was synced: Invalid role declared by role ' . self::ROLE . ': ', $output);
         self::assertStringContainsString('another platform role holds the name \'admin\' for its guard.', $output);
         self::assertSame([], self::platformRows());
+    }
+
+    /**
+     * A role write that fails rolls back the permissions and the roles written
+     * before it, and dispatches nothing.
+     *
+     * @return void
+     */
+    public function testAFailedRoleWriteRollsBackEverything(): void
+    {
+        $this->declareRoles(new RoleDefinition(self::ROLE, 'admin', ['posts:create']), new RoleDefinition(self::OTHER_ROLE, 'editor'));
+
+        Role::creating(static function (Role $role): void {
+            if ($role->name === 'editor') {
+                throw new \RuntimeException('The role write failed.');
+            }
+        });
+
+        Event::fake([PermissionCreated::class, RoleCreated::class, RolePermissionGranted::class, SystemOverrideUsed::class]);
+
+        self::assertSame(2, Artisan::call(self::COMMAND));
+        self::assertStringContainsString('Nothing was synced: The role write failed.', Artisan::output());
+        self::assertSame([], self::platformRows());
+        self::assertSame(0, Role::query()->count());
+        self::assertSame(0, DB::table('role_permissions')->count());
+
+        Event::assertNothingDispatched();
     }
 
     /**

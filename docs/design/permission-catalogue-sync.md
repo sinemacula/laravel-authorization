@@ -183,28 +183,29 @@ A stale row is drift only under `--prune`, since without it the sync would leave
 ## Declared roles
 
 Classes implementing `RoleProvider`, listed in `authorization.role_providers`, declare the platform's built-in roles as
-`RoleDefinition`s: a stable UUID, a name, the names of the declared permissions the role carries directly, and an
-optional guard, rank and description. With none configured the sync reads and lists no roles.
+`RoleDefinition`s: a stable lower-case UUID, a name, the names of the declared permissions the role carries directly,
+and an optional guard, rank and description. With none configured the sync reads and lists no roles.
 
-1. **Every declaration is checked before anything is written.** A UUID id, a valid role name, a guard that is null or
-   non-empty, no id or name and guard declared twice, and every permission declared under the role's guard or
+1. **Every declaration is checked before anything is written.** A lower-case UUID id, a valid role name, a guard that is
+   null or non-empty, no id or name and guard declared twice, and every permission declared under the role's guard or
    guard-agnostic. A failure is `InvalidRoleCatalogueException`, exit code 2.
-2. **The id is the identity.** A declaration with no row of its id creates a platform system role under it; one whose row's
-   name, rank or description differs updates the row in place, so a declaration renamed in code renames the role.
+2. **The id is the identity.** A declaration with no row of its id creates a platform system role under it; one whose
+   row's name, rank or description differs updates the row in place, so a declaration renamed in code renames the role.
 3. **The sync never adopts a role.** A declaration whose id belongs to a tenant's role or to a role that is not a system
    role, whose guard differs from its row's, whose name and guard another platform role holds, or whose name a tenant
    role holds for an overlapping guard (which the role observer would refuse) fails the sync before anything is written.
    Adopting a role, or changing a role's guard, is a migration of the application's own.
-4. **A declared role carries exactly the declared permissions, forever.** A missing one is granted, an expiring or expired
-   grant made permanent, and one the declaration leaves out revoked. Permissions are compared by name and guard, so a
-   dry run compares them before the catalogue is written. Inherited permissions, parents, policies and the role's grants
-   to its holders are left alone.
+4. **A declared role carries exactly the declared permissions, forever.** A missing one is granted, an expiring or
+   expired grant made permanent, and one the declaration leaves out revoked. Permissions are compared by name and guard,
+   so a dry run compares them before the catalogue is written. The declared roles' rows, and the permissions they carry,
+   are read under a row lock, so they hold until the sync commits. Inherited permissions, parents, policies and the
+   role's grants to its holders are left alone.
 5. **Undeclared system roles are reported, never changed.** A platform system role no provider declares is listed as
    `undeclared`, with or without `--prune`, and is not drift: the sync cannot tell a role declared once from one made by
    hand.
-6. **Every change is an override.** A declared role is a system role, so each change to it, its permissions included, goes
-   through `forceSystem()` and is reported with `SystemOverrideUsed`, in the sync's operation. A role that matches is
-   not written and dispatches nothing.
+6. **Every change is an override.** A declared role is a system role, so each change to it, its permissions included,
+   goes through `forceSystem()` and is reported with `SystemOverrideUsed`, in the sync's operation. A role that matches
+   is not written and dispatches nothing.
 
 ## Implementation Anchors
 

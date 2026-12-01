@@ -15,7 +15,8 @@ use SineMacula\Laravel\Authorization\Support\TenantChain;
 
 /**
  * Compares the declared roles with the stored roles, on the write connection
- * outside every tenant scope.
+ * outside every tenant scope. The rows of the declared ids, and the permissions
+ * they carry, are read under a row lock, so they hold until the sync commits.
  *
  * A declaration is matched with the row of its id, which must be a platform
  * system role of the same guard. A declaration whose id another kind of row
@@ -47,7 +48,7 @@ final readonly class RoleDiffBuilder
     public function build(array $roles): RoleDiff
     {
         $definitions = \array_column($roles, 'definition');
-        $byId        = self::keyed(self::query()->whereKey(\array_column($definitions, 'id'))->get()->all(), static fn (Role $row): string => $row->id);
+        $byId        = self::keyed(self::query()->whereKey(\array_column($definitions, 'id'))->lockForUpdate()->get()->all(), static fn (Role $row): string => $row->id);
         $platform    = TenantChain::whereNullTenant(self::query(), 'tenant_type', 'tenant_id')->get()->all();
         $byKey       = self::keyed($platform, self::keyOf(...));
         $tenantRoles = self::query()->whereNotNull('tenant_type')->whereIn('name', \array_column($definitions, 'name'))->get()->all();
@@ -105,11 +106,11 @@ final readonly class RoleDiffBuilder
         $name   = $definition->name;
         $guard  = $definition->guard;
         $reason = match (true) {
-            $row        !== null  && ($row->tenant_type !== null || !$row->is_system)  => 'its id belongs to a role that is not a platform system role.',
-            $row        !== null  && ($row->guard ?? '') !== ($guard ?? '')            => 'its guard differs from the stored role\'s; change a role\'s guard in a migration.',
-            $holder     !== null  && $holder->id !== $definition->id                   => "another platform role holds the name '{$name}' for its guard.",
-            $row?->name !== $name && self::isTakenByATenant($definition, $tenantRoles) => "a tenant role holds the name '{$name}' for an overlapping guard.",
-            default                                                                    => null,
+            $row    !== null && ($row->tenant_type !== null || !$row->is_system) => 'its id belongs to a role that is not a platform system role.',
+            $row    !== null && ($row->guard ?? '') !== ($guard ?? '')           => 'its guard differs from the stored role\'s; change a role\'s guard in a migration.',
+            $holder !== null && $holder->id !== $definition->id                  => "another platform role holds the name '{$name}' for its guard.",
+            self::isTakenByATenant($definition, $tenantRoles)                    => "a tenant role holds the name '{$name}' for an overlapping guard.",
+            default                                                              => null,
         };
 
         if ($reason !== null) {
@@ -186,6 +187,7 @@ final readonly class RoleDiffBuilder
             ->useWritePdo()
             ->join($table, "{$table}.permission_id", '=', $model->qualifyColumn('id'))
             ->whereIn("{$table}.role_id", $ids)
+            ->lockForUpdate()
             ->get([$model->qualifyColumn('*'), "{$table}.role_id as held_by", "{$table}.expires_at as held_until"])
             ->all();
 

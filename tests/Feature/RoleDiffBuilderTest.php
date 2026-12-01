@@ -16,6 +16,7 @@ use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Support\PermissionDefinition;
 use SineMacula\Laravel\Authorization\Support\RoleDefinition;
+use Tests\Concerns\RecordsRowLocks;
 use Tests\TestCase;
 
 /**
@@ -32,6 +33,8 @@ use Tests\TestCase;
 #[CoversClass(RoleDiffBuilder::class)]
 final class RoleDiffBuilderTest extends TestCase
 {
+    use RecordsRowLocks;
+
     /** @var string The id of the declared role. */
     private const string ID = '0f5a2b1e-6c1d-4f7a-9b3e-2d4c5e6f7a8b';
 
@@ -183,6 +186,10 @@ final class RoleDiffBuilderTest extends TestCase
         yield 'a tenant role holds the name for the guard' => [static fn () => self::tenantRole('admin', 'web'), $web, $tenant];
         yield 'a guard-agnostic tenant role holds the name' => [static fn () => self::tenantRole('admin', null), $web, $tenant];
         yield 'a tenant role holds the name for a guard' => [static fn () => self::tenantRole('admin', 'api'), $admin, $tenant];
+        yield 'a tenant role shares a stored role\'s name' => [static function (): void {
+            self::systemRole(self::ID, 'admin');
+            self::tenantRole('admin', null);
+        }, $admin, $tenant];
         yield 'a rename takes a tenant role\'s name' => [static function (): void {
             self::systemRole(self::ID, 'editor');
             self::tenantRole('admin', null);
@@ -212,25 +219,37 @@ final class RoleDiffBuilderTest extends TestCase
     }
 
     /**
-     * A tenant role with the name under another guard, or with another name,
-     * does not conflict, and neither does one a stored role kept its name
-     * beside.
+     * A tenant role with the name under another guard, or with another declared
+     * role's name under a guard that does not overlap, does not conflict.
      *
      * @return void
      */
     public function testATenantRoleOfAnotherGuardOrNameDoesNotConflict(): void
     {
         self::tenantRole('admin', 'api');
-        self::systemRole(self::OTHER, 'owner');
-        self::tenantRole('owner', null);
+        self::systemRole(self::OTHER, 'owner', 'api');
+        self::tenantRole('owner', 'web');
 
         $diff = (new RoleDiffBuilder)->build([
             ['definition' => new RoleDefinition(self::ID, 'admin', guard: 'web'), 'permissions' => []],
-            ['definition' => new RoleDefinition(self::OTHER, 'owner'), 'permissions' => []],
+            ['definition' => new RoleDefinition(self::OTHER, 'owner', guard: 'api'), 'permissions' => []],
         ]);
 
         self::assertSame(['admin'], \array_map(static fn (RoleChange $change): string => $change->definition->name, $diff->add));
         self::assertSame(['owner'], \array_map(static fn (RoleChange $change): string => $change->definition->name, $diff->unchanged));
+    }
+
+    /**
+     * The rows of the declared ids, and the permissions they carry, are locked
+     * before they are read.
+     *
+     * @return void
+     */
+    public function testTheDeclaredRowsAreReadUnderALock(): void
+    {
+        self::carry(self::systemRole(self::ID, 'admin'), 'posts:edit');
+
+        self::assertSame(['permissions', 'roles'], $this->lockedTables(static fn (): RoleDiff => self::build(new RoleDefinition(self::ID, 'admin'), [])));
     }
 
     /**
