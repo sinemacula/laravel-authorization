@@ -7,6 +7,7 @@ namespace SineMacula\Laravel\Authorization\Config;
 use Illuminate\Contracts\Container\Container;
 use SineMacula\Laravel\Authorization\Contracts\PermissionEnum;
 use SineMacula\Laravel\Authorization\Contracts\PermissionProvider;
+use SineMacula\Laravel\Authorization\Contracts\RoleProvider;
 use SineMacula\Laravel\Authorization\Diagnostics\ConfigFindings;
 use SineMacula\Laravel\Authorization\Diagnostics\Enums\IssueCode;
 use SineMacula\Laravel\Authorization\Diagnostics\StructuralCheck;
@@ -44,7 +45,7 @@ final class ConfigValidator
 {
     /** @var list<string> The keys the authorization config may set. */
     public const array KEYS = [
-        'models', 'connection', 'tables', 'defaults', 'permission_enums', 'permission_providers', 'gate', 'log_channel', 'policy_store',
+        'models', 'connection', 'tables', 'defaults', 'permission_enums', 'permission_providers', 'role_providers', 'gate', 'log_channel', 'policy_store',
         'policies', 'query_scoping', 'bulk', 'context', 'attributes', 'subject_resolver', 'tenant_tree', 'identity_directory',
         'application_access', 'resource_tenant_resolver', 'requirement_checker', 'session', 'cache', 'hierarchy', 'rank',
         'administration', 'reviews', 'usage', 'break_glass', 'events', 'grant_hooks',
@@ -79,6 +80,7 @@ final class ConfigValidator
         self::validateModels($given('models'));
         self::permissionEnums($given('permission_enums'));
         self::permissionProviders($given('permission_providers'));
+        self::roleProviders($given('role_providers'));
         SeamConfigValidator::validate($root);
         self::validateApplicationAccess($given('application_access'));
 
@@ -274,18 +276,38 @@ final class ConfigValidator
      */
     public static function permissionProvider(int|string $index, mixed $class): void
     {
-        $expected = 'the name of a class implementing ' . PermissionProvider::class;
+        self::implementing('authorization.permission_providers', PermissionProvider::class, $index, $class);
+    }
 
-        [$issue, $reason] = match (true) {
-            !\is_string($class) || $class === ''                => [IssueCode::INVALID_TYPE, 'entry must be a non-empty class-string.'],
-            !\class_exists($class)                              => [IssueCode::UNKNOWN_CLASS, "class '{$class}' does not exist."],
-            !\is_subclass_of($class, PermissionProvider::class) => [IssueCode::NOT_IMPLEMENTED, "class '{$class}' does not implement " . PermissionProvider::class . '.'],
-            default                                             => [null, ''],
-        };
+    /**
+     * Return the entries of `role_providers`, refusing a value that is not an
+     * array, or an entry that is not a class implementing the `RoleProvider`
+     * contract. The role catalogue reads the list through here at run time.
+     *
+     * @param  mixed  $value
+     * @return array<array-key, class-string<\SineMacula\Laravel\Authorization\Contracts\RoleProvider>>
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidAuthorizationConfigException
+     */
+    public static function roleProviders(mixed $value): array
+    {
+        /** @var array<array-key, class-string<\SineMacula\Laravel\Authorization\Contracts\RoleProvider>> */
+        return ConfigBlock::entries('authorization.role_providers', $value, 'an array of class names', self::roleProvider(...));
+    }
 
-        if ($issue !== null) {
-            throw new InvalidAuthorizationConfigException("authorization.permission_providers.{$index}", $reason, $issue, $expected, \get_debug_type($class));
-        }
+    /**
+     * Validate that one `role_providers` entry names an existing class
+     * implementing the `RoleProvider` contract.
+     *
+     * @param  int|string  $index
+     * @param  mixed  $class
+     * @return void
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidAuthorizationConfigException
+     */
+    public static function roleProvider(int|string $index, mixed $class): void
+    {
+        self::implementing('authorization.role_providers', RoleProvider::class, $index, $class);
     }
 
     /**
@@ -364,6 +386,32 @@ final class ConfigValidator
 
         foreach ($value as $application => $permission) {
             self::applicationAccess($application, $permission);
+        }
+    }
+
+    /**
+     * Validate that the entry of the list under the key names an existing class
+     * implementing the contract.
+     *
+     * @param  string  $key
+     * @param  class-string  $contract
+     * @param  int|string  $index
+     * @param  mixed  $class
+     * @return void
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidAuthorizationConfigException
+     */
+    private static function implementing(string $key, string $contract, int|string $index, mixed $class): void
+    {
+        [$issue, $reason] = match (true) {
+            !\is_string($class) || $class === '' => [IssueCode::INVALID_TYPE, 'entry must be a non-empty class-string.'],
+            !\class_exists($class)               => [IssueCode::UNKNOWN_CLASS, "class '{$class}' does not exist."],
+            !\is_subclass_of($class, $contract)  => [IssueCode::NOT_IMPLEMENTED, "class '{$class}' does not implement {$contract}."],
+            default                              => [null, ''],
+        };
+
+        if ($issue !== null) {
+            throw new InvalidAuthorizationConfigException("{$key}.{$index}", $reason, $issue, "the name of a class implementing {$contract}", \get_debug_type($class));
         }
     }
 }

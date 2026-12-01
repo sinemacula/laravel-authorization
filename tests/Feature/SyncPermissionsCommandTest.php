@@ -15,17 +15,24 @@ use SineMacula\Laravel\Authorization\Console\SyncPermissionsCommand;
 use SineMacula\Laravel\Authorization\Events\Permission\Created as PermissionCreated;
 use SineMacula\Laravel\Authorization\Events\Permission\Deleted as PermissionDeleted;
 use SineMacula\Laravel\Authorization\Events\Permission\Updated as PermissionUpdated;
+use SineMacula\Laravel\Authorization\Events\Role\Created as RoleCreated;
+use SineMacula\Laravel\Authorization\Events\Role\PermissionGranted as RolePermissionGranted;
+use SineMacula\Laravel\Authorization\Events\Role\Updated as RoleUpdated;
+use SineMacula\Laravel\Authorization\Events\SystemOverrideUsed;
 use SineMacula\Laravel\Authorization\Models\Permission;
+use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Scopes\TenantScope;
 use SineMacula\Laravel\Authorization\Support\PackagePermissions;
 use SineMacula\Laravel\Authorization\Support\PermissionCatalogue;
 use SineMacula\Laravel\Authorization\Support\PermissionDefinition;
 use SineMacula\Laravel\Authorization\Support\PermissionMetadataReader;
 use SineMacula\Laravel\Authorization\Support\Reference;
+use SineMacula\Laravel\Authorization\Support\RoleDefinition;
 use Tests\Concerns\ComparesReferences;
 use Tests\Concerns\ReadsDispatchedEvents;
 use Tests\Concerns\UsesAnAuthorizationConnection;
 use Tests\Feature\Stubs\ConfigurablePermissionProvider;
+use Tests\Feature\Stubs\ConfigurableRoleProvider;
 use Tests\Feature\Stubs\CustomPermission;
 use Tests\Feature\Stubs\Enums\CataloguePermission;
 use Tests\Feature\Stubs\Enums\IntBackedPermissionEnum;
@@ -58,6 +65,12 @@ final class SyncPermissionsCommandTest extends TestCase
     /** @var string The command's name. */
     private const string COMMAND = 'authorization:sync';
 
+    /** @var string The declared role's id. */
+    private const string ROLE = '0f5a2b1e-6c1d-4f7a-9b3e-2d4c5e6f7a8b';
+
+    /** @var string Another declared role's id. */
+    private const string OTHER_ROLE = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+
     /**
      * Declare the catalogue enum and the configurable provider, emptied.
      *
@@ -69,6 +82,7 @@ final class SyncPermissionsCommandTest extends TestCase
         parent::setUp();
 
         ConfigurablePermissionProvider::$permissions = [];
+        ConfigurableRoleProvider::$roles             = [];
 
         $this->configure('authorization.permission_enums', [CataloguePermission::class]);
         $this->configure('authorization.permission_providers', [ConfigurablePermissionProvider::class]);
@@ -109,6 +123,7 @@ final class SyncPermissionsCommandTest extends TestCase
         self::assertMatchesRegularExpression('/\|\s+add\s+\|\s+posts:archive\s+\|\s+\(any\)\s+\|\s+\|\s+\|/', $output);
         self::assertMatchesRegularExpression('/\|\s+add\s+\|\s+authorization:guardrail.manage\s+\|\s+\(any\)\s+\|\s+authorization\s+\|/', $output);
         self::assertStringContainsString("\nadd: " . (5 + self::packageCount()) . ', update: 0, stale: 0, prune: 0, protected: 0, unchanged: 0.', $output);
+        self::assertStringNotContainsString('Roles:', $output);
 
         self::assertSame(
             [
@@ -381,6 +396,8 @@ final class SyncPermissionsCommandTest extends TestCase
                 ['action' => 'add', 'name' => 'media:upload', 'guard' => 'web', 'description' => 'Read/write media', 'category' => 'Media'],
                 ['action' => 'prune', 'name' => 'media:purge', 'guard' => null, 'description' => null, 'category' => null],
             ],
+            'role_summary' => ['add' => 0, 'update' => 0, 'undeclared' => 0, 'unchanged' => 0],
+            'roles'        => [],
         ];
 
         self::assertSame(\json_encode($expected, \JSON_THROW_ON_ERROR | \JSON_PRETTY_PRINT | \JSON_UNESCAPED_SLASHES) . "\n", Artisan::output());
@@ -625,6 +642,212 @@ final class SyncPermissionsCommandTest extends TestCase
         self::assertSame(2, Artisan::call(self::COMMAND, ['--actor' => StubGrantee::class . ':ghost']));
         self::assertStringContainsString('Nothing was synced: No actor', Artisan::output());
         self::assertSame([], self::platformRows());
+    }
+
+    /**
+     * Declared roles are created after the permissions they carry, listed in a
+     * table of their own, and counted after the permissions.
+     *
+     * @return void
+     */
+    public function testCreatesTheDeclaredRolesAfterTheirPermissions(): void
+    {
+        $this->declareRoles(new RoleDefinition(self::ROLE, 'admin', ['posts:create', 'posts:archive'], rank: 1, description: 'Administers'));
+
+        self::assertSame(0, Artisan::call(self::COMMAND));
+
+        $output = Artisan::output();
+
+        self::assertMatchesRegularExpression('/\|\s+Action\s+\|\s+Role\s+\|\s+Guard\s+\|\s+Rank\s+\|\s+Grant\s+\|\s+Revoke\s+\|/', $output);
+        self::assertMatchesRegularExpression('/\|\s+add\s+\|\s+admin\s+\|\s+\(any\)\s+\|\s+1\s+\|\s+posts:create, posts:archive\s+\|\s+\|/', $output);
+        self::assertStringContainsString('. Roles: add: 1, update: 0, undeclared: 0, unchanged: 0.', $output);
+
+        $role = Role::query()->findOrFail(self::ROLE);
+
+        self::assertTrue($role->is_system);
+        self::assertEqualsCanonicalizing(['posts:archive', 'posts:create'], $role->getPermissionNames());
+    }
+
+    /**
+     * A second run writes nothing for the roles and lists them as unchanged,
+     * and a role to update is drift.
+     *
+     * @return void
+     */
+    public function testASecondRunWritesNothingForTheRoles(): void
+    {
+        $this->declareRoles(new RoleDefinition(self::ROLE, 'admin', ['posts:create']));
+
+        Artisan::call(self::COMMAND);
+
+        Event::fake([RoleCreated::class, RoleUpdated::class, RolePermissionGranted::class, SystemOverrideUsed::class]);
+
+        self::assertSame(0, Artisan::call(self::COMMAND, ['--dry-run' => true]));
+        self::assertSame(0, Artisan::call(self::COMMAND));
+        self::assertStringContainsString('Roles: add: 0, update: 0, undeclared: 0, unchanged: 1.', Artisan::output());
+
+        Event::assertNothingDispatched();
+
+        $this->declareRoles(new RoleDefinition(self::ROLE, 'admin', ['posts:create'], description: 'Administers'));
+
+        self::assertSame(1, Artisan::call(self::COMMAND, ['--dry-run' => true]));
+        self::assertStringContainsString('Roles: add: 0, update: 1, undeclared: 0, unchanged: 0.', Artisan::output());
+    }
+
+    /**
+     * A dry run reports the roles it would write, exits with drift, writes
+     * nothing, and lists what the writing run then does.
+     *
+     * @return void
+     */
+    public function testADryRunReportsRoleDriftAsTheWritingRunMakesIt(): void
+    {
+        Artisan::call(self::COMMAND);
+
+        $this->declareRoles(new RoleDefinition(self::ROLE, 'admin', ['posts:create']));
+
+        self::assertSame(1, Artisan::call(self::COMMAND, ['--dry-run' => true, '--format' => 'json']));
+
+        $dryRun = self::listedRoles();
+
+        self::assertNull(Role::query()->find(self::ROLE));
+        self::assertSame(0, Artisan::call(self::COMMAND, ['--format' => 'json']));
+        self::assertSame($dryRun, self::listedRoles());
+        self::assertSame([['add', 'admin', ['posts:create'], []]], $dryRun);
+    }
+
+    /**
+     * A platform system role no provider declares is listed as undeclared and
+     * left as it is, pruning included, without counting as drift.
+     *
+     * @return void
+     */
+    public function testAnUndeclaredSystemRoleIsReportedAndKept(): void
+    {
+        $this->declareRoles();
+
+        Artisan::call(self::COMMAND);
+
+        Role::query()->create(['name' => 'legacy', 'is_system' => true]);
+
+        self::assertSame(0, Artisan::call(self::COMMAND, ['--dry-run' => true, '--prune' => true, '--format' => 'json']));
+        self::assertSame([['undeclared', 'legacy', [], []]], self::listedRoles());
+        self::assertSame(0, Artisan::call(self::COMMAND, ['--prune' => true]));
+        self::assertTrue(Role::query()->where('name', 'legacy')->exists());
+    }
+
+    /**
+     * A declared role the stored roles conflict with fails the sync, and the
+     * permissions it would have written first are rolled back.
+     *
+     * @return void
+     */
+    public function testARoleConflictRollsBackThePermissions(): void
+    {
+        Role::query()->create(['name' => 'admin']);
+
+        $this->declareRoles(new RoleDefinition(self::ROLE, 'admin'));
+
+        self::assertSame(2, Artisan::call(self::COMMAND));
+        $output = Artisan::output();
+
+        self::assertStringContainsString('Nothing was synced: Invalid role declared by role ' . self::ROLE . ': ', $output);
+        self::assertStringContainsString('another platform role holds the name \'admin\' for its guard.', $output);
+        self::assertSame([], self::platformRows());
+    }
+
+    /**
+     * A role write that fails rolls back the permissions and the roles written
+     * before it, and dispatches nothing.
+     *
+     * @return void
+     */
+    public function testAFailedRoleWriteRollsBackEverything(): void
+    {
+        $this->declareRoles(new RoleDefinition(self::ROLE, 'admin', ['posts:create']), new RoleDefinition(self::OTHER_ROLE, 'editor'));
+
+        Role::creating(static function (Role $role): void {
+            if ($role->name === 'editor') {
+                throw new \RuntimeException('The role write failed.');
+            }
+        });
+
+        Event::fake([PermissionCreated::class, RoleCreated::class, RolePermissionGranted::class, SystemOverrideUsed::class]);
+
+        self::assertSame(2, Artisan::call(self::COMMAND));
+        self::assertStringContainsString('Nothing was synced: The role write failed.', Artisan::output());
+        self::assertSame([], self::platformRows());
+        self::assertSame(0, Role::query()->count());
+        self::assertSame(0, DB::table('role_permissions')->count());
+
+        Event::assertNothingDispatched();
+    }
+
+    /**
+     * A declaration that breaks the rules fails the sync before anything is
+     * written.
+     *
+     * @return void
+     */
+    public function testAnInvalidRoleDeclarationWritesNothing(): void
+    {
+        $this->declareRoles(new RoleDefinition(self::ROLE, 'admin', ['posts:undeclared']));
+
+        self::assertSame(2, Artisan::call(self::COMMAND));
+        self::assertStringContainsString('\'admin\' carries \'posts:undeclared\', which is not declared for its guard.', Artisan::output());
+        self::assertSame([], self::platformRows());
+    }
+
+    /**
+     * The roles are written in the sync's operation, for the actor it names.
+     *
+     * @return void
+     */
+    public function testTheRolesAreWrittenInTheSyncsOperation(): void
+    {
+        StubGrantee::query()->create(['id' => 'admin-1']);
+
+        $this->declareRoles(new RoleDefinition(self::ROLE, 'admin', ['posts:create']));
+
+        Event::fake([PermissionCreated::class, RoleCreated::class, RolePermissionGranted::class]);
+
+        self::assertSame(0, Artisan::call(self::COMMAND, ['--actor' => StubGrantee::class . ':admin-1']));
+
+        $operations = [
+            ...\array_map(static fn (PermissionCreated $event): string => $event->operation->id, self::dispatchedEvents(PermissionCreated::class)),
+            ...\array_map(static fn (RoleCreated $event): string => $event->operation->id, self::dispatchedEvents(RoleCreated::class)),
+            ...\array_map(static fn (RolePermissionGranted $event): string => $event->operation->id, self::dispatchedEvents(RolePermissionGranted::class)),
+        ];
+
+        self::assertCount(1, \array_unique($operations));
+        self::assertTrue(self::refersTo(self::dispatchedEvents(RolePermissionGranted::class)[0]->operation->actor, new Reference(StubGrantee::class, 'admin-1')));
+    }
+
+    /**
+     * Declare the roles through the configurable provider.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Support\RoleDefinition  ...$roles
+     * @return void
+     */
+    private function declareRoles(RoleDefinition ...$roles): void
+    {
+        ConfigurableRoleProvider::$roles = \array_values($roles);
+
+        $this->configure('authorization.role_providers', [ConfigurableRoleProvider::class]);
+    }
+
+    /**
+     * Return the roles the last JSON run listed, each as `[action, name, grant,
+     * revoke]`.
+     *
+     * @return list<array{string, string, list<string>, list<string>}>
+     */
+    private static function listedRoles(): array
+    {
+        /** @var array{roles: list<array{action: string, name: string, grant: list<string>, revoke: list<string>}>} $payload */
+        $payload = \json_decode(Artisan::output(), true, flags: \JSON_THROW_ON_ERROR);
+
+        return \array_map(static fn (array $entry): array => [$entry['action'], $entry['name'], $entry['grant'], $entry['revoke']], $payload['roles']);
     }
 
     /**

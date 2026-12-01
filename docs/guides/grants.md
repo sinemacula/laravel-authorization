@@ -111,6 +111,49 @@ anything is written. In CI, `--dry-run` exits with `1` when anything would be ad
 php artisan authorization:sync --dry-run --format=json
 ```
 
+### Declared roles
+
+A class implementing `RoleProvider`, listed under `role_providers`, declares the platform's built-in roles, each a
+`RoleDefinition` with a stable lower-case UUID, a name, the names of the declared permissions it carries, and optionally
+a guard, a rank and a description:
+
+```php
+use SineMacula\Laravel\Authorization\Contracts\RoleProvider;
+use SineMacula\Laravel\Authorization\Support\RoleDefinition;
+
+final class PlatformRoles implements RoleProvider
+{
+    public function roles(): array
+    {
+        return [
+            new RoleDefinition(
+                id: '0f5a2b1e-6c1d-4f7a-9b3e-2d4c5e6f7a8b',
+                name: 'platform-admin',
+                permissions: ['posts:edit', 'posts:publish'],
+                rank: 1,
+                description: 'Administers the platform',
+            ),
+        ];
+    }
+}
+```
+
+`authorization:sync` writes the declared roles after the permissions, in the same transaction and operation. Each role
+is found by its id: one with no row is created as a platform system role, and one whose name, rank or description
+differs is updated in place, so renaming a declaration renames the role. The permissions a declared role carries
+directly are made exactly the declared ones, granted forever: a missing one is granted, an expiring one made permanent
+and one left out revoked. A permission name is read under the role's guard, else guard-agnostic, and one declared for
+neither fails the sync. Each change goes through `forceSystem()`, so it is reported with `SystemOverrideUsed`. The roles
+are listed in a table of their own, and under `roles` in JSON; `--dry-run` exits with `1` when a role would be added or
+updated.
+
+The sync never adopts a role. A declaration whose id belongs to a tenant's role or a role that is not a system role,
+whose guard differs from its role's, whose name and guard another platform role holds, or whose name a tenant role holds
+for an overlapping guard fails the sync with exit code `2` before anything is written; change such a role in a migration
+of your own. A platform system role no provider declares is listed as `undeclared` and never changed, with or without
+`--prune`, since the sync cannot tell a role declared once from one made by hand. Parents, policies and the grants of a
+role to its holders are left alone.
+
 ## Managing roles, permissions and grants
 
 Every write goes through nine services, which you inject or resolve from the container: `RoleService`,
@@ -199,9 +242,9 @@ loaded before the flag was set is still refused. A delegated call works on the r
 string or a reference is read afresh, so neither carries the unlock and the change is refused. Deleting a system role
 through `forceSystem()` still revokes everything it held.
 
-`authorization:sync` is the one writer that does not go through the services: it writes the permission catalogue
-through the permission model, in one transaction on the package's connection and as one operation, and decides
-nothing as an actor.
+`authorization:sync` is the one writer that does not go through the services: it writes the permission catalogue through
+the permission model, and the declared roles through the role model, in one transaction on the package's connection and
+as one operation, and decides nothing as an actor.
 
 Every grant holds in a scope: one tenant, or the whole platform. A role, permission or policy a tenant owns is granted
 in that tenant; one the platform owns is granted platform-wide unless you name a tenant, so one person can be admin in

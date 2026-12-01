@@ -72,6 +72,7 @@ final readonly class RootChecks
         $this->models();
         $this->collector->verifyEntries('authorization.permission_enums', $this->given('permission_enums', []), ConfigValidator::permissionEnum(...));
         $this->collector->verifyEntries('authorization.permission_providers', $this->given('permission_providers', []), ConfigValidator::permissionProvider(...));
+        $this->collector->verifyEntries('authorization.role_providers', $this->given('role_providers', []), ConfigValidator::roleProvider(...));
         $this->seams();
         $this->collector->verifyEntries('authorization.application_access', $this->given('application_access', []), ConfigValidator::applicationAccess(...));
         $this->grantHooks();

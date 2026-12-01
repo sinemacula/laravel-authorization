@@ -143,8 +143,18 @@ php artisan migrate --force
 php artisan authorization:sync
 ```
 
-Only permissions are synced. Roles, the permissions each carries and policies are kept in the application's own
-seeders, which call the [management services](grants.md#managing-roles-permissions-and-grants).
+The platform's built-in roles can be declared the same way, by role providers, and the sync writes them after the
+permissions as system roles, each found by its stable id and carrying exactly the declared permissions (see [Declared
+roles](grants.md#declared-roles)):
+
+```php
+'role_providers' => [
+    App\Authorization\PlatformRoles::class,
+],
+```
+
+Tenant roles, policies and grants are kept in the application's own seeders, which call the [management
+services](grants.md#managing-roles-permissions-and-grants).
 
 The package writes its warnings (a discarded cache entry, a policy whose document cannot be read) to your default log
 channel. To send them elsewhere, name a channel from `config/logging.php`; a name that is not one is refused at boot:
@@ -220,12 +230,12 @@ in a test, a queue worker or an Octane request) is refused with the same excepti
 default, cast or skipped. That covers the policy limits, the query scoping limits, the bulk chunk size, the
 administration limits, the access reviews' limit, usage tracking, the break-glass settings (through
 `Config\BreakGlassConfigValidator::read()`), `cache.ttl`, `cache.prefix` and `cache.token_ttl`, the three switches,
-`rank.peer_managed_roles`, the permission enums and providers, `application_access` (an entry for an application that is
-not a permission name, null among it, is refused rather than opening the application), `session.scopes`, `context.keys`
-and `context.sources`, the attribute providers, `grant_hooks` and `events.decisions`, whose sensitive actions are
-checked after boot for their type only. A block on the way to a setting that is not an array is refused too, rather than
-read as one that leaves the setting out. A setting read on every check is read with a few array lookups and plain
-comparisons, so the checks add next to nothing to a request.
+`rank.peer_managed_roles`, the permission enums and providers, the role providers, `application_access` (an entry for an
+application that is not a permission name, null among it, is refused rather than opening the application),
+`session.scopes`, `context.keys` and `context.sources`, the attribute providers, `grant_hooks` and `events.decisions`,
+whose sensitive actions are checked after boot for their type only. A block on the way to a setting that is not an array
+is refused too, rather than read as one that leaves the setting out. A setting read on every check is read with a few
+array lookups and plain comparisons, so the checks add next to nothing to a request.
 
 The names are checked after boot for their type only. A table name, a model class or `defaults.guard` that is not a
 string, or is empty, is refused with the same exception, and so is a `tables.prefix` that is not a string, a
