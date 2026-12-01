@@ -43,6 +43,7 @@ final class BlockChecksTest extends TestCase
             ['authorization.rank.enabled', 'skipped'],
             ['authorization.cache.store', 'invalid_type'],
             ['authorization.cache.prefix', 'invalid_type'],
+            ['authorization.cache.token_ttl', 'out_of_range'],
             ['authorization.policies.limits.pages', 'unknown_key'],
             ['authorization.policies.limits.statements', 'out_of_range'],
             ['authorization.query_scoping.max_scopes', 'invalid_type'],
@@ -53,7 +54,7 @@ final class BlockChecksTest extends TestCase
         ], self::pathsAndCodes($this->check([
             'gate'           => ['enabled' => 'yes'],
             'rank'           => true,
-            'cache'          => ['store' => 3, 'prefix' => ''],
+            'cache'          => ['store' => 3, 'prefix' => '', 'token_ttl' => 0],
             'policies'       => ['limits' => ['statements' => 0, 'pages' => 3]],
             'query_scoping'  => ['max_scopes' => 'many'],
             'administration' => ['retries' => -1],

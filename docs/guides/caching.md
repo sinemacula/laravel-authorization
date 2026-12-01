@@ -32,9 +32,10 @@ never stored.
 
 ```php
 'cache' => [
-    'store'  => env('AUTHORIZATION_CACHE_STORE'),
-    'ttl'    => env('AUTHORIZATION_CACHE_TTL_SECONDS', 300),
-    'prefix' => env('AUTHORIZATION_CACHE_PREFIX', 'authorization'),
+    'store'     => env('AUTHORIZATION_CACHE_STORE'),
+    'ttl'       => env('AUTHORIZATION_CACHE_TTL_SECONDS', 300),
+    'prefix'    => env('AUTHORIZATION_CACHE_PREFIX', 'authorization'),
+    'token_ttl' => env('AUTHORIZATION_CACHE_TOKEN_TTL_SECONDS'),
 ],
 ```
 
@@ -44,8 +45,12 @@ never stored.
   that missed an invalidation still lapses.
 - `prefix` starts every key the cache writes, a non-empty string. Applications sharing a store are kept apart by it
   alone.
+- `token_ttl` is how long, in seconds, a version token lives in the store: null, the default, keeps it until a write
+  replaces it, and a whole number of at least 1 gives it that lifetime, for a store that needs every key to expire,
+  such as one with a volatile eviction policy. A token that lapses only makes the entries that recorded it miss, so set
+  it at or above `ttl` to keep the hit rate.
 
-The cache reads the three as it is built, once a request or job, through the checks the boot runs (see [Configuration
+The cache reads the four as it is built, once a request or job, through the checks the boot runs (see [Configuration
 checks](configuration.md#configuration-checks)), so a change made at run time is seen from the next request or job.
 
 ## Keys and versions
@@ -94,7 +99,9 @@ A `%` or `:` in a grantee's or tenant's type or key is written `%25` or `%3A`, i
 no two grantees or tenants share one.
 
 The tokens are random rather than counters, so a token the store evicts and creates again never matches an entry
-recorded before it. The layout is the package's own: read it to inspect a store, never write to it.
+recorded before it. A token lives until a write replaces it, or for `token_ttl` seconds when that is set; one that
+lapses only makes the entries that recorded it miss. The layout is the package's own: read it to inspect a store, never
+write to it.
 
 ## Invalidation
 

@@ -75,6 +75,7 @@ final readonly class ResolutionCache
      * @param  string  $prefix
      * @param  bool  $isTrackingUsage
      * @param  \SineMacula\Laravel\Authorization\Database\BreakGlassActivations|null  $activations
+     * @param  int|null  $tokenTtl
      */
     public function __construct(
 
@@ -92,9 +93,12 @@ final readonly class ResolutionCache
 
         /** The request's break-glass state and instances read as an identity; null keeps every entry as break-glass disabled. */
         private ?BreakGlassActivations $activations = null,
+
+        // How long a version token lives, in seconds; null for until bumped.
+        ?int $tokenTtl = null,
     ) {
         $this->memo    = new ResolutionMemo(static fn (): string => TenantScope::scopeKey());
-        $this->store   = $store === null ? null : new VersionedStore($store, $prefix);
+        $this->store   = $store === null ? null : new VersionedStore($store, $prefix, $tokenTtl);
         $this->tiers   = new ResolutionTiers($this->memo, $this->store, $prefix, $ttl, $isTrackingUsage, $activations->isEnabled ?? false);
         $this->keyless = new \SplObjectStorage;
     }

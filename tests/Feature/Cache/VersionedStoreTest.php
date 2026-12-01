@@ -181,6 +181,36 @@ final class VersionedStoreTest extends TestCase
     }
 
     /**
+     * A token given a lifetime, pinned or bumped, lapses once it ends, and
+     * pinning again gives a new one; a token given none stays.
+     *
+     * @return void
+     */
+    public function testATokenLivesForTheTokenLifetime(): void
+    {
+        $repository = new Repository(new ArrayStore);
+        $store      = new VersionedStore($repository, 'authz', 60);
+        $forever    = new VersionedStore($repository, 'authz');
+        $pinned     = $store->pin(['pinned']);
+        $kept       = $forever->pin(['kept']);
+
+        $store->bump(['bumped']);
+        $this->travel(59)->seconds();
+
+        self::assertSame($pinned, $store->tokens(['pinned']));
+        self::assertIsString($store->tokens(['bumped'])['bumped'] ?? null);
+
+        $this->travel(1)->seconds();
+
+        self::assertSame(['pinned' => null, 'bumped' => null], $store->tokens(['pinned', 'bumped']));
+        self::assertNotSame($pinned, $store->pin(['pinned']));
+
+        $this->travel(10)->years();
+
+        self::assertSame($kept, $forever->tokens(['kept']));
+    }
+
+    /**
      * A bump gives each key a new token, different from the one before.
      *
      * @return void
