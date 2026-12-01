@@ -28,6 +28,7 @@ use Tests\TestCase;
  * @SuppressWarnings("php:S1192")
  */
 #[CoversClass(RoleCatalogue::class)]
+#[CoversClass(RoleDefinition::class)]
 final class RoleCatalogueTest extends TestCase
 {
     /** @var string A role's id. */
