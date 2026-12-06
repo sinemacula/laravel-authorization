@@ -6,6 +6,7 @@ namespace Tests\Feature\Cache;
 
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Events\RetrievingManyKeys;
+use Illuminate\Cache\Events\WritingManyKeys;
 use Illuminate\Cache\Repository;
 use Illuminate\Events\Dispatcher;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -233,6 +234,35 @@ final class VersionedStoreTest extends TestCase
         $store->bump([]);
 
         self::assertSame($after, $store->tokens(['role', 'policy']));
+    }
+
+    /**
+     * A bump of no keys writes nothing, on a store that fires cache events and
+     * gives tokens a lifetime.
+     *
+     * @return void
+     */
+    public function testBumpingNoKeysWritesNothing(): void
+    {
+        $writes     = new \ArrayObject;
+        $events     = new Dispatcher;
+        $repository = new Repository(new ArrayStore);
+
+        $events->listen(WritingManyKeys::class, static function () use ($writes): void {
+            $writes->append(true);
+        });
+        $repository->setEventDispatcher($events);
+
+        $store = new VersionedStore($repository, 'authz', 60);
+
+        $store->bump([]);
+        $store->bumpQuietly([]);
+
+        self::assertCount(0, $writes);
+
+        $store->bump(['role']);
+
+        self::assertCount(1, $writes);
     }
 
     /**
