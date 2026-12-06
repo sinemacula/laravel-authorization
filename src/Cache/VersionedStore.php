@@ -282,7 +282,7 @@ final class VersionedStore
 
     /**
      * Replace the tokens of the keys with a new one, throwing when the store
-     * fails.
+     * fails. Does nothing for no keys.
      *
      * @param  list<string>  $keys
      * @return void
@@ -291,6 +291,11 @@ final class VersionedStore
      */
     public function bump(array $keys): void
     {
+        // Laravel's WritingManyKeys event reads the first key unguarded.
+        if ($keys === []) {
+            return;
+        }
+
         if (!$this->store->setMultiple(\array_fill_keys($keys, self::token()), $this->tokenTtl)) {
             throw new CacheWriteRefusedException;
         }
