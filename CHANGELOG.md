@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.1](https://github.com/sinemacula/laravel-authorization/compare/v0.2.0...v0.2.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* write nothing when a write bumps no version keys ([#277](https://github.com/sinemacula/laravel-authorization/issues/277)) ([b726285](https://github.com/sinemacula/laravel-authorization/commit/b726285df4fed2f7c3f054b5e738711bd2ed714f))
+
 ## [0.2.0](https://github.com/sinemacula/laravel-authorization/compare/v0.1.0...v0.2.0) (2026-12-01)
 
 
