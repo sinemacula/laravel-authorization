@@ -105,7 +105,25 @@ jobs:
                 run: composer update --with="laravel/framework:${LARAVEL_CONSTRAINT}" --prefer-dist --no-interaction --no-progress
 
             -   name: PHPUnit
-                run: composer test
+                run: composer test -- --log-junit=junit.xml
+
+            -   name: Slowest tests
+                if: always()
+                run: |
+                    python3 - <<'PY'
+                    import xml.etree.ElementTree as ET, collections
+                    files = collections.Counter()
+                    cases = []
+                    for c in ET.parse('junit.xml').iter('testcase'):
+                        t = float(c.get('time', 0))
+                        files[c.get('file') or c.get('class')] += t
+                        cases.append((t, c.get('class') + '::' + c.get('name')))
+                    for f, t in files.most_common(15):
+                        print(f'{t:8.1f}s  {f}')
+                    print('---')
+                    for t, n in sorted(cases, reverse=True)[:15]:
+                        print(f'{t:8.1f}s  {n}')
+                    PY
 
     # ==========================================================================
     # JOB: DATABASE TESTS (MySQL + PostgreSQL)
