@@ -70,25 +70,25 @@
             "@php vendor/bin/paratest"
         ],
         "test:coverage": [
-            "@php vendor/bin/paratest --passthru-php=\"'-d' 'opcache.enable_cli=1' '-d' 'opcache.optimization_level=0' '-d' 'opcache.jit=disable'\" --coverage-clover=clover.xml"
+            "@php vendor/bin/paratest --passthru-php=\"'-d' 'opcache.enable_cli=1' '-d' 'opcache.optimization_level=0' '-d' 'opcache.jit_buffer_size=0'\" --coverage-clover=clover.xml"
         ],
         "test:unit": [
             "@php vendor/bin/paratest --testsuite Unit"
         ],
         "test:unit:coverage": [
-            "@php vendor/bin/paratest --testsuite Unit --passthru-php=\"'-d' 'opcache.enable_cli=1' '-d' 'opcache.optimization_level=0' '-d' 'opcache.jit=disable'\" --coverage-clover=clover.xml"
+            "@php vendor/bin/paratest --testsuite Unit --passthru-php=\"'-d' 'opcache.enable_cli=1' '-d' 'opcache.optimization_level=0' '-d' 'opcache.jit_buffer_size=0'\" --coverage-clover=clover.xml"
         ],
         "test:feature": [
             "@php vendor/bin/paratest --testsuite Feature"
         ],
         "test:feature:coverage": [
-            "@php vendor/bin/paratest --testsuite Feature --passthru-php=\"'-d' 'opcache.enable_cli=1' '-d' 'opcache.optimization_level=0' '-d' 'opcache.jit=disable'\" --coverage-clover=clover.xml"
+            "@php vendor/bin/paratest --testsuite Feature --passthru-php=\"'-d' 'opcache.enable_cli=1' '-d' 'opcache.optimization_level=0' '-d' 'opcache.jit_buffer_size=0'\" --coverage-clover=clover.xml"
         ],
         "test:integration": [
             "@php vendor/bin/paratest --testsuite Integration"
         ],
         "test:integration:coverage": [
-            "@php vendor/bin/paratest --testsuite Integration --passthru-php=\"'-d' 'opcache.enable_cli=1' '-d' 'opcache.optimization_level=0' '-d' 'opcache.jit=disable'\" --coverage-clover=clover.xml"
+            "@php vendor/bin/paratest --testsuite Integration --passthru-php=\"'-d' 'opcache.enable_cli=1' '-d' 'opcache.optimization_level=0' '-d' 'opcache.jit_buffer_size=0'\" --coverage-clover=clover.xml"
         ],
         "test:performance": [
             "@php vendor/bin/phpunit --testsuite Performance"
@@ -100,7 +100,7 @@
             "@php -d memory_limit=-1 vendor/bin/infection --configuration=infection.json5 --only-covering-test-cases --threads=max --git-diff-lines --git-diff-base=origin/master --map-source-class-to-test --min-msi=90 --min-covered-msi=90 --ignore-msi-with-no-mutations --test-framework-extra-args=--do-not-fail-on-empty-test-suite"
         ],
         "test:mutation:coverage": [
-            "@php -d memory_limit=-1 vendor/bin/paratest --exclude-testsuite Performance --passthru-php=\"'-d' 'opcache.enable_cli=1' '-d' 'opcache.optimization_level=0' '-d' 'opcache.jit=disable'\" --coverage-xml=build/mutation-coverage/coverage-xml --log-junit=build/mutation-coverage/junit.xml"
+            "@php -d memory_limit=-1 vendor/bin/paratest --exclude-testsuite Performance --passthru-php=\"'-d' 'opcache.enable_cli=1' '-d' 'opcache.optimization_level=0' '-d' 'opcache.jit_buffer_size=0'\" --coverage-xml=build/mutation-coverage/coverage-xml --log-junit=build/mutation-coverage/junit.xml"
         ],
         "test:mutation:full": [
             "@php -d memory_limit=-1 vendor/bin/infection --configuration=infection.full.json5 --only-covering-test-cases --threads=max"
