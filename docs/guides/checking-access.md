@@ -36,6 +36,7 @@ or about the subject of the scoped manager it is called on:
 | `GrantScopeQuery::forIdentity()`, `hasGrantIn()`   | Not on the manager: grant scope and presence in a tenant (see [Grant scope query](administration.md#grant-scope-query))                |
 | `granteesReaching()`, `granteesWithin()`           | Not on the manager: whose grants reach a tenant or lie within it (see [Grant scope query](administration.md#grant-scope-query))        |
 | `granteesReachingQuery()`, `granteesWithinQuery()` | Not on the manager: the same grantees as a query to nest in another (see [Grant scope query](administration.md#grant-scope-query))     |
+| `PrincipalAccess::allowedAmong()`                  | Not on the manager: which of the principals given may take an action (see [Grant scope query](administration.md#grant-scope-query))    |
 | `AccessReview::review()`, `trusted()`              | Not on the manager: holders, holdings, expiries, grants by actor, unused (see [Access reviews](access-reviews.md#access-reviews))      |
 | `AccessReview::page()`, `stream()`, `export()`     | Not on the manager: a review a keyset page, a lazy stream or JSON Lines at a time, each with a `trusted*()` counterpart                |
 

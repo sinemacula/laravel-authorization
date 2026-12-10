@@ -138,6 +138,33 @@ trait ListsPermissions
     }
 
     /**
+     * Decide the action on the resource for this manager's subject as `check()`
+     * decides it, in the scope in place, through the one decision path, while
+     * recording no last decision, dispatching no event and tracking no usage:
+     * what `PrincipalAccess` asks of each principal it is given. A preview is
+     * refused, as it decides only through its own admission.
+     *
+     * @param  string  $action
+     * @param  mixed  $resource
+     * @param  array<string, mixed>  $context
+     * @return \SineMacula\Laravel\Authorization\Evaluation\Decision
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidPreviewException
+     *
+     * @internal
+     */
+    public function decideQuietly(string $action, mixed $resource = null, array $context = []): Decision
+    {
+        $this->state?->ensureHealthy();
+
+        $this->refuseOnPreview('decideQuietly');
+
+        $check = new CheckInput($action, $resource, $context);
+
+        return $this->inSubjectScope(fn (): Decision => $this->batch(false, false)->decideOne($this->currentSubject(), $check));
+    }
+
+    /**
      * Decide every action of the catalogue for the subject in the scope, as
      * `permissionsFor()` lists them, and return an entry for each action
      * allowed, in the catalogue's order, made from the action and its decision.
