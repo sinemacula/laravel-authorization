@@ -868,3 +868,33 @@ return the grantees alone, never their grants or where they were made.
 grant, however many grants and grantees there are and however deep the tree, plus the tree's own reads and the
 directory's; only a subtree query that fails as it runs costs `forIdentity()` a second read, of the platform-wide
 grants. Nothing is cached. See [Grant scope](../design/grant-scope.md) for the design.
+
+**The principals allowed an action.** The grantees reaching a tenant are whose grants apply there, not who may act. To
+learn which principals `check()` would allow an action in a scope, such as everyone to notify about a tenant's webhooks,
+give `PrincipalAccess::allowedAmong()` the principals to consider, a query of your own filtered as you need it:
+
+```php
+use SineMacula\Laravel\Authorization\Services\PrincipalAccess;
+use SineMacula\Laravel\Authorization\Support\AuthorizationScope;
+
+$members = User::query()->whereBelongsTo($account)->where('is_active', true)->lazyById();
+$allowed = app(PrincipalAccess::class)->allowedAmong($members, 'webhooks:manage', AuthorizationScope::tenant($account));
+
+foreach ($allowed as $user) {
+    $user->notify(new WebhookDisabled($webhook));
+}
+```
+
+Each principal is decided exactly as `AuthorizationScope::tenant($account)->within()` around
+`Authorization::forUser($user)->check('webhooks:manage')` decides it: through the bound subject resolver's `forUser()`,
+so its identity and credential scopes count, and through the one decision path, so grants inherited down the tree,
+denies, boundaries, guardrails, expiry, break-glass and authentication requirements count as a check counts them, while
+nothing is recorded or reported. The principals come back lazily, the objects given, keyed and ordered as given, decided
+`authorization.bulk.chunk_size` at a time, so a long query of saved principals stays within bounded memory. The answer
+is as each chunk was decided, not a snapshot, and the action is still authorized when it is taken.
+
+From a queued job, the decisions see the context `check()` sees there (see [The check's
+context](context.md#the-checks-context)): the `request` namespace is absent, so every `request.*` key is missing and a
+condition on it does not match unless it uses `_if_exists`; `environment.time` is the job's `now()`; and the `$context`
+you pass lands under `input` alone. Like the grant scope query, it is a trusted service: call it from trusted code,
+never from an endpoint that would show a user what others may do.

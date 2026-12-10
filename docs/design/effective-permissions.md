@@ -3,7 +3,9 @@
 A UI needs the actions a subject may take in a scope, to show or hide its controls. This note explains
 `permissionsFor()`, which lists them, and `heldPermissionsFor()`, which lists the same actions with the authentication
 requirements each decision read: the scope they list in, what makes a listing exact, why every action is decided
-through the one decision path rather than by computing allows less denies, and why a listing records nothing.
+through the one decision path rather than by computing allows less denies, and why a listing records nothing. It also
+explains the inverse, `PrincipalAccess::allowedAmong()`, which answers which of the principals a caller gives may take
+one action in a scope.
 
 ## Invariants
 
@@ -75,6 +77,36 @@ through the one decision path rather than by computing allows less denies, and w
     guard with different metadata, a provider returning something else) throws `InvalidPermissionCatalogueException`,
     so nothing is listed. A provider that throws makes the listing throw what it throws.
 
+11. **The principals allowed.** `Services\PrincipalAccess::allowedAmong($principals, $action, $scope, $context)` returns
+    each principal given for which `AuthorizationScope::within()` around
+    `Authorization::forUser($principal)->check($action, $scope->resource, $context)` would allow, the original objects,
+    keyed and ordered as given, a principal given twice returned twice. Each principal becomes the subject as the bound
+    `SubjectResolver::forUser()` makes it, its identity, guard, session and credential scopes with it, and is decided
+    through `decideQuietly()`, `check()`'s own path with nothing stored, dispatched or tracked, so grants reaching the
+    tenant from an ancestor or the platform, denies, boundaries, guardrails, expiry, break-glass and authentication
+    requirements count exactly as a check counts them; `insufficient_authentication` is no allow. Nothing enumerates the
+    sources of an allow: the caller chooses the principals, so the answer is exact however the policy store, the policy
+    resolver and the identity directory are bound, and a principal not given is never considered.
+
+12. **Bounded and lazy, not a snapshot.** The result is a generator. The principals are read and decided a chunk of
+    `authorization.bulk.chunk_size` at a time, each chunk inside the scope and a resolution cache batch set aside
+    (`ResolutionCache::batch(..., isAside: true)`), so the roles, policies and guardrails the chunk's principals share
+    are read once for it, what the chunk resolved is dropped once it is decided, the request's memo is put back, and the
+    scope is restored before the chunk's principals are yielded, so the caller's code never runs inside it. A call made
+    inside a batch already open keeps what it resolves until that batch closes, and a principal with no key, a model not
+    yet saved, is held by the resolution cache for the rest of the request or job, as one any check decides is. Each
+    principal is decided as the state stood when its chunk was, not as of one instant, and a check that throws throws
+    from the iteration after the earlier chunks' principals were yielded. Asking refuses at once, before anything is
+    iterated, while the package is not healthy.
+
+13. **The context of a job.** Decided from a queued job or a console command, the checks see the context `check()` sees
+    there: the `request` namespace is absent, so every `request.*` key is missing and a condition on one does not match
+    unless it uses `_if_exists`; `environment.time` is the job's `now()`; and the caller's `$context` lands under
+    `input` alone. Nothing lets a caller supply a trusted value, since parity with `check()` is the contract.
+
+14. **A trusted service.** It tells a caller what other principals may do, so its answers are never shown to a user who
+    may not see them, and they are no proof of authorization: the action is still authorized when it is taken.
+
 ## Success Path
 
 `Authorization::permissionsFor($user, AuthorizationScope::tenant($account, 'admin'))` reads the catalogue, names the
@@ -111,6 +143,8 @@ request recorded before.
 - `Support\PermissionCatalogue::definitions()` -- the actions, refusing a malformed enum or provider list with
   `InvalidAuthorizationConfigException`.
 - `Concerns\HasPermissions::permissionsFor()` and `heldPermissionsFor()`, and the facade's docblock -- the delegates.
+- `Services\PrincipalAccess::allowedAmong()` and `Concerns\ListsPermissions::decideQuietly()` -- the principals given,
+  decided a chunk at a time through `check()`'s path with nothing recorded.
 
 ## Authoritative Tests
 
@@ -125,6 +159,14 @@ request recorded before.
 - `Feature\PermissionsFor\ListsPermissionsTest` -- held permissions: unconditional and conditional entries, a
   requirement guarding a deny or a cap, requirements named once and sorted, both listings alike, and a preview's
   listing.
+- `Feature\Services\PrincipalAccessTest` -- a subtree grant from an ancestor, a platform-wide grant, a deny, a boundary,
+  an expired grant, break-glass, an unmet authentication requirement, a context condition, an identity's grant through
+  the resolver, machines with and without credential scopes, a guardrail and `request.ip` outside a request, each
+  compared with `forUser()` and `check()`; keys, order, repeats and laziness; nothing recorded; the scope restored and a
+  chunk's resolutions dropped; the refusals.
+- `Integration\PrincipalAccess\ParityPropertyTest` -- over the escalation property's random scenarios, every action of
+  the catalogue at the platform and in every tenant, the principals allowed compared with a `check()` of each (seeded by
+  `AUTHZ_PARITY_SEED`, `AUTHZ_PARITY_RUNS` runs).
 - `PermissionsForQueryBudgetTest` -- fifty actions cost the queries five cost, with and without a resource, and with a
   condition reading `resource.*` through plain and bulk providers on a `ResourceReference` and a model; a listing in
   the current scope, and the check after it, cost no query once the request's memo is warm.
@@ -139,3 +181,6 @@ request recorded before.
   then depend on the session.
 - An enumeration method on `Contracts\ActionCatalogue`, so a custom catalogue's actions could be listed, would widen
   invariant 1's source and must keep it exact.
+- Enumerating candidate principals from the grant tables, or filtering the input in SQL first, would make
+  `allowedAmong()` exact only under the default bindings and must provably keep every principal that could be allowed
+  (invariant 11).

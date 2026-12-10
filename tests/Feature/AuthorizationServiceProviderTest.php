@@ -100,6 +100,7 @@ use SineMacula\Laravel\Authorization\Services\GrantService;
 use SineMacula\Laravel\Authorization\Services\GuardrailService;
 use SineMacula\Laravel\Authorization\Services\PermissionService;
 use SineMacula\Laravel\Authorization\Services\PolicyService;
+use SineMacula\Laravel\Authorization\Services\PrincipalAccess;
 use SineMacula\Laravel\Authorization\Services\ResourcePolicyService;
 use SineMacula\Laravel\Authorization\Services\RoleExclusionService;
 use SineMacula\Laravel\Authorization\Services\RoleService;
@@ -1474,6 +1475,7 @@ final class AuthorizationServiceProviderTest extends TestCase
             RoleExclusionService::class,
             BreakGlassService::class,
             ApplicationAccess::class,
+            PrincipalAccess::class,
             GrantScopeQuery::class,
             AccessReview::class,
         ];

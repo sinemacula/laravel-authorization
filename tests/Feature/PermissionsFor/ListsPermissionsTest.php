@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\CoversTrait;
 use SineMacula\Laravel\Authorization\AuthorizationManager;
 use SineMacula\Laravel\Authorization\Concerns\ListsPermissions;
 use SineMacula\Laravel\Authorization\Diagnostics\PackageState;
+use SineMacula\Laravel\Authorization\Evaluation\Decision;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
 use SineMacula\Laravel\Authorization\Evaluation\HeldPermission;
 use SineMacula\Laravel\Authorization\Evaluation\RequirementResult;
@@ -434,8 +435,67 @@ final class ListsPermissionsTest extends TestCase
     }
 
     /**
-     * Both listings refuse while the package refuses, each in the method
-     * itself, before anything is read.
+     * A quiet decision is the one `check()` makes, on the resource and with the
+     * context given, and it records nothing: the last decision stays and no
+     * `DecisionEvaluated` is dispatched, even with every decision reported.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testDecidingQuietlyDecidesAsCheckAndRecordsNothing(): void
+    {
+        $user = self::target('user-1', [self::CREATE]);
+
+        self::attachStatements($user, 'reasoned', [['effect' => 'allow', 'actions' => [self::DELETE], 'conditions' => ['eq' => ['input.reason' => 'cleanup']]]]);
+
+        $this->reportEveryDecision();
+
+        Event::fake([DecisionEvaluated::class]);
+
+        $manager = $this->signIn($user);
+        $outcome = static fn (Decision $decision): array => [$decision->isAllowed(), $decision->reason];
+        $checked = [
+            $outcome($manager->check(self::CREATE, 'posts:p1')),
+            $outcome($manager->check(self::DELETE)),
+            $outcome($manager->check(self::DELETE, null, ['reason' => 'cleanup'])),
+        ];
+        $last     = $manager->check('posts:read');
+        $reported = \count(self::dispatchedEvents(DecisionEvaluated::class));
+
+        $quiet = [
+            $outcome($manager->decideQuietly(self::CREATE, 'posts:p1')),
+            $outcome($manager->decideQuietly(self::DELETE)),
+            $outcome($manager->decideQuietly(self::DELETE, null, ['reason' => 'cleanup'])),
+        ];
+
+        self::assertSame($checked, $quiet);
+        self::assertSame([true, false, true], \array_column($quiet, 0));
+        self::assertSame(4, $reported);
+        self::assertSame($last, $manager->lastDecision());
+        self::assertCount($reported, self::dispatchedEvents(DecisionEvaluated::class));
+    }
+
+    /**
+     * A preview refuses a quiet decision, as it decides only through its own
+     * admission.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAPreviewRefusesAQuietDecision(): void
+    {
+        $preview = $this->signIn(self::previewer())->previewFor(self::target('target', [self::CREATE]));
+        $refusal = self::refusalOf(static fn (): mixed => $preview->decideQuietly(self::CREATE));
+
+        self::assertInstanceOf(InvalidPreviewException::class, $refusal);
+        self::assertStringContainsString('through decideQuietly()', $refusal->getMessage());
+    }
+
+    /**
+     * Both listings and a quiet decision refuse while the package refuses, each
+     * in the method itself, before anything is read.
      *
      * @return void
      */
@@ -449,6 +509,7 @@ final class ListsPermissionsTest extends TestCase
         $this->assertEachRefused([
             'permissionsFor'     => static fn (): mixed => $manager->permissionsFor(null, $scope),
             'heldPermissionsFor' => static fn (): mixed => $manager->heldPermissionsFor(null, $scope),
+            'decideQuietly'      => static fn (): mixed => $manager->decideQuietly(self::CREATE),
         ]);
     }
 
