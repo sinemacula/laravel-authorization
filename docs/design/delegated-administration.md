@@ -464,14 +464,16 @@ administration never grants anything it cannot justify.
   transaction, impersonation, the exemption of exactly `authorization:guardrail.manage` with the actor's own denies,
   boundaries and caps still refusing, a right revoked or a policy rewritten meanwhile, and a guardrail's policy never
   edited or deleted.
-- `EscalationPropertyTest` -- the seeded property (`AUTHZ_PARITY_SEED`, `AUTHZ_PARITY_RUNS`, 150 by default): over
-  random tenants, roles with hierarchy and ranks, permissions with wildcards, policies with allows and denies,
-  boundaries, guardrails, resource policies and a random actor, with random rights and now and then a grantable right
-  to one permission, making random delegated grants, syncs, resource-policy attachments, revocations, boundary and
-  definition changes, no committed operation leaves a subject with authority beyond what the actor could hand out,
-  judged by `permissionsFor()` before and after at the platform and in every tenant, with no resource and on a post,
-  nor leaves a subject the actor outranked as senior as the actor, and no refused one changes anything or dispatches a
-  change event.
+- `NoEscalationShard1Test` to `NoEscalationShard4Test` -- the seeded property (`AUTHZ_PARITY_SEED`, `AUTHZ_PARITY_RUNS`,
+  150 by default, split across four shards that paratest runs in parallel): over random tenants, roles with hierarchy
+  and ranks, permissions with wildcards, policies with allows and denies, boundaries, guardrails, resource policies and
+  a random actor, with random rights and now and then a grantable right to one permission, making random delegated
+  grants, syncs, resource-policy attachments, revocations, boundary and definition changes, no committed operation
+  leaves a subject with authority beyond what the actor could hand out, judged by `permissionsFor()` before and after at
+  the platform and in every tenant, with no resource and on a post, nor leaves a subject the actor outranked as senior
+  as the actor, and no refused one changes anything or dispatches a change event.
+- `WarmStoreShard1Test` to `WarmStoreShard4Test` -- the same scenarios run with no persistent store and with a warm one:
+  every operation commits in both or is refused in both for the same reason, leaving each subject the same permissions.
 - `DelegatedRacesTest` -- a concurrent revocation of the actor, a role that grows, a policy rewritten and a tenant moved
   between the decision and the write, a rank or a document changed between the service's read and its lock, and a
   resource policy naming a role attached while the role is granted, each tried again and refused; a harmless race tried
