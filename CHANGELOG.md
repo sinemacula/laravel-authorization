@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/sinemacula/laravel-authorization/compare/v0.2.1...v0.3.0) (2026-12-10)
+
+
+### Features
+
+* decide which of the principals given may take an action in a scope ([#287](https://github.com/sinemacula/laravel-authorization/issues/287)) ([18a3665](https://github.com/sinemacula/laravel-authorization/commit/18a3665263fac6bb3370c76df47a411a8c5c27e9))
+
 ## [0.2.1](https://github.com/sinemacula/laravel-authorization/compare/v0.2.0...v0.2.1) (2026-12-06)
 
 
