@@ -67,6 +67,10 @@ composer test:mutation        # Mutation gate scoped to your diff against master
 composer test:mutation:full   # Full mutation run, no threshold
 ```
 
+The coverage scripts run each Paratest worker with OPcache on and its optimiser off. Without OPcache, PHP folds another
+class's constant into a `match` only when that class is already loaded, so workers that load classes in a different
+order compile the same file differently and the merged report disagrees with itself.
+
 The scheduled full mutation run records coverage once with `composer test:mutation:coverage`, then splits the source
 into four parts that each run `composer test:mutation:full -- --coverage=build/mutation-coverage --skip-initial-tests`
 with a `--filter` naming their files.
