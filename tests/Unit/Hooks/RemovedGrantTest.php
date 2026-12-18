@@ -49,8 +49,8 @@ final class RemovedGrantTest extends TestCase
     }
 
     /**
-     * A change built from a target and terms names the target by reference
-     * and its expiries as immutable instants in UTC.
+     * A change built from a target and terms names the target by reference and
+     * its expiries as immutable instants in UTC.
      *
      * @return void
      */
@@ -64,7 +64,9 @@ final class RemovedGrantTest extends TestCase
 
         self::assertSame([$role->getMorphClass(), 'role-1', 'web'], [$removed->target->type, $removed->target->id, $removed->application]);
         self::assertTrue($removed->isRemoved());
-        self::assertSame(['UTC', $at->getTimestamp(), false], [$narrowed->kept?->expiresAt?->getTimezone()->getName(), $narrowed->kept?->expiresAt?->getTimestamp(), $narrowed->kept?->includeSubtree]);
+        $kept = $narrowed->kept;
+
+        self::assertSame(['UTC', $at->getTimestamp(), false], [$kept?->expiresAt?->getTimezone()->getName(), $kept?->expiresAt?->getTimestamp(), $kept?->includeSubtree]);
     }
 
     /**
