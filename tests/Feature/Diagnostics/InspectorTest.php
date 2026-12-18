@@ -75,7 +75,7 @@ final class InspectorTest extends TestCase
         $shape  = $report->toArray();
 
         self::assertSame(ReportStatus::PASSED, $report->status);
-        self::assertSame(['version', 'status', 'settings', 'tables', 'seams', 'grant_hooks', 'connection', 'integrations', 'issues'], \array_keys($shape));
+        self::assertSame(['version', 'status', 'settings', 'tables', 'seams', 'grant_hooks', 'removal_hooks', 'connection', 'integrations', 'issues'], \array_keys($shape));
         self::assertSame(1, $shape['version']);
         self::assertSame('passed', $shape['status']);
         self::assertSame([], $shape['issues']);

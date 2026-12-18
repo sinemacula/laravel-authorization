@@ -93,6 +93,20 @@ final readonly class SyncPlan
     }
 
     /**
+     * Return the plan with the keys held read again under a row lock, among
+     * those it read: none of them changes or goes until the transaction ends,
+     * and one gone meanwhile is no longer dropped.
+     *
+     * @return self
+     */
+    public function heldUnderLock(): self
+    {
+        $held = $this->held === [] ? [] : $this->table->held($this->held, true);
+
+        return new self($this->kind, $this->written, $this->table, $this->keep, $held, $this->reaches);
+    }
+
+    /**
      * Return the keys of the targets the sync keeps.
      *
      * @return list<string>
@@ -129,21 +143,26 @@ final readonly class SyncPlan
      * given: a target listed with a reach of its own is re-armed with it and,
      * held live with the other reach, has its reach changed, keeping its
      * expiry; any other is re-armed. Return the events the writes dispatch,
-     * each in the scope written and a changed reach with the expiry kept, and
-     * the keys of each outcome, keyed by outcome. A row decided as held live
-     * (the keys given) that the write changes throws
-     * `DependencyChangedException`, so the call is tried again, and one whose
-     * row could not be written is refused (see `StoredRecords::written()`). The
-     * pairs of mutually exclusive roles touching the targets are read before
-     * the first is written, and once every target is written the roles granted,
-     * re-armed or widened are weighed against them (see `ExclusionGuard`).
+     * each in the scope written and a changed reach with the expiry kept, the
+     * keys of each outcome, keyed by outcome, and each write as its key, scope,
+     * change and the expiry it leaves. A row decided as held live (the keys
+     * given) that the write changes throws `DependencyChangedException`, so the
+     * call is tried again, and one whose row could not be written is refused
+     * (see `StoredRecords::written()`). The pairs of mutually exclusive roles
+     * touching the targets are read before the first is written, and once every
+     * target is written the roles granted, re-armed or widened are weighed
+     * against them (see `ExclusionGuard`).
      *
      * @param  \SineMacula\Laravel\Authorization\Support\Operation  $operation
      * @param  \SineMacula\Laravel\Authorization\Support\Reference  $grantee
      * @param  \DateTimeInterface|null  $expiresAt
      * @param  \Illuminate\Support\Carbon  $now
      * @param  list<string>  $live
-     * @return array{list<\SineMacula\Laravel\Authorization\Contracts\GranteeEvent>, array<string, list<string>>}
+     * @return array{
+     *     list<\SineMacula\Laravel\Authorization\Contracts\GranteeEvent>,
+     *     array<string, list<string>>,
+     *     list<array{string, \SineMacula\Laravel\Authorization\Support\GrantScope, \SineMacula\Laravel\Authorization\Services\Support\GrantChange, \DateTimeInterface|null}>
+     * }
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\DependencyChangedException
      * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidGrantTargetException
@@ -176,7 +195,7 @@ final readonly class SyncPlan
 
         ExclusionGuard::assertGranted($pairs, $grantee, $written);
 
-        return [$events, $changed];
+        return [$events, $changed, $written];
     }
 
     /**

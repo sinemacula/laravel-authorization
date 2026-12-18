@@ -126,14 +126,20 @@ final readonly class GrantTable extends ExpiringGrants
 
     /**
      * Return the keys of the rows the grantee holds in the scope, among the
-     * given ones when a list is given, whether or not the grant has expired.
+     * given ones when a list is given, whether or not the grant has expired;
+     * under a row lock when asked, so none of them changes or goes until the
+     * transaction ends.
      *
      * @param  list<string>|null  $ids
+     * @param  bool  $isLocked
      * @return list<string>
      */
-    public function held(?array $ids = null): array
+    public function held(?array $ids = null, bool $isLocked = false): array
     {
-        return self::keys($this->inScope()->distinct(), $this->column, $ids);
+        // PostgreSQL refuses a row lock on a distinct read.
+        $query = $isLocked ? $this->inScope()->lockForUpdate() : $this->inScope()->distinct();
+
+        return \array_values(\array_unique(self::keys($query, $this->column, $ids)));
     }
 
     /**
@@ -160,11 +166,13 @@ final readonly class GrantTable extends ExpiringGrants
     /**
      * Return the expiry and the reach of each row the grantee holds live in the
      * scope, among the given keys, keyed by key, whose grant has not expired at
-     * the instant given, else now: when it expires, null for never, and whether
-     * it reaches the tenants below its tenant. The table holds at most one row
-     * of a key in a scope, so each once. Asked to lock, the rows are read under
+     * the instant given, else now, read on the write connection: when it
+     * expires, null for never, and whether it reaches the tenants below its
+     * tenant. The table holds at most one row of a key in a scope, so each
+     * once. Asked to lock, every row of the keys, expired or not, is read under
      * a row lock, which sees the latest committed rows, whatever snapshot the
-     * transaction reads otherwise, and holds them until it ends.
+     * transaction reads otherwise, and holds them until it ends, so none is
+     * re-armed meanwhile; the live ones are returned.
      *
      * @param  list<string>  $ids
      * @param  \Illuminate\Support\Carbon|null  $now
@@ -173,14 +181,20 @@ final readonly class GrantTable extends ExpiringGrants
      */
     public function liveRows(array $ids, ?Carbon $now = null, bool $isLocked = false): array
     {
-        $query = self::lockedIf(LiveGrants::only($this->inScope(), $this->table, $now), $isLocked)->whereIn($this->column, $ids);
+        $at    = $now ?? Carbon::now('UTC');
+        $query = $isLocked ? $this->inScope()->lockForUpdate() : LiveGrants::only($this->inScope()->useWritePdo(), $this->table, $at);
         $rows  = [];
 
-        foreach ($query->get([$this->column . self::AS_TARGET, 'expires_at', 'include_subtree']) as $row) {
+        foreach ($query->whereIn($this->column, $ids)->get([$this->column . self::AS_TARGET, 'expires_at', 'include_subtree']) as $row) {
             /** @var array{target_id: string, expires_at: mixed, include_subtree: bool|int|string} $columns */
-            $columns = (array) $row;
+            $columns   = (array) $row;
+            $expiresAt = UtcDateTime::toUtc($columns['expires_at']);
 
-            $rows[$columns['target_id']] = [UtcDateTime::toUtc($columns['expires_at']), (bool) $columns['include_subtree']];
+            if ($expiresAt !== null && !$expiresAt->isAfter($at)) {
+                continue;
+            }
+
+            $rows[$columns['target_id']] = [$expiresAt, (bool) $columns['include_subtree']];
         }
 
         return $rows;
@@ -191,7 +205,8 @@ final readonly class GrantTable extends ExpiringGrants
      * scope for the key, at the instant given, else now, read on the write
      * connection: when it expires, null for never, and whether it reaches the
      * tenants below its tenant; null when the grantee holds no live row of it.
-     * Asked to lock, the row is read under a row lock, as `liveRows()` reads.
+     * Asked to lock, the row is read under a row lock, expired or not, as
+     * `liveRows()` reads.
      *
      * @param  string  $id
      * @param  \Illuminate\Support\Carbon|null  $now
@@ -200,17 +215,7 @@ final readonly class GrantTable extends ExpiringGrants
      */
     public function liveRow(string $id, ?Carbon $now = null, bool $isLocked = false): ?array
     {
-        $query = LiveGrants::only($this->inScope()->useWritePdo(), $this->table, $now)->where($this->column, $id);
-        $row   = self::lockedIf($query, $isLocked)->first(['expires_at', 'include_subtree']);
-
-        if ($row === null) {
-            return null;
-        }
-
-        /** @var array{expires_at: mixed, include_subtree: bool|int|string} $columns */
-        $columns = (array) $row;
-
-        return [UtcDateTime::toUtc($columns['expires_at']), (bool) $columns['include_subtree']];
+        return $this->liveRows([$id], $now, $isLocked)[$id] ?? null;
     }
 
     /**
@@ -228,16 +233,18 @@ final readonly class GrantTable extends ExpiringGrants
     /**
      * Return whether each of the given rows the grantee holds in the scope
      * reaches the tenants below the tenant, keyed by the granted key, for the
-     * events of their revocation.
+     * events of their revocation; under a row lock when asked.
      *
      * @param  list<string>  $ids
+     * @param  bool  $isLocked
      * @return array<string, bool>
      */
-    public function reaches(array $ids): array
+    public function reaches(array $ids, bool $isLocked = false): array
     {
         $reaches = [];
+        $query   = self::lockedIf($this->inScope(), $isLocked)->whereIn($this->column, $ids);
 
-        foreach ($this->inScope()->whereIn($this->column, $ids)->get([$this->column . self::AS_TARGET, 'include_subtree']) as $row) {
+        foreach ($query->get([$this->column . self::AS_TARGET, 'include_subtree']) as $row) {
             /** @var array{target_id: string, include_subtree: bool|int|string} $columns */
             $columns = (array) $row;
 
@@ -248,25 +255,28 @@ final readonly class GrantTable extends ExpiringGrants
     }
 
     /**
-     * Return every grant the grantee holds, in any scope, as its granted key
-     * and the scope it holds in (its tenant, null for platform-wide, and its
-     * reach), for the revocation of everything a deleted grantee held; and,
-     * read in the same query, each row naming half a tenant, which the package
-     * never writes and which holds in no scope, as its granted key, its tenant
-     * columns as stored and its application.
+     * Return every grant the grantee holds, in any scope, as its granted key,
+     * the scope it holds in (its tenant, null for platform-wide, and its reach)
+     * and its expiry, for the revocation of everything a deleted grantee held;
+     * and, read in the same query, each row naming half a tenant, which the
+     * package never writes and which holds in no scope, as its granted key, its
+     * tenant columns as stored and its application. Asked to lock, the rows are
+     * read under a row lock, as `liveRows()` reads.
      *
+     * @param  bool  $isLocked
      * @return array{
-     *     list<array{0: string, 1: \SineMacula\Laravel\Authorization\Support\GrantScope}>,
+     *     list<array{0: string, 1: \SineMacula\Laravel\Authorization\Support\GrantScope, 2: \Illuminate\Support\Carbon|null}>,
      *     list<array{target_id: string, tenant_type: string|null, tenant_id: string|null, application: string|null}>
      * }
      */
-    public function grantsInEveryScope(): array
+    public function grantsInEveryScope(bool $isLocked = false): array
     {
         $grants    = [];
         $malformed = [];
+        $selected  = [$this->column . self::AS_TARGET, 'tenant_type', 'tenant_id', 'include_subtree', 'application', 'expires_at'];
 
-        foreach ($this->grantee()->get([$this->column . self::AS_TARGET, 'tenant_type', 'tenant_id', 'include_subtree', 'application']) as $row) {
-            /** @var array{target_id: string, tenant_type: string|null, tenant_id: string|null, include_subtree: bool|int|string, application: string|null} $columns */
+        foreach (self::lockedIf($this->grantee(), $isLocked)->get($selected) as $row) {
+            /** @var array{target_id: string, tenant_type: string|null, tenant_id: string|null, include_subtree: bool|int|string, application: string|null, expires_at: mixed} $columns */
             $columns = (array) $row;
             $type    = $columns['tenant_type'];
 
@@ -277,7 +287,7 @@ final readonly class GrantTable extends ExpiringGrants
             }
 
             $tenant   = $type === null ? null : new Reference($type, (string) $columns['tenant_id']);
-            $grants[] = [$columns['target_id'], new GrantScope($tenant, $columns['application'], (bool) $columns['include_subtree'])];
+            $grants[] = [$columns['target_id'], new GrantScope($tenant, $columns['application'], (bool) $columns['include_subtree']), UtcDateTime::toUtc($columns['expires_at'])];
         }
 
         return [$grants, $malformed];
@@ -302,13 +312,27 @@ final readonly class GrantTable extends ExpiringGrants
     }
 
     /**
-     * Delete every row the grantee holds, in every scope.
+     * Delete exactly the grantee's rows given, each by its granted key and
+     * scope, in one statement, so a row written after they were read is kept.
      *
+     * @param  list<array{0: string, 1: \SineMacula\Laravel\Authorization\Support\GrantScope}>  $grants
      * @return void
      */
-    public function revokeInEveryScope(): void
+    public function revokeEach(array $grants): void
     {
-        $this->grantee()->delete();
+        if ($grants === []) {
+            return;
+        }
+
+        $this->grantee()->where(function (Builder $query) use ($grants): void {
+            foreach ($grants as [$id, $scope]) {
+                $query->orWhere(fn (Builder $row): Builder => $row
+                    ->where($this->column, $id)
+                    ->where('application', $scope->application)
+                    ->where('tenant_type', $scope->tenant?->type)
+                    ->where('tenant_id', $scope->tenant?->id));
+            }
+        })->delete();
     }
 
     /**
@@ -398,7 +422,7 @@ final readonly class GrantTable extends ExpiringGrants
 
         $this->writeExpiry($id, $change->previousExpiresAt);
 
-        return new GrantChange(GrantOutcome::REACH_CHANGED, $change->previousExpiresAt);
+        return new GrantChange(GrantOutcome::REACH_CHANGED, $change->previousExpiresAt, $change->previousReach);
     }
 
     /**

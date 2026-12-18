@@ -145,13 +145,15 @@ final class GrantChanges
      * scope. Of the candidates of a name, those the grantee holds are kept, or,
      * when it holds none, the one the lookup ranks first, so the revocation the
      * call asks for is still decided; a candidate named by model is kept
-     * whether or not it is held.
+     * whether or not it is held. Asked to lock, the rows held are read under a
+     * row lock, so only those are revoked, whatever is written meanwhile.
      *
      * @param  \SineMacula\Laravel\Authorization\Enums\GrantTarget  $kind
      * @param  \SineMacula\Laravel\Authorization\Support\Reference  $grantee
      * @param  \SineMacula\Laravel\Authorization\Support\Reference|null  $actor
      * @param  non-empty-list<\Illuminate\Database\Eloquent\Model>  $candidates
      * @param  \SineMacula\Laravel\Authorization\Support\GrantScope  $named
+     * @param  bool  $isLocked
      * @return non-empty-list<array{
      *     \Illuminate\Database\Eloquent\Model,
      *     \SineMacula\Laravel\Authorization\Services\Support\GrantTable,
@@ -160,7 +162,7 @@ final class GrantChanges
      *     \SineMacula\Laravel\Authorization\Support\GrantScope
      * }>
      */
-    public static function revocations(GrantTarget $kind, Reference $grantee, ?Reference $actor, array $candidates, GrantScope $named): array
+    public static function revocations(GrantTarget $kind, Reference $grantee, ?Reference $actor, array $candidates, GrantScope $named, bool $isLocked = false): array
     {
         $rows = [];
         $held = [];
@@ -169,7 +171,7 @@ final class GrantChanges
             $scope = GrantScopes::of($kind, $model, $named->tenant);
             $table = self::table($kind, $grantee, $actor, new GrantScope($scope, $named->application));
             $key   = self::key($model);
-            $reach = $table->reaches([$key])[$key] ?? null;
+            $reach = $table->reaches([$key], $isLocked)[$key] ?? null;
             $row   = [$model, $table, $key, $reach, new GrantScope($scope, $named->application, $reach ?? true)];
 
             $rows[] = $row;
@@ -285,28 +287,60 @@ final class GrantChanges
     }
 
     /**
-     * Revoke every row the grantee holds, of every kind and in every scope, and
-     * remove its boundaries, inside the caller's trusted operation, and return
-     * a revoked, detached or removed event for each, in its scope: what is done
-     * for a deleted grantee, with nothing decided; with how many rows naming
-     * half a tenant were removed, found by the same reads, each as
-     * `revokeMalformed()` removes it, before the rest.
+     * Read every grant the grantee holds, of every kind and in every scope,
+     * under a row lock when asked: for each kind, its writer, the grants and
+     * the rows naming half a tenant (see `GrantTable::grantsInEveryScope()`)
+     * and the targets by key, which a target created after this transaction's
+     * snapshot may be missing from.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Support\Reference  $grantee
+     * @param  bool  $isLocked
+     * @return list<array{
+     *     \SineMacula\Laravel\Authorization\Enums\GrantTarget,
+     *     \SineMacula\Laravel\Authorization\Services\Support\GrantTable,
+     *     list<array{0: string, 1: \SineMacula\Laravel\Authorization\Support\GrantScope, 2: \Illuminate\Support\Carbon|null}>,
+     *     list<MalformedGrant>,
+     *     array<string, \Illuminate\Database\Eloquent\Model>
+     * }>
+     */
+    public static function readEverywhere(Reference $grantee, bool $isLocked = false): array
+    {
+        $read = [];
+
+        foreach (GrantTarget::cases() as $kind) {
+            $table           = self::table($kind, $grantee, null, GrantScope::platform());
+            [$grants, $half] = $table->grantsInEveryScope($isLocked);
+            $read[]          = [$kind, $table, $grants, $half, self::keyed($kind, [...\array_column($grants, 0), ...\array_column($half, 'target_id')])];
+        }
+
+        return $read;
+    }
+
+    /**
+     * Revoke exactly the rows read (see `readEverywhere()`), of every kind and
+     * in every scope, and remove the grantee's boundaries, inside the caller's
+     * trusted operation, and return a revoked, detached or removed event for
+     * each, in its scope: what is done for a deleted grantee, with nothing
+     * decided; with how many rows naming half a tenant were removed, each as
+     * `revokeMalformed()` removes it, before the rest. A row written after the
+     * read is kept.
      *
      * @param  \SineMacula\Laravel\Authorization\Support\Reference  $grantee
      * @param  \SineMacula\Laravel\Authorization\Support\Operation  $operation
+     * @param  list<array{
+     *     \SineMacula\Laravel\Authorization\Enums\GrantTarget,
+     *     \SineMacula\Laravel\Authorization\Services\Support\GrantTable,
+     *     list<array{0: string, 1: \SineMacula\Laravel\Authorization\Support\GrantScope, 2: \Illuminate\Support\Carbon|null}>,
+     *     list<MalformedGrant>,
+     *     array<string, \Illuminate\Database\Eloquent\Model>
+     * }>  $read
      * @return array{list<\SineMacula\Laravel\Authorization\Contracts\AuthorizationEvent>, int}
      */
-    public static function revokeEverywhere(Reference $grantee, Operation $operation): array
+    public static function revokeEverywhere(Reference $grantee, Operation $operation, array $read): array
     {
-        $read      = [];
         $malformed = [];
 
-        foreach (GrantTarget::cases() as $kind) {
-            $table           = self::table($kind, $grantee, $operation->actor, GrantScope::platform());
-            [$grants, $half] = $table->grantsInEveryScope();
-            $models          = self::keyed($kind, [...\array_column($grants, 0), ...\array_column($half, 'target_id')]);
-            $read[]          = [$kind, $table, $grants, $models];
-
+        foreach ($read as [$kind, , , $half, $models]) {
             foreach ($half as $row) {
                 $malformed[] = [$kind, $models[$row['target_id']], $row];
             }
@@ -315,8 +349,8 @@ final class GrantChanges
         $removed = self::revokeMalformed($grantee, $operation, $malformed, []);
         $events  = [];
 
-        foreach ($read as [$kind, $table, $grants, $models]) {
-            $table->revokeInEveryScope();
+        foreach ($read as [$kind, $table, $grants, , $models]) {
+            $table->revokeEach($grants);
 
             foreach ($grants as [$id, $scope]) {
                 $events[] = $kind->revokedEvent($operation, $grantee, $models[$id], $scope);
@@ -377,6 +411,23 @@ final class GrantChanges
         }
 
         return [...$events, ...BoundaryService::removeDecided($grantee, $operation, $boundaries)];
+    }
+
+    /**
+     * Clear the grantee's loaded relation onto the rows of the kind, once a
+     * call's transaction has returned.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Enums\GrantTarget  $kind
+     * @param  \Illuminate\Database\Eloquent\Model|\SineMacula\Laravel\Authorization\Support\Reference  $grantee
+     * @return void
+     */
+    public static function forgetLoaded(GrantTarget $kind, Model|Reference $grantee): void
+    {
+        if (!$grantee instanceof Model) {
+            return;
+        }
+
+        $grantee->unsetRelation($kind->relation());
     }
 
     /**

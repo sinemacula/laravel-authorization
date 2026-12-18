@@ -4,17 +4,14 @@ declare(strict_types = 1);
 
 namespace SineMacula\Laravel\Authorization\Hooks;
 
-use Illuminate\Container\Container;
 use Illuminate\Database\Eloquent\Model;
 use SineMacula\Laravel\Authorization\Administration\OperationGrantee;
-use SineMacula\Laravel\Authorization\Config\ConfigValue;
 use SineMacula\Laravel\Authorization\Contracts\GrantHook;
+use SineMacula\Laravel\Authorization\Enums\HookSeam;
 use SineMacula\Laravel\Authorization\Exceptions\DependencyChangedException;
-use SineMacula\Laravel\Authorization\Exceptions\NestedGrantException;
 use SineMacula\Laravel\Authorization\Services\Support\GrantChanges;
 use SineMacula\Laravel\Authorization\Services\Support\SyncPlan;
 use SineMacula\Laravel\Authorization\Support\Operation;
-use SineMacula\Laravel\Authorization\Support\OperationScope;
 use SineMacula\Laravel\Authorization\Support\Reference;
 
 /**
@@ -99,16 +96,18 @@ final readonly class WideningPhase
      */
     public static function before(Operation $operation, Model|Reference $grantee, \Closure $propose): self
     {
-        $hook = self::hook();
+        $hook = HookRunner::bound(HookSeam::GRANT);
 
-        if ($hook === null || OperationGrantee::isRole(Reference::of($grantee))) {
+        if (!$hook instanceof GrantHook || OperationGrantee::isRole(Reference::of($grantee))) {
             return new self;
         }
 
         $widening = WideningClassifier::classify($operation, $grantee, $propose());
 
         if ($widening !== null) {
-            self::call($hook, $widening);
+            HookRunner::call(HookSeam::GRANT, static function () use ($hook, $widening): void {
+                $hook->beforeWidening($widening);
+            });
         }
 
         return new self([$operation, $grantee], \array_map(static fn (ProposedGrant $change): string => $change->key(), $widening->changes ?? []));
@@ -174,75 +173,5 @@ final readonly class WideningPhase
         }
 
         return $proposals;
-    }
-
-    /**
-     * Call the hook with the widening, while every package mutation service
-     * refuses; refuse a call made inside another management call's work, and
-     * conflict on a try made again inside the application's transaction, which
-     * still holds the locks the call's failed try took: the conflict is thrown
-     * as `TransactionConflictException` there, for the application to restart
-     * its transaction.
-     *
-     * @param  \SineMacula\Laravel\Authorization\Contracts\GrantHook  $hook
-     * @param  \SineMacula\Laravel\Authorization\Hooks\GrantWidening  $widening
-     * @return void
-     *
-     * @throws \SineMacula\Laravel\Authorization\Exceptions\NestedGrantException
-     * @throws \SineMacula\Laravel\Authorization\Exceptions\DependencyChangedException
-     */
-    private static function call(GrantHook $hook, GrantWidening $widening): void
-    {
-        if (OperationScope::isNested()) {
-            throw new NestedGrantException;
-        }
-
-        $conflict = OperationScope::retriedInPlace();
-
-        if ($conflict !== null) {
-            throw DependencyChangedException::widening($conflict);
-        }
-
-        OperationScope::whileHookRuns(static function () use ($hook, $widening): void {
-            $hook->beforeWidening($widening);
-        });
-    }
-
-    /**
-     * Return the bound hook, or null when none is bound or the bound one is the
-     * composite holding none, so there is nothing to call; refuse a binding
-     * that resolves to anything else, rather than call no hook.
-     *
-     * When the configuration lists hooks, the hook is wrapped so they run
-     * before it, unless it already is: the package extends the contract with
-     * them, but Laravel applies no extender to an instance it is handed after
-     * the package registers, nor to any hook bound after an instance it
-     * extended as the package registered.
-     *
-     * @return \SineMacula\Laravel\Authorization\Contracts\GrantHook|null
-     *
-     * @throws \UnexpectedValueException
-     */
-    private static function hook(): ?GrantHook
-    {
-        $container = Container::getInstance();
-
-        if (!$container->bound(GrantHook::class)) {
-            return null;
-        }
-
-        // Read through the container's array access, which promises nothing of
-        // what the binding resolves to, so a wrong binding is caught here.
-        $hook = $container[GrantHook::class];
-
-        if (!$hook instanceof GrantHook) {
-            throw new \UnexpectedValueException('The grant hook bound on ' . GrantHook::class . ' resolves to ' . \get_debug_type($hook) . ', which does not implement it.');
-        }
-
-        if (ConfigValue::get('grant_hooks', []) !== []) {
-            $hook = ListedGrantHooks::wrap($hook, $container);
-        }
-
-        return $hook instanceof GrantHooks && $hook->isEmpty() ? null : $hook;
     }
 }

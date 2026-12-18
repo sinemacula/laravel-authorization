@@ -151,7 +151,16 @@ final class CheckConfigurationCommandTest extends TestCase
 
         self::assertSame(0, $code);
         self::assertSame(
-            ['Settings', 'Tables', 'Seams', 'Grant hooks, in the order they run; the chain stops at the first refusal', 'Connection', 'Integrations', self::PASSED],
+            [
+                'Settings',
+                'Tables',
+                'Seams',
+                'Grant hooks, in the order they run; the chain stops at the first refusal',
+                'Removal hooks, in the order they run; the chain stops at the first refusal',
+                'Connection',
+                'Integrations',
+                self::PASSED,
+            ],
             $headings,
         );
         self::assertSame('Settings', $lines[0], 'No issue is listed before the settings.');
@@ -302,7 +311,7 @@ final class CheckConfigurationCommandTest extends TestCase
 
         $json = self::decoded($tester->getDisplay());
 
-        self::assertSame(['version', 'status', 'settings', 'tables', 'seams', 'grant_hooks', 'connection', 'integrations', 'issues'], \array_keys($json));
+        self::assertSame(['version', 'status', 'settings', 'tables', 'seams', 'grant_hooks', 'removal_hooks', 'connection', 'integrations', 'issues'], \array_keys($json));
         self::assertSame(1, $json['version']);
         self::assertSame('passed', $json['status']);
         self::assertSame(['path', 'known', 'set', 'value', 'redacted', 'type', 'source', 'status'], \array_keys(self::listed($json, 'settings')[0]));

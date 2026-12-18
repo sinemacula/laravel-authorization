@@ -446,7 +446,7 @@ final class WideningPhaseTest extends TestCase
                 self::fail('The grant was made: ' . $mode);
             } catch (TransactionConflictException $conflict) {
                 self::assertInstanceOf(DependencyChangedException::class, $conflict->getPrevious(), $mode);
-                self::assertTrue($conflict->getPrevious()->isWidening(), $mode);
+                self::assertTrue($conflict->getPrevious()->isUncovered(), $mode);
             }
 
             self::assertCount(1, $raced, $mode);
@@ -533,9 +533,10 @@ final class WideningPhaseTest extends TestCase
             $widening = $conflict->getPrevious();
 
             self::assertInstanceOf(DependencyChangedException::class, $widening);
-            self::assertTrue($widening->isWidening());
+            self::assertSame(DependencyChangedException::widening()->getMessage(), $widening->getMessage());
+            self::assertTrue($widening->isUncovered());
             self::assertInstanceOf(DependencyChangedException::class, $widening->getPrevious());
-            self::assertFalse($widening->getPrevious()->isWidening());
+            self::assertFalse($widening->getPrevious()->isUncovered());
         }
 
         self::assertCount(1, $hook->widenings);
@@ -682,7 +683,7 @@ final class WideningPhaseTest extends TestCase
 
             self::fail('The grant was made with no hook.');
         } catch (\UnexpectedValueException $refusal) {
-            self::assertSame('The grant hook bound on ' . GrantHook::class . ' resolves to stdClass, which does not implement it.', $refusal->getMessage());
+            self::assertSame('The hook bound on ' . GrantHook::class . ' resolves to stdClass, which does not implement it.', $refusal->getMessage());
         }
 
         self::assertSame([], self::rolesOf($principal));

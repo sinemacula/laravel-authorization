@@ -26,7 +26,7 @@ use SineMacula\Laravel\Authorization\Diagnostics\ContainerState;
 use SineMacula\Laravel\Authorization\Diagnostics\Declarations;
 use SineMacula\Laravel\Authorization\Diagnostics\Enums\Lifetime;
 use SineMacula\Laravel\Authorization\Diagnostics\Enums\Origin;
-use SineMacula\Laravel\Authorization\Diagnostics\GrantHookOrder;
+use SineMacula\Laravel\Authorization\Diagnostics\HookOrder;
 use SineMacula\Laravel\Authorization\Diagnostics\Inspector;
 use SineMacula\Laravel\Authorization\Diagnostics\SeamClassifier;
 use SineMacula\Laravel\Authorization\Diagnostics\SeamRow;
@@ -613,11 +613,11 @@ final class SeamClassifierTest extends TestCase
 
         foreach ($befores as $kind => $before) {
             $row   = self::classifyAll(self::registered($hooks, before: $before))[GrantHook::class];
-            $order = GrantHookOrder::of($hooks['grant_hooks'], $row);
+            $order = HookOrder::of($hooks['grant_hooks'], $row);
 
             self::assertSame(Origin::EARLIER_BINDING, $row->origin, $kind);
             self::assertSame(ExplodingGrantHook::class, $row->class(), $kind);
-            self::assertSame([SeamClassifier::APPLIED], $row->extenders, $kind);
+            self::assertSame(['authorization.grant_hooks' . SeamClassifier::APPLIED], $row->extenders, $kind);
             self::assertSame(ExplodingGrantHook::class, $order[1]['class'] ?? null, $kind);
             self::assertTrue($order[1]['runs'], $kind);
         }
@@ -642,11 +642,11 @@ final class SeamClassifierTest extends TestCase
         $hooks = ['grant_hooks' => [ExplodingGrantHook::class]];
         $later = static fn (Application $app) => $app->instance(GrantHook::class, self::unbuilt(ExplodingGrantHook::class));
         $row   = self::classifyAll(self::registered($hooks, after: $later))[GrantHook::class];
-        $order = GrantHookOrder::of($hooks['grant_hooks'], $row);
+        $order = HookOrder::of($hooks['grant_hooks'], $row);
 
         self::assertSame(Origin::LATER_BINDING, $row->origin);
         self::assertSame(ExplodingGrantHook::class, $row->class());
-        self::assertSame([SeamClassifier::APPLIED], $row->extenders);
+        self::assertSame(['authorization.grant_hooks' . SeamClassifier::APPLIED], $row->extenders);
         self::assertSame(ExplodingGrantHook::class, $order[1]['class'] ?? null);
         self::assertTrue($order[1]['runs']);
     }

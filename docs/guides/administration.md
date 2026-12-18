@@ -1,7 +1,7 @@
-# Delegated administration and grant hooks
+# Delegated administration, grant hooks and removal hooks
 
 How the management services decide a change as the subject making it, the hooks that may refuse a grant widening an
-identity's scope, and the grant scope query trusted integrations ask.
+identity's scope or a grant being taken away, and the grant scope query trusted integrations ask.
 
 ## Delegated administration
 
@@ -687,6 +687,123 @@ hook refuses stops the import, with what was written before it kept.
 - **Raw writes.** A raw Eloquent write on the package's models, pivots or tables is a trusted integration surface, as it
   is for delegated administration, and runs no hook. Only the grant service's and the break-glass service's calls, and
   everything built on them (the trait helpers and the console commands), are guaranteed to.
+
+## Removal hooks
+
+Before a call takes away or narrows a live grant, the grant service calls a removal hook the application binds, inside
+the call's transaction and before the package takes any lock of its own for the call. The hook may refuse by throwing,
+which lets an application keep an invariant of its own, such as "this tenant always keeps at least one holder of the
+owner role". What the invariant means stays the application's; the package only gives it the seam.
+
+**What it is handed.** Every live grant the call takes away or narrows, on every path that does so:
+
+- a revocation (`revokeRole()`, `revokePermission()`, `detachPolicy()`, the trait helpers and
+  `authorization:revoke-role`);
+- a sync, for each grant it drops and each it keeps but narrows to its tenant alone;
+- a grant made again that shortens a live grant's expiry, or gives an expiry to one that had none, or drops its reach
+  below its tenant;
+- `revokeAll()`, for every live grant of every kind in every scope, which is also what deleting a grantee does.
+
+**The contract.** A hook implements `SineMacula\Laravel\Authorization\Contracts\GrantRemovalHook`, whose one method
+is handed a `GrantRemoval`: the operation's id, whether the call is trusted, the actor, the actor's identity, any
+impersonator, the grantee as it is named (never resolved to an identity, so a grantee no identity resolves for can
+still lose its grants), each change as a `RemovedGrant`, when the proposal was observed, and the client as for the
+grant hook. A `RemovedGrant` names the action, the target by reference, the tenant and the application, the grant as
+`held` (its reach and expiry) and what is `kept` of it, null when it is taken away (`isRemoved()`).
+
+```php
+use Illuminate\Support\Facades\DB;
+use SineMacula\Laravel\Authorization\Contracts\GrantRemovalHook;
+use SineMacula\Laravel\Authorization\Exceptions\GrantRefusedException;
+use SineMacula\Laravel\Authorization\Hooks\GrantRemoval;
+
+final class KeepsAnOwner implements GrantRemovalHook
+{
+    public function beforeRemoval(GrantRemoval $removal): void
+    {
+        $db = DB::connection(config('authorization.connection'));
+
+        foreach ($removal->changes as $change) {
+            if ($change->target->id !== $this->ownerRoleId() || $change->tenant === null) {
+                continue;
+            }
+
+            // Serialise every removal in this tenant, then read the holders as committed.
+            $db->table('tenants')->where('id', $change->tenant->id)->lockForUpdate()->first();
+
+            $holders = $db->table('authorizable_roles')
+                ->where('role_id', $change->target->id)
+                ->where('tenant_type', $change->tenant->type)
+                ->where('tenant_id', $change->tenant->id)
+                ->whereNull('expires_at')
+                ->lockForUpdate()
+                ->get(['authorizable_type', 'authorizable_id']);
+
+            $others = $holders->reject(fn ($row) => $row->authorizable_type === $removal->grantee->type
+                && (string) $row->authorizable_id === $removal->grantee->id);
+
+            if ($others->isEmpty()) {
+                throw new GrantRefusedException('A tenant keeps at least one owner.');
+            }
+        }
+    }
+}
+```
+
+Bind it on the contract, or list it in `removal_hooks`, which is validated and run before the bound hook exactly as
+`grant_hooks` is. With none listed and the default `Hooks\GrantRemovalHooks` bound, nothing is read for it.
+
+**Locking against a concurrent removal.** Two revocations in the same tenant can each see the other's holder and both
+pass a "more than one holder left" check unless the hook serialises them. Every hook that keeps such an invariant locks
+the same row of the application's own, the tenant's say, with `lockForUpdate()` on the package's connection, before it
+reads the holders; the lock is held until the call commits or rolls back, so a second removal waits for the first.
+
+- **MySQL.** Read the holders with a locking read (`lockForUpdate()`) and count them in PHP. The call has already read
+  the grant tables by the time its hook runs, so under repeatable read a plain read would see the snapshot from before
+  the lock was granted, and miss a removal committed while the hook waited.
+- **PostgreSQL.** A plain read after the lock sees the latest committed rows under read committed, but the locking read
+  is right too, so use the one pattern on both. PostgreSQL refuses `FOR UPDATE` on an aggregate, so never write
+  `COUNT(*) ... FOR UPDATE`: select the rows and count them.
+- **SQLite.** Writers are serialised by the database, so no lock is needed; a busy database is the application's to
+  retry.
+
+Take the application's rows in one fixed order in every hook, and before any other lock of yours in the transaction.
+The package takes its own locks only after every hook has run, grant hooks first, then removal hooks, so a hook never
+waits on the package. A deadlock between hooks of your own is handled as any concurrency error is.
+
+**Veto only, and checked again.** A removal hook has the grant hook's contract: throw to refuse, and the whole call
+rolls back with nothing written and no event dispatched; it may run more than once for one call, so nothing that leaves
+the transaction belongs in it; every management service refuses while it runs; and a removal made inside another
+management call's work is refused with `NestedGrantException`. Once every decision is made and every lock taken, the
+call reads the grants it takes away or narrows again, under a row lock, expired ones included, so none of them changes
+before the write. Unless they are exactly the ones the hook was handed, because a grant changed or was revoked
+meanwhile, the call is tried again from the start, hook included, or, inside a transaction of your own, thrown as
+`TransactionConflictException` for you to restart. A call takes away only rows it read under that lock, so a grant
+written for the grantee after the check, which PostgreSQL's read committed does not hold back, is kept, and a write that
+finds such a row and would narrow it conflicts the same way. As for the grant hook, calls made one after another inside
+a transaction of your own each run their hooks before their own locks, while the rows an earlier call locked stay locked
+until your transaction ends.
+
+**Deleting a grantee.** Deleting a model that uses `HasAuthorization` revokes everything it holds through
+`revokeAll()`, so the hook is handed every live grant, and its refusal is thrown from `delete()`. Delete the grantee
+inside a transaction, `DB::transaction(fn () => $user->delete())`, so a refusal rolls the deletion back too: outside
+one, the row is already gone when the hook refuses, and its grants stay until `authorization:prune` removes them.
+
+**What the hook is not handed.**
+
+- **Expiry.** An expired grant stops counting the moment it expires, before any sweep removes it, so a veto cannot keep
+  it, and the expiry sweep runs no hook. An expiry given to a live grant is handed to the hook, so an invariant over
+  holders without an expiry is kept whole.
+- **Grants that have already expired.** Revoking one takes nothing away, so it is not handed.
+- **Break-glass.** An activation's end, surrendered, revoked or expired, is temporary authority ending as designed.
+- **A deleted role, permission or policy.** Its grants go by the database's cascade, without the grant service, and a
+  hook handed every holder could be handed any number of rows. Protect a role the application depends on by making it
+  a system role, whose deletion is refused, or with a `deleting` observer of its own.
+- **Definitions.** Removing a permission from a role, changing a role's parent, a boundary or a guardrail changes what a
+  grant means, not who holds what.
+- **A grantee that no longer exists.** `authorization:prune` revokes its grants without the hook: there is nothing left
+  to protect, and a refusal would fail the prune on it every run.
+- **Raw writes**, as for the grant hook.
 
 ## Grant scope query
 

@@ -899,4 +899,28 @@ return [
     */
 
     'grant_hooks' => [],
+
+    /*
+    |---------------------------------------------------------------------------
+    | Removal hooks
+    |---------------------------------------------------------------------------
+    |
+    | Classes implementing `GrantRemovalHook`, in the order they run, each
+    | built from the container. Before a call takes away or narrows a live
+    | grant (a revocation, a sync that drops one or narrows its reach, a grant
+    | again with an earlier expiry or a narrower reach, or the revocation of
+    | everything a grantee holds, as when it is deleted), the grant service
+    | calls them with what it proposes, inside the call's transaction and
+    | before the package takes any lock for it. They refuse, run and retry as
+    | grant hooks do, so an application can keep an invariant such as a tenant
+    | always keeping a holder of a role. Expiry, break-glass ends and a
+    | deleted role, permission or policy are not handed to them.
+    |
+    | The list is validated as `grant_hooks` is. An empty list does nothing,
+    | and then nothing is read for it. An application may bind its own hook
+    | on the contract instead.
+    |
+    */
+
+    'removal_hooks' => [],
 ];

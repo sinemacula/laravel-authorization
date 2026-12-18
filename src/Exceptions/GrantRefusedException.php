@@ -5,7 +5,8 @@ declare(strict_types = 1);
 namespace SineMacula\Laravel\Authorization\Exceptions;
 
 /**
- * Thrown by a grant hook to refuse a grant that widens an identity's scope.
+ * Thrown by a grant hook to refuse a grant that widens an identity's scope, or
+ * by a removal hook to refuse a grant taken away or narrowed.
  *
  * The package throws it on to the caller as the hook threw it: the call's
  * transaction rolls back, nothing is written, no change event is dispatched and

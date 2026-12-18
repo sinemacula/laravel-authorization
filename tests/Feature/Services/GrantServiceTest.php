@@ -3467,7 +3467,7 @@ final class GrantServiceTest extends TestCase
 
         self::service()->grantPermission($user, Permission::query()->create(['name' => 'billing:refund']));
 
-        $raced   = self::raceOnQuery('/^select expires_at, include_subtree from authorizable_permissions/', $revoke);
+        $raced   = self::raceOnQuery('/^select permission_id as target_id, expires_at, include_subtree from authorizable_permissions/', $revoke);
         $refusal = self::refusalOf(static fn (): GrantOutcome => self::service()->grantPermission($user, 'billing:refund', Carbon::now()->addDay(), actor: $admin));
 
         self::assertInstanceOf(AuthorizationException::class, $refusal);
@@ -3519,7 +3519,7 @@ final class GrantServiceTest extends TestCase
 
         self::service()->grantPermission($user, self::permission('billing:refund'));
 
-        $raced   = self::raceOnQuery('/^select distinct permission_id from authorizable_permissions/', $revoke);
+        $raced   = self::raceOnQuery('/^select permission_id from authorizable_permissions/', $revoke);
         $refusal = self::refusalOf(static fn (): SyncResult => self::service()->syncPermissions($user, ['billing:refund'], actor: $actor));
 
         self::assertInstanceOf(AuthorizationException::class, $refusal);
@@ -4062,6 +4062,7 @@ final class GrantServiceTest extends TestCase
             'detachPolicy'     => static fn () => $service->detachPolicy($user, $policy),
             'syncPolicies'     => static fn () => $service->syncPolicies($user, [$policy]),
             'revokeAll'        => static fn () => $service->revokeAll($user),
+            'revokeOrphaned'   => static fn () => $service->revokeOrphaned(Reference::of($user)),
         ]);
     }
 

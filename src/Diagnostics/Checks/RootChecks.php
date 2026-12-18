@@ -7,7 +7,7 @@ namespace SineMacula\Laravel\Authorization\Diagnostics\Checks;
 use Illuminate\Contracts\Container\Container;
 use SineMacula\Laravel\Authorization\Config\ConfigBlock;
 use SineMacula\Laravel\Authorization\Config\ConfigValidator;
-use SineMacula\Laravel\Authorization\Config\GrantHookConfigValidator;
+use SineMacula\Laravel\Authorization\Config\HookConfigValidator;
 use SineMacula\Laravel\Authorization\Config\ImplementationConfigValidator;
 use SineMacula\Laravel\Authorization\Config\NamedEntryConfigValidator;
 use SineMacula\Laravel\Authorization\Config\RequirementCheckerConfigValidator;
@@ -16,6 +16,7 @@ use SineMacula\Laravel\Authorization\Config\TableConfigValidator;
 use SineMacula\Laravel\Authorization\Config\TableNames;
 use SineMacula\Laravel\Authorization\Contracts\PolicyStore;
 use SineMacula\Laravel\Authorization\Diagnostics\IssueCollector;
+use SineMacula\Laravel\Authorization\Enums\HookSeam;
 use SineMacula\Laravel\Authorization\Resolvers\RefusingRequirementChecker;
 
 /**
@@ -75,7 +76,8 @@ final readonly class RootChecks
         $this->collector->verifyEntries('authorization.role_providers', $this->given('role_providers', []), ConfigValidator::roleProvider(...));
         $this->seams();
         $this->collector->verifyEntries('authorization.application_access', $this->given('application_access', []), ConfigValidator::applicationAccess(...));
-        $this->grantHooks();
+        $this->hooks(HookSeam::GRANT);
+        $this->hooks(HookSeam::REMOVAL);
     }
 
     /**
@@ -209,21 +211,22 @@ final readonly class RootChecks
     }
 
     /**
-     * Check that `grant_hooks` is a list, then each hook it lists, a hook
-     * listed before counting as seen only once it passed.
+     * Check that the seam's hook list is a list, then each hook it lists, a
+     * hook listed before counting as seen only once it passed.
      *
+     * @param  \SineMacula\Laravel\Authorization\Enums\HookSeam  $seam
      * @return void
      */
-    private function grantHooks(): void
+    private function hooks(HookSeam $seam): void
     {
-        $hooks = $this->given('grant_hooks', []);
+        $hooks = $this->given($seam->value, []);
 
-        $isList = $this->collector->verify(GrantHookConfigValidator::KEY, static function () use ($hooks): void {
+        $isList = $this->collector->verify($seam->key(), static function () use ($seam, $hooks): void {
             if (\is_array($hooks) && \array_is_list($hooks)) {
                 return;
             }
 
-            GrantHookConfigValidator::validate($hooks);
+            HookConfigValidator::validate($seam, $hooks);
         });
 
         if (!$isList || !\is_array($hooks)) {
@@ -233,8 +236,8 @@ final readonly class RootChecks
         $seen = [];
 
         foreach ($hooks as $index => $class) {
-            $this->collector->verify(GrantHookConfigValidator::KEY . ".{$index}", static function () use ($index, $class, &$seen): void {
-                $seen = GrantHookConfigValidator::entry((int) $index, $class, $seen);
+            $this->collector->verify($seam->key() . ".{$index}", static function () use ($seam, $index, $class, &$seen): void {
+                $seen = HookConfigValidator::entry($seam, (int) $index, $class, $seen);
             });
         }
     }

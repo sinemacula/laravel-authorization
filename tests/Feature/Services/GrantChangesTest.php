@@ -338,7 +338,9 @@ final class GrantChangesTest extends TestCase
         // by the same reads as the rest, before the rest.
         DB::table('authorizable_permissions')->insert(['permission_id' => $edit->id, ...$half]);
 
-        [$events, $removed] = OperationScope::run(Operation::begin(), static fn (Operation $operation): array => GrantChanges::revokeEverywhere($grantee, $operation));
+        $revoke = static fn (Operation $operation): array => GrantChanges::revokeEverywhere($grantee, $operation, GrantChanges::readEverywhere($grantee, true));
+
+        [$events, $removed] = OperationScope::run(Operation::begin(), $revoke);
 
         self::assertSame([PermissionRevoked::class], \array_map(\get_class(...), $events));
         self::assertSame(1, $removed);
@@ -395,7 +397,9 @@ final class GrantChangesTest extends TestCase
 
         BoundaryService::instance()?->set($user, $cap);
 
-        [$everything, $removed] = OperationScope::run($operation, static fn (Operation $operation): array => GrantChanges::revokeEverywhere($grantee, $operation));
+        $revoke = static fn (Operation $operation): array => GrantChanges::revokeEverywhere($grantee, $operation, GrantChanges::readEverywhere($grantee, true));
+
+        [$everything, $removed] = OperationScope::run($operation, $revoke);
 
         self::assertSame([PermissionRevoked::class, BoundaryRemoved::class], \array_map(\get_class(...), $everything));
         self::assertSame(0, $removed);

@@ -207,7 +207,7 @@ final class SyncPlanTest extends TestCase
 
         $unchanged = new SyncPlan(GrantTarget::ROLE, $written, self::table($written), [$role->id => $role], [], [$role->id => $written]);
 
-        self::assertSame([[], ['unchanged' => [$role->id]]], $unchanged->write(Operation::begin(), self::grantee(), null, Carbon::now('UTC'), [$role->id]));
+        self::assertSame([[], ['unchanged' => [$role->id]]], \array_slice($unchanged->write(Operation::begin(), self::grantee(), null, Carbon::now('UTC'), [$role->id]), 0, 2));
 
         $moved = new SyncPlan(GrantTarget::ROLE, $written, self::table($written), [$role->id => $role], [], [$role->id => $node]);
 
@@ -264,7 +264,7 @@ final class SyncPlanTest extends TestCase
 
         self::assertInstanceOf(RoleExclusionConflictException::class, self::refusalOf($write));
 
-        self::assertSame([[], ['unchanged' => [$clerk->id, $auditor->id]]], $write());
+        self::assertSame([[], ['unchanged' => [$clerk->id, $auditor->id]]], \array_slice($write(), 0, 2));
     }
 
     /**

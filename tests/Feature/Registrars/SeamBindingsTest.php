@@ -26,6 +26,7 @@ use SineMacula\Laravel\Authorization\Contracts\TenantTree;
 use SineMacula\Laravel\Authorization\Diagnostics\BindingRegistry;
 use SineMacula\Laravel\Authorization\Diagnostics\ContainerState;
 use SineMacula\Laravel\Authorization\Diagnostics\CurrentBinding;
+use SineMacula\Laravel\Authorization\Enums\HookSeam;
 use SineMacula\Laravel\Authorization\Exceptions\InvalidAuthorizationConfigException;
 use SineMacula\Laravel\Authorization\Hooks\GrantHooks;
 use SineMacula\Laravel\Authorization\Hooks\ListedGrantHooks;
@@ -380,7 +381,7 @@ final class SeamBindingsTest extends TestCase
         $app     = self::application(['grant_hooks' => []]);
         $earlier = new RefusingGrantHook;
 
-        self::seams($app)->bindGrantHooks();
+        self::seams($app)->bindHooks(HookSeam::GRANT);
 
         $default = $app->make(GrantHook::class);
 
@@ -391,13 +392,13 @@ final class SeamBindingsTest extends TestCase
 
         $app->instance(GrantHook::class, $earlier);
 
-        self::seams($app)->bindGrantHooks();
+        self::seams($app)->bindHooks(HookSeam::GRANT);
 
         self::assertSame($earlier, $app->make(GrantHook::class));
 
         $app = self::application(['grant_hooks' => [RecordingGrantHook::class]]);
 
-        self::seams($app)->bindGrantHooks();
+        self::seams($app)->bindHooks(HookSeam::GRANT);
 
         self::assertInstanceOf(ListedGrantHooks::class, $app->make(GrantHook::class));
     }
@@ -694,7 +695,7 @@ final class SeamBindingsTest extends TestCase
 
         $app->instance(GrantHook::class, $earlier);
 
-        self::seams($app)->bindGrantHooks();
+        self::seams($app)->bindHooks(HookSeam::GRANT);
 
         $record  = BindingRegistry::of($app)->get(GrantHook::class);
         $wrapper = ContainerState::instance($app, GrantHook::class);
@@ -709,14 +710,14 @@ final class SeamBindingsTest extends TestCase
 
         $app->instance(GrantHook::class, $other);
 
-        self::seams($app)->bindGrantHooks();
+        self::seams($app)->bindHooks(HookSeam::GRANT);
 
         self::assertSame($other, ContainerState::instance($app, GrantHook::class));
         self::assertNull(BindingRegistry::of($app)->get(GrantHook::class)?->wrapper);
 
         $app = self::application(['grant_hooks' => [RecordingGrantHook::class]]);
 
-        self::seams($app)->bindGrantHooks();
+        self::seams($app)->bindHooks(HookSeam::GRANT);
 
         self::assertNull(BindingRegistry::of($app)->get(GrantHook::class)?->wrapper);
     }
@@ -872,7 +873,7 @@ final class SeamBindingsTest extends TestCase
         $app     = self::application(['grant_hooks' => [RecordingGrantHook::class]]);
         $pending = new PendingRegistration;
 
-        self::seams($app, $pending)->bindGrantHooks();
+        self::seams($app, $pending)->bindHooks(HookSeam::GRANT);
 
         self::assertSame([], ContainerState::extenders($app, GrantHook::class));
 
@@ -904,7 +905,7 @@ final class SeamBindingsTest extends TestCase
 
         $app->extend(GrantHook::class, $record('earlier'));
 
-        self::seams($app, $pending)->bindGrantHooks();
+        self::seams($app, $pending)->bindHooks(HookSeam::GRANT);
 
         $app->extend(GrantHook::class, $record('later'));
 
@@ -932,7 +933,7 @@ final class SeamBindingsTest extends TestCase
 
         $app->shouldReceive('offsetGet')->with('config')->andReturn(new Repository(['authorization' => ['grant_hooks' => [RecordingGrantHook::class]]]));
 
-        (new SeamBindings($app, static fn (string $key): \Closure => static fn (ApplicationContract $app): mixed => $app->make($key), $pending))->bindGrantHooks();
+        (new SeamBindings($app, static fn (string $key): \Closure => static fn (ApplicationContract $app): mixed => $app->make($key), $pending))->bindHooks(HookSeam::GRANT);
 
         $app->shouldNotHaveReceived('extend');
 

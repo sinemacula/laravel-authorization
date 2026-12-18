@@ -57,25 +57,26 @@ use SineMacula\Laravel\Authorization\Preview\Previewing;
  * recorded and reported as the actor's refusal (see `ConflictRetries`). The
  * work starts inside the transaction before the service reads or locks
  * anything, and the protocol takes no lock until the service first reads what
- * the operation changes, so the grant hooks, run first in a grant's work (see
- * `Hooks\WideningPhase`), run before every lock the package takes for the call.
- * A trusted operation runs with no pins and no extra lock, once, unless its
- * grant hooks were not run for a grant it is about to write that now widens an
- * identity's scope: that try conflicts, and is rolled back and tried again the
+ * the operation changes, so the grant and removal hooks, run first in a grant
+ * call's work (see `Hooks\WideningPhase` and `Hooks\RemovalPhase`), run before
+ * every lock the package takes for the call. A trusted operation runs with no
+ * pins and no extra lock, once, unless it is about to write a change its hooks
+ * were not run for: that try conflicts, and is rolled back and tried again the
  * same way.
  *
  * Inside a transaction the application opened, a try that conflicts is rolled
  * back to its savepoint, and the row locks it took stay held until that
- * transaction ends, on MySQL at least. So a grant's hook is never called again
- * there: a coverage conflict is thrown as `TransactionConflictException` rather
- * than tried again, and a delegated try made again there after another
- * conflict, whose grant would call its hook, is thrown the same way
+ * transaction ends, on MySQL at least. So a hook is never called again there: a
+ * coverage conflict is thrown as `TransactionConflictException` rather than
+ * tried again, and a delegated try made again there after another conflict,
+ * whose grant call would call a hook, is thrown the same way
  * (`retriedInPlace()`), for the application to restart its transaction.
  *
- * While a grant hook runs (`whileHookRuns()`), `run()` refuses every operation
- * with `GrantHookRecursionException`, so a hook can call no management service:
- * a hook only vetoes. A grant made while another operation's work runs is
- * nested in it (`isNested()`), and may run after that operation took locks.
+ * While a grant or removal hook runs (`whileHookRuns()`), `run()` refuses every
+ * operation with `GrantHookRecursionException`, so a hook can call no
+ * management service: a hook only vetoes. A grant call made while another
+ * operation's work runs is nested in it (`isNested()`), and may run after that
+ * operation took locks.
  *
  * While a preview is evaluated (see `Preview\Previewing`), `run()` refuses
  * every operation, delegated or trusted, as `administration.previewing`, with
@@ -99,7 +100,7 @@ final class OperationScope
     /** @var \WeakMap<\Illuminate\Database\Eloquent\Model, \SineMacula\Laravel\Authorization\Support\Operation>|null The operation of each model write made outside a call. */
     private static ?\WeakMap $writes = null;
 
-    /** @var int How many grant hooks are running, one inside another's call never, so at most one. */
+    /** @var int How many grant or removal hooks are running, one inside another's call never, so at most one. */
     private static int $hooks = 0;
 
     /** @var list<\Throwable|null> For each operation whose work is running, innermost last, the conflict an earlier try of it failed with inside a transaction it did not open, whose locks stay held; null for none. */
@@ -112,10 +113,10 @@ final class OperationScope
      * each try that conflicts, up to `authorization.administration.retries`
      * times, then refused as `administration.conflict`, recorded and reported
      * as the refusal of the actor given, the acting context the operation was
-     * begun with. A trusted operation is tried again only when a grant it is
-     * about to write widens an identity's scope with no grant hook run for it.
-     * While a grant hook runs, every operation is refused, and so is every
-     * operation while a preview is evaluated.
+     * begun with. A trusted operation is tried again only when it is about to
+     * write a change its hooks were not run for. While a hook runs, every
+     * operation is refused, and so is every operation while a preview is
+     * evaluated.
      *
      * @template TResult
      *
@@ -144,7 +145,8 @@ final class OperationScope
     }
 
     /**
-     * Run a grant hook, refusing every operation until it returns or throws.
+     * Run a grant or removal hook, refusing every operation until it returns or
+     * throws.
      *
      * @param  \Closure(): void  $hook
      * @return void
@@ -175,8 +177,8 @@ final class OperationScope
      * Return the conflict an earlier try of the operation whose work is running
      * failed with, when this try runs again inside a transaction the operation
      * did not open: rolled back only to its savepoint, the earlier try's row
-     * locks are still held, so no grant hook may run on this one. Null on a
-     * first try, on one in a fresh transaction, or with no operation running.
+     * locks are still held, so no hook may run on this one. Null on a first
+     * try, on one in a fresh transaction, or with no operation running.
      *
      * @return \Throwable|null
      */
@@ -323,8 +325,8 @@ final class OperationScope
 
     /**
      * Run the trusted operation's work once, and again, in a fresh transaction,
-     * for each try a grant's hook phase finds a widening it did not cover, up
-     * to `authorization.administration.retries` times, then refuse it as
+     * for each try about to write a change its hooks were not run for, up to
+     * `authorization.administration.retries` times, then refuse it as
      * `administration.conflict`. Inside a transaction the operation did not
      * open, that conflict is thrown as `TransactionConflictException` instead,
      * since the try's locks stay held there. Nothing else a trusted operation
@@ -347,10 +349,10 @@ final class OperationScope
                 return self::attempt($operation, $work, null, null);
             } catch (DependencyChangedException $exception) {
                 $refusal = match (true) {
-                    !$exception->isWidening() => $exception,
-                    !$isOutermost             => new TransactionConflictException($exception),
-                    $left > 0                 => null,
-                    default                   => ConflictRetries::refusal(),
+                    !$exception->isUncovered() => $exception,
+                    !$isOutermost              => new TransactionConflictException($exception),
+                    $left > 0                  => null,
+                    default                    => ConflictRetries::refusal(),
                 };
 
                 if ($refusal !== null) {

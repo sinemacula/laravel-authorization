@@ -47,6 +47,7 @@ use SineMacula\Laravel\Authorization\Database\BreakGlassActivations;
 use SineMacula\Laravel\Authorization\Diagnostics\GuardedBoot;
 use SineMacula\Laravel\Authorization\Diagnostics\PackageState;
 use SineMacula\Laravel\Authorization\Diagnostics\SeamClassifier;
+use SineMacula\Laravel\Authorization\Enums\HookSeam;
 use SineMacula\Laravel\Authorization\Evaluation\LastDecisionStore;
 use SineMacula\Laravel\Authorization\Evaluation\PolicyEvaluator;
 use SineMacula\Laravel\Authorization\Http\Middleware\AuthorizeAction;
@@ -369,7 +370,8 @@ final class AuthorizationServiceProvider extends ServiceProvider
             $seams->bindConfigured($contract, $key, $default);
         }
 
-        $seams->bindGrantHooks();
+        $seams->bindHooks(HookSeam::GRANT);
+        $seams->bindHooks(HookSeam::REMOVAL);
         $seams->bindDefault(ConsoleSubjectResolver::class, ReferenceSubjectResolver::class);
     }
 

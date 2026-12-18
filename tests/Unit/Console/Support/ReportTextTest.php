@@ -160,6 +160,24 @@ final class ReportTextTest extends TestCase
     }
 
     /**
+     * The removal hooks are told in a section of their own, a listed hook
+     * naming the removal hooks' setting.
+     *
+     * @return void
+     */
+    public function testTheRemovalHooksAreToldApart(): void
+    {
+        $lines = ReportText::lines(self::report(removalHooks: [
+            ['position' => 1, 'source' => 'configured', 'class' => 'App\Keeper', 'type' => 'string', 'origin' => null, 'factory' => null, 'runs' => true],
+        ]));
+
+        self::assertSame([
+            '<comment>Removal hooks, in the order they run; the chain stops at the first refusal</comment>',
+            '[removal hook 1] App\Keeper; listed in authorization.removal_hooks',
+        ], \array_slice($lines, 10, 2));
+    }
+
+    /**
      * The connection is told by names, the setting each was chosen by and
      * drivers alone, the database never connected to.
      *
@@ -182,12 +200,12 @@ final class ReportTextTest extends TestCase
             '[connection database] audit; chosen by authorization.connection; driver pgsql; not connected to',
             '[connection cache] shared; chosen by authorization.cache.store; driver unknown',
             '[connection queue] jobs; chosen by queue.default; driver redis; queue usage',
-        ], \array_slice($lines, 11, 3));
+        ], \array_slice($lines, 13, 3));
         self::assertSame([
             '[connection database] none',
             '[connection cache] none (entries are kept for the request or job alone)',
             '[connection queue] sync; chosen by queue.default; driver sync; queue the default',
-        ], \array_slice($none, 11, 3));
+        ], \array_slice($none, 13, 3));
     }
 
     /**
@@ -209,7 +227,7 @@ final class ReportTextTest extends TestCase
             '[connection database] value not shown; chosen by authorization.connection; driver value not shown; not connected to',
             '[connection cache] none (entries are kept for the request or job alone)',
             '[connection queue] jobs; chosen by authorization.usage.connection; driver sqs; queue value not shown',
-        ], \array_slice($lines, 11, 3));
+        ], \array_slice($lines, 13, 3));
     }
 
     /**
@@ -230,7 +248,7 @@ final class ReportTextTest extends TestCase
             '[integration gate] not registered (authorization.gate.enabled is on, but the hook is not in place)',
             '[integration blade_directives] partly registered',
             '[integration middleware.role] other (App\\\<Role\>)',
-        ], \array_slice($lines, 16, 3));
+        ], \array_slice($lines, 18, 3));
     }
 
     /**
@@ -266,6 +284,7 @@ final class ReportTextTest extends TestCase
      * @param  list<array{name: string, state: string, detail: string|null}>  $integrations
      * @param  list<\SineMacula\Laravel\Authorization\Diagnostics\ConfigIssue>  $issues
      * @param  array{prefix: string|null, names: list<array{key: string, name: string|null, explicit: bool}>}  $tables
+     * @param  list<array<string, mixed>>  $removalHooks
      * @return \SineMacula\Laravel\Authorization\Diagnostics\ConfigurationReport
      */
     private static function report(
@@ -275,7 +294,8 @@ final class ReportTextTest extends TestCase
         array $integrations = [],
         array $issues = [],
         array $tables = TableReader::UNREAD,
+        array $removalHooks = [],
     ): ConfigurationReport {
-        return new ConfigurationReport($settings, [], $grantHooks, $connection, $integrations, $issues, $tables);
+        return new ConfigurationReport($settings, [], $grantHooks, $removalHooks, $connection, $integrations, $issues, $tables);
     }
 }
