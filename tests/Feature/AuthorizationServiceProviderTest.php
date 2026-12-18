@@ -42,6 +42,7 @@ use SineMacula\Laravel\Authorization\Contracts\ConsoleSubjectResolver;
 use SineMacula\Laravel\Authorization\Contracts\ContextKeyCatalogue;
 use SineMacula\Laravel\Authorization\Contracts\EnvironmentContext;
 use SineMacula\Laravel\Authorization\Contracts\GrantHook;
+use SineMacula\Laravel\Authorization\Contracts\GrantRemovalHook;
 use SineMacula\Laravel\Authorization\Contracts\GrantUsageStore;
 use SineMacula\Laravel\Authorization\Contracts\IdentityDirectory;
 use SineMacula\Laravel\Authorization\Contracts\PolicyResolver;
@@ -69,7 +70,9 @@ use SineMacula\Laravel\Authorization\Exceptions\AuthorizationException;
 use SineMacula\Laravel\Authorization\Exceptions\InvalidAuthorizationConfigException;
 use SineMacula\Laravel\Authorization\Facades\Authorization;
 use SineMacula\Laravel\Authorization\Hooks\GrantHooks;
+use SineMacula\Laravel\Authorization\Hooks\GrantRemovalHooks;
 use SineMacula\Laravel\Authorization\Hooks\ListedGrantHooks;
+use SineMacula\Laravel\Authorization\Hooks\ListedGrantRemovalHooks;
 use SineMacula\Laravel\Authorization\Http\Middleware\AuthorizeAction;
 use SineMacula\Laravel\Authorization\Http\Middleware\RequirePermission;
 use SineMacula\Laravel\Authorization\Http\Middleware\RequireRole;
@@ -131,6 +134,7 @@ use Tests\Feature\Stubs\SwitchableSubjectResolver;
 use Tests\Fixtures\GrantHooks\RecordingGrantHook;
 use Tests\Fixtures\GrantHooks\RefusingGrantHook;
 use Tests\Fixtures\GrantScope\ListedIdentityDirectory;
+use Tests\Fixtures\RemovalHooks\RecordingRemovalHook;
 use Tests\TestCase;
 
 /**
@@ -1755,6 +1759,17 @@ final class AuthorizationServiceProviderTest extends TestCase
         $app->bind(GrantHook::class, static fn (): GrantHook => $own);
 
         self::assertInstanceOf(ListedGrantHooks::class, $app->make(GrantHook::class));
+        $removal = $app->make(GrantRemovalHook::class);
+
+        self::assertInstanceOf(GrantRemovalHooks::class, $removal);
+
+        $config->set('authorization.removal_hooks', [RecordingRemovalHook::class]);
+
+        (new AuthorizationServiceProvider($app))->register();
+
+        $listed = $app->make(GrantRemovalHook::class);
+
+        self::assertInstanceOf(ListedGrantRemovalHooks::class, $listed);
     }
 
     /**

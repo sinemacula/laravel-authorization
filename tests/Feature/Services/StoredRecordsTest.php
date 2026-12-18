@@ -7,7 +7,9 @@ namespace Tests\Feature\Services;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\CoversClass;
+use SineMacula\Laravel\Authorization\Administration\ActingContext;
 use SineMacula\Laravel\Authorization\Enums\GrantOutcome;
+use SineMacula\Laravel\Authorization\Enums\GrantTarget;
 use SineMacula\Laravel\Authorization\Exceptions\InvalidGrantTargetException;
 use SineMacula\Laravel\Authorization\Exceptions\UnwrittenGrantException;
 use SineMacula\Laravel\Authorization\Models\Permission;
@@ -19,6 +21,7 @@ use SineMacula\Laravel\Authorization\Services\Support\StoredRecords;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use Tests\Concerns\CatchesRefusals;
 use Tests\Concerns\RecordsRowLocks;
+use Tests\Feature\Stubs\StubGrantee;
 use Tests\TestCase;
 
 /**
@@ -55,6 +58,10 @@ final class StoredRecordsTest extends TestCase
         self::assertSame(7, $stored->rank);
         self::assertSame($role->getKey(), $stored->getKey());
         self::assertSame(0, $role->rank);
+        self::assertSame($role, StoredRecords::forActor(GrantTarget::ROLE, $role, null));
+        $delegated = StoredRecords::forActor(GrantTarget::ROLE, $role, ActingContext::for(StubGrantee::query()->create(['id' => 'actor'])));
+
+        self::assertSame(7, $delegated->getAttribute('rank'));
     }
 
     /**

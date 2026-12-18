@@ -5,7 +5,8 @@ declare(strict_types = 1);
 namespace SineMacula\Laravel\Authorization\Exceptions;
 
 /**
- * Thrown when a package mutation service is called while a grant hook runs.
+ * Thrown when a package mutation service is called while a grant or removal
+ * hook runs.
  *
  * A hook may only veto: it never changes the grant, and it must not change any
  * other record of the package's either, since a call without an acting context
@@ -27,6 +28,6 @@ final class GrantHookRecursionException extends \LogicException
      */
     public function __construct()
     {
-        parent::__construct('A grant hook may not call a management service of the authorization package; a hook may only refuse the grant by throwing.');
+        parent::__construct('A grant or removal hook may not call a management service of the authorization package; a hook may only refuse by throwing.');
     }
 }

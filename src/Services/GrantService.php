@@ -15,6 +15,8 @@ use SineMacula\Laravel\Authorization\Enums\GrantTarget;
 use SineMacula\Laravel\Authorization\Exceptions\InvalidGranteeException;
 use SineMacula\Laravel\Authorization\Exclusions\Support\ExclusionGuard;
 use SineMacula\Laravel\Authorization\Hooks\ProposedGrant;
+use SineMacula\Laravel\Authorization\Hooks\RemovalPhase;
+use SineMacula\Laravel\Authorization\Hooks\RemovedGrant;
 use SineMacula\Laravel\Authorization\Hooks\WideningPhase;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Policy;
@@ -515,10 +517,11 @@ final class GrantService
      * many there were. An activation is decided under the break-glass revoke
      * right in its scope and ended as revoked, as `BreakGlassService::revoke()`
      * ends one. The `HasAuthorization` trait calls this once a grantee is
-     * deleted, `RoleObserver` once a role is deleted, and the grant pruner for
-     * a grantee that no longer exists. For an acting context and a grantee that
-     * holds nothing, each of the call's actions is decided unchanged at
-     * platform scope, so an actor that may not take them is refused either way.
+     * deleted and `RoleObserver` once a role is deleted. For an acting context
+     * and a grantee that holds nothing, each of the call's actions is decided
+     * unchanged at platform scope, so an actor that may not take them is
+     * refused either way. The removal hooks are handed every live grant it
+     * takes away, before any lock (see `Hooks\RemovalPhase`).
      *
      * A row naming half a tenant, which the package never writes, is revoked or
      * removed too, decided at platform scope in the row's application, so it
@@ -537,6 +540,41 @@ final class GrantService
     {
         PackageState::guardCurrent();
 
+        return $this->revokeEverything($grantee, $actor, true);
+    }
+
+    /**
+     * Revoke everything a grantee that no longer exists holds, as `revokeAll()`
+     * does for trusted work, without the removal hooks: nothing is left to
+     * protect, and a refusal would leave the pruner failing on it every run.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Support\Reference  $grantee
+     * @return int
+     *
+     * @throws \Throwable
+     *
+     * @internal
+     */
+    public function revokeOrphaned(Reference $grantee): int
+    {
+        PackageState::guardCurrent();
+
+        return $this->revokeEverything($grantee, null, false);
+    }
+
+    /**
+     * Revoke everything the grantee holds, as `revokeAll()` describes, calling
+     * the removal hooks when asked.
+     *
+     * @param  \Illuminate\Database\Eloquent\Model|\SineMacula\Laravel\Authorization\Support\Reference  $grantee
+     * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext|null  $actor
+     * @param  bool  $runsHooks
+     * @return int
+     *
+     * @throws \Throwable
+     */
+    private function revokeEverything(Model|Reference $grantee, ?ActingContext $actor, bool $runsHooks): int
+    {
         $reference = self::grantee($grantee);
         $actions   = [
             PackagePermissions::ROLE_REVOKE,
@@ -545,11 +583,22 @@ final class GrantService
             PackagePermissions::BOUNDARY_REMOVE,
             PackagePermissions::BREAK_GLASS_REVOKE,
         ];
-        $operation = Operation::begin($actor, $actions);
+        $begun   = Operation::begin($actor, $actions);
+        $propose = static fn (bool $isLocked): array => RemovalPhase::everything($reference, $isLocked);
 
-        $revoked = OperationScope::run($operation, static function (Operation $operation) use ($actor, $grantee, $reference): int {
+        $revoked = OperationScope::run($begun, static function (Operation $operation) use ($actor, $grantee, $reference, $begun, $propose, $runsHooks): int {
+            // Each live grant it takes away runs the removal hooks first,
+            // before the package takes any lock for the call.
+            $removals = $runsHooks ? RemovalPhase::before($begun, $grantee, $propose) : null;
+
             if ($actor === null) {
-                [$events, $malformed] = GrantChanges::revokeEverywhere($reference, $operation);
+                // The rows are read under a lock and only those are revoked, so
+                // the hook is checked against exactly what goes.
+                $read = GrantChanges::readEverywhere($reference, true);
+
+                $removals?->assertCovers(static fn (): array => RemovalPhase::ofEverywhere($read));
+
+                [$events, $malformed] = GrantChanges::revokeEverywhere($reference, $operation, $read);
                 $activations          = ActivationEnds::unexpiredOf($reference);
             } else {
                 // The grantee's rows are locked before they are read, so what
@@ -565,6 +614,8 @@ final class GrantService
                 $further     = [...GrantChanges::malformed($reference, $grants, $boundaries), ...\array_map(ActivationEnds::revocation(...), $activations)];
 
                 $actor->authorizeChanges($operation, [...$changes, ...$further], ...\array_map($unchanged, $operation->actions));
+
+                $removals?->assertCovers($propose);
 
                 $events    = GrantChanges::revokeDecided($reference, $operation, $changes);
                 $malformed = GrantChanges::revokeMalformed($reference, $operation, $grants, $boundaries);
@@ -582,7 +633,7 @@ final class GrantService
         }, $actor);
 
         foreach (GrantTarget::cases() as $kind) {
-            self::forgetRelation($kind, $grantee);
+            GrantChanges::forgetLoaded($kind, $grantee);
         }
 
         return $revoked;
@@ -621,10 +672,12 @@ final class GrantService
 
         /** @var list<\SineMacula\Laravel\Authorization\Enums\GrantOutcome> $outcomes */
         $outcomes = OperationScope::run($begun, static function (Operation $operation) use ($actor, $kind, $grantee, $reference, $resolve, $propose, $expiresAt, $begun): array {
-            // Each grant that widens the identity's scope runs its hooks first,
-            // before the package takes any lock for the call, handed the
-            // operation as begun, with its client.
-            $hooks = WideningPhase::before($begun, $grantee, static fn (): array => \array_map($propose, $resolve()[0]));
+            // Each grant that widens the identity's scope, then each that
+            // narrows a live one, runs its hooks first, before the package
+            // takes any lock for the call, handed the operation as begun, with
+            // its client.
+            $hooks    = WideningPhase::before($begun, $grantee, static fn (): array => \array_map($propose, $resolve()[0]));
+            $removals = RemovalPhase::before($begun, $grantee, static fn (bool $isLocked): array => RemovalPhase::ofGrant($kind, $reference, $resolve()[0], $expiresAt, $isLocked));
 
             // The grantee's rows are locked before they are read, so a grant
             // weighed as only shortening one held is weighed on the row as it
@@ -643,14 +696,16 @@ final class GrantService
             $actor?->authorizeIn($operation, ...\array_map($resource, $grants));
 
             $hooks->assertCovers(static fn (): array => \array_map($propose, $grants));
+            $removals->assertCovers(static fn (bool $isLocked): array => RemovalPhase::ofGrant($kind, $reference, $grants, $expiresAt, $isLocked));
 
             $pairs = ExclusionGuard::pairsFor($kind, \array_map(static fn (array $grant): string => GrantChanges::key($grant[0]), $grants));
 
             GrantLimits::assert($reference, $grants);
 
-            $events  = [];
-            $changed = [];
-            $written = [];
+            $events   = [];
+            $changed  = [];
+            $written  = [];
+            $narrowed = [];
 
             foreach ($grants as [$model, $scope]) {
                 $key           = GrantChanges::key($model);
@@ -659,7 +714,11 @@ final class GrantService
                 $events        = [...$events, ...$kind->changeEvents($operation, $reference, $model, $scope, $change, $expiresAt)];
                 $changed[$key] = $change->outcome;
                 $written[]     = [$key, $scope, $change, $expiresAt];
+                $narrowed[]    = RemovalPhase::narrowing($kind, $model, $scope, $change, $expiresAt);
             }
+
+            // A row written after the check is narrowed by the write alone.
+            $removals->assertWrote($narrowed);
 
             ExclusionGuard::assertGranted($pairs, $reference, $written);
 
@@ -668,7 +727,7 @@ final class GrantService
             return \array_map(static fn (string $key): GrantOutcome => $changed[$key], $keys);
         }, $actor);
 
-        self::forgetRelation($kind, $grantee);
+        GrantChanges::forgetLoaded($kind, $grantee);
 
         return $outcomes;
     }
@@ -702,7 +761,7 @@ final class GrantService
 
         foreach ($targets as $index => $target) {
             $model = $kind->resolve($target, GrantChanges::guard($grantee), $named->tenant);
-            $model = \is_string($target) ? $model : self::stored($kind, $model, $actor);
+            $model = \is_string($target) ? $model : StoredRecords::forActor($kind, $model, $actor);
             $key   = GrantChanges::key($model);
 
             if ($model instanceof Permission) {
@@ -741,18 +800,31 @@ final class GrantService
     {
         $reference = self::grantee($grantee);
         $named     = GrantScopes::named($tenant);
-        $operation = Operation::begin($actor, [$kind->revokeAction()]);
+        $begun     = Operation::begin($actor, [$kind->revokeAction()]);
+        $rowsFor   = static function (?Reference $grantedBy, bool $isLocked = false) use ($actor, $kind, $grantee, $reference, $named, $target, $application): array {
+            $candidates = \is_string($target)
+                ? $kind->named($target, GrantChanges::guard($grantee), $named)
+                : [StoredRecords::forActor($kind, $kind->assertTarget($target), $actor)];
 
-        $revoked = OperationScope::run($operation, static function (Operation $operation) use ($actor, $kind, $grantee, $reference, $named, $target, $application): int {
+            return GrantChanges::revocations($kind, $reference, $grantedBy, $candidates, new GrantScope($named, $application), $isLocked);
+        };
+
+        $revoked = OperationScope::run($begun, static function (Operation $operation) use ($actor, $kind, $grantee, $reference, $rowsFor, $begun): int {
+            // Each live grant it takes away runs the removal hooks first,
+            // before the package takes any lock for the call.
+            $removals = RemovalPhase::before($begun, $grantee, static fn (bool $isLocked): array => RemovalPhase::revocations($kind, $rowsFor($operation->actor), $isLocked));
+
             OperationScope::pins()?->lockGrantees($reference);
 
-            $candidates = \is_string($target) ? $kind->named($target, GrantChanges::guard($grantee), $named) : [self::stored($kind, $kind->assertTarget($target), $actor)];
-            $rows       = GrantChanges::revocations($kind, $reference, $operation->actor, $candidates, new GrantScope($named, $application));
-            $events     = [];
+            // The rows held are read under a lock, so only those are revoked.
+            $rows   = $rowsFor($operation->actor, true);
+            $events = [];
 
             $action = $kind->revokeAction();
 
             $actor?->authorizeIn($operation, ...\array_map(static fn (array $row): OperationResource => OperationResource::revoke($action, $reference, $row[0], $row[4]), $rows));
+
+            $removals->assertCovers(static fn (bool $isLocked): array => RemovalPhase::revocations($kind, $rows, $isLocked));
 
             foreach ($rows as [$model, $table, $key, $reach, $scope]) {
                 if ($reach === null) {
@@ -769,7 +841,7 @@ final class GrantService
             return \count($events);
         }, $actor);
 
-        self::forgetRelation($kind, $grantee);
+        GrantChanges::forgetLoaded($kind, $grantee);
 
         return $revoked;
     }
@@ -809,17 +881,20 @@ final class GrantService
             $plan = static fn (): SyncPlan => $planFor($operation->actor);
 
             // Every addition, and every change of reach, that widens the
-            // identity's scope runs its hooks first, all of them before any
-            // lock and any write, handed the operation as begun, with its
-            // client.
-            $hooks = WideningPhase::before($begun, $grantee, static fn (): array => WideningPhase::additions($plan(), $expiresAt));
+            // identity's scope, then every live grant dropped or narrowed, runs
+            // its hooks first, all of them before any lock and any write,
+            // handed the operation as begun, with its client.
+            $hooks    = WideningPhase::before($begun, $grantee, static fn (): array => WideningPhase::additions($plan(), $expiresAt));
+            $removals = RemovalPhase::before($begun, $grantee, static fn (bool $isLocked): array => RemovalPhase::ofSync($plan(), $isLocked));
 
             // The grantee's rows are locked before they are read, so a row the
             // sync keeps as held is held until the write, never one revoked
             // meanwhile and written back undecided.
             OperationScope::pins()?->lockGrantees($reference);
 
-            $sync    = $plan();
+            // The keys held are read again under a lock, so only those are
+            // dropped.
+            $sync    = $plan()->heldUnderLock();
             $revoked = $sync->revoked();
             $dropped = $sync->table->reaches($revoked);
             $now     = Carbon::now('UTC');
@@ -830,10 +905,15 @@ final class GrantService
             GrantLimits::assert($reference, \array_map(static fn (Model $model): array => [$model, $sync->written], $sync->keep));
 
             $hooks->assertCovers(static fn (): array => WideningPhase::additions($sync, $expiresAt, isLocked: true));
+            $removals->assertCovers(static fn (bool $isLocked): array => RemovalPhase::ofSync($sync, $isLocked));
 
             $sync->table->revoke($revoked);
 
-            [$events, $changed] = $sync->write($operation, $reference, $expiresAt, $now, GrantChanges::keptAsHeld($rows, $sync->reaches));
+            [$events, $changed, $written] = $sync->write($operation, $reference, $expiresAt, $now, GrantChanges::keptAsHeld($rows, $sync->reaches));
+
+            $narrowing = static fn (array $write): ?RemovedGrant => RemovalPhase::narrowing($kind, $sync->keep[$write[0]], ...\array_slice($write, 1));
+
+            $removals->assertWrote(\array_map($narrowing, $written));
 
             SystemRoleGuard::dispatch("{$kind->value}-change", $grantee, $actor, ...$events, ...$sync->revokedEvents($operation, $reference, $dropped));
 
@@ -845,7 +925,7 @@ final class GrantService
             );
         }, $actor);
 
-        self::forgetRelation($kind, $grantee);
+        GrantChanges::forgetLoaded($kind, $grantee);
 
         return $result;
     }
@@ -919,7 +999,9 @@ final class GrantService
         $listed = [];
 
         foreach ($targets as $index => $target) {
-            $models = \is_string($target) ? $kind->heldOrFirst($target, GrantChanges::guard($grantee), $held, $scope) : [self::stored($kind, $kind->assertTarget($target), $actor)];
+            $models = \is_string($target)
+                ? $kind->heldOrFirst($target, GrantChanges::guard($grantee), $held, $scope)
+                : [StoredRecords::forActor($kind, $kind->assertTarget($target), $actor)];
 
             foreach ($models as $model) {
                 if ($model instanceof Permission) {
@@ -936,41 +1018,6 @@ final class GrantService
         }
 
         return [$keep, $listed];
-    }
-
-    /**
-     * Return the target a call hands out as it is weighed and written: for a
-     * delegated call, its row as stored (see `StoredRecords`), so the change is
-     * never judged on a rank, name or document the model in hand holds but the
-     * row does not; for trusted work, the model given.
-     *
-     * @param  \SineMacula\Laravel\Authorization\Enums\GrantTarget  $kind
-     * @param  \Illuminate\Database\Eloquent\Model  $model
-     * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext|null  $actor
-     * @return \Illuminate\Database\Eloquent\Model
-     *
-     * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidGrantTargetException
-     */
-    private static function stored(GrantTarget $kind, Model $model, ?ActingContext $actor): Model
-    {
-        return $actor === null ? $model : StoredRecords::of($kind->value, $model);
-    }
-
-    /**
-     * Clear the grantee's loaded relation onto the rows of the given kind, once
-     * the call's transaction has returned.
-     *
-     * @param  \SineMacula\Laravel\Authorization\Enums\GrantTarget  $kind
-     * @param  \Illuminate\Database\Eloquent\Model|\SineMacula\Laravel\Authorization\Support\Reference  $grantee
-     * @return void
-     */
-    private static function forgetRelation(GrantTarget $kind, Model|Reference $grantee): void
-    {
-        if (!$grantee instanceof Model) {
-            return;
-        }
-
-        $grantee->unsetRelation($kind->relation());
     }
 
     /**

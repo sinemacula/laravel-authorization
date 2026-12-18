@@ -9,6 +9,7 @@ use SineMacula\Laravel\Authorization\Diagnostics\ConfigurationReport;
 use SineMacula\Laravel\Authorization\Diagnostics\Enums\IssueCode;
 use SineMacula\Laravel\Authorization\Diagnostics\Enums\ReportStatus;
 use SineMacula\Laravel\Authorization\Diagnostics\Settings\SettingRow;
+use SineMacula\Laravel\Authorization\Enums\HookSeam;
 use SineMacula\Laravel\Authorization\Evaluation\ExplanationText;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 
@@ -38,7 +39,7 @@ final class ReportText
     ];
 
     /** @var string The heading of the grant hooks' section. */
-    private const string GRANT_HOOKS = 'Grant hooks, in the order they run; the chain stops at the first refusal';
+    private const string HOOKS = 'hooks, in the order they run; the chain stops at the first refusal';
 
     /** @var array<string, string> How each state of the Gate hook is shown. */
     private const array GATE = [
@@ -79,7 +80,8 @@ final class ReportText
             ...self::section('Settings', \array_map(self::setting(...), $report->settings)),
             ...self::section('Tables', self::tables($report->tables)),
             ...self::section('Seams', \array_map(SeamText::line(...), $report->seams)),
-            ...self::section(self::GRANT_HOOKS, \array_map(self::grantHook(...), $report->grantHooks)),
+            ...self::section('Grant ' . self::HOOKS, \array_map(static fn (array $hook): string => self::hook(HookSeam::GRANT, $hook), $report->grantHooks)),
+            ...self::section('Removal ' . self::HOOKS, \array_map(static fn (array $hook): string => self::hook(HookSeam::REMOVAL, $hook), $report->removalHooks)),
             ...self::section('Connection', self::connection($report->connection)),
             ...self::section('Integrations', \array_map(self::integration(...), $report->integrations)),
             '',
@@ -239,30 +241,33 @@ final class ReportText
     }
 
     /**
-     * Return the line of a grant hook, in the order it runs.
+     * Return the line of a hook of the seam, in the order it runs.
      *
+     * @param  \SineMacula\Laravel\Authorization\Enums\HookSeam  $seam
      * @param  array<string, mixed>  $hook
      * @return string
      */
-    private static function grantHook(array $hook): string
+    private static function hook(HookSeam $seam, array $hook): string
     {
-        $state = ($hook['source'] ?? null) === 'configured' ? self::listedHook($hook) : self::boundHook($hook);
+        $state = ($hook['source'] ?? null) === 'configured' ? self::listedHook($seam, $hook) : self::boundHook($hook);
+        $label = $seam                     === HookSeam::GRANT ? 'grant hook ' : 'removal hook ';
 
-        return self::line('grant hook ' . self::scalar($hook['position'] ?? null), $state);
+        return self::line($label . self::scalar($hook['position'] ?? null), $state);
     }
 
     /**
      * Return what a hook the configuration lists is: its class, or its type
      * when its value is not shown.
      *
+     * @param  \SineMacula\Laravel\Authorization\Enums\HookSeam  $seam
      * @param  array<string, mixed>  $hook
      * @return string
      */
-    private static function listedHook(array $hook): string
+    private static function listedHook(HookSeam $seam, array $hook): string
     {
         $class = $hook['class'] ?? null;
 
-        return (\is_string($class) ? self::escape($class) : 'value not shown (' . self::scalar($hook['type'] ?? null) . ')') . '; listed in authorization.grant_hooks';
+        return (\is_string($class) ? self::escape($class) : 'value not shown (' . self::scalar($hook['type'] ?? null) . ')') . '; listed in ' . $seam->key();
     }
 
     /**

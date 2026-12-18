@@ -15,6 +15,7 @@ use SineMacula\Laravel\Authorization\Contracts\ConsoleSubjectResolver;
 use SineMacula\Laravel\Authorization\Contracts\ContextKeyCatalogue;
 use SineMacula\Laravel\Authorization\Contracts\EnvironmentContext;
 use SineMacula\Laravel\Authorization\Contracts\GrantHook;
+use SineMacula\Laravel\Authorization\Contracts\GrantRemovalHook;
 use SineMacula\Laravel\Authorization\Contracts\GrantUsageStore;
 use SineMacula\Laravel\Authorization\Contracts\IdentityDirectory;
 use SineMacula\Laravel\Authorization\Contracts\PolicyResolver;
@@ -26,6 +27,7 @@ use SineMacula\Laravel\Authorization\Contracts\SessionPolicySource;
 use SineMacula\Laravel\Authorization\Contracts\SubjectResolver;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
 use SineMacula\Laravel\Authorization\Diagnostics\Settings\SettingsReader;
+use SineMacula\Laravel\Authorization\Enums\HookSeam;
 
 /**
  * Build the configuration report from the container, the live configuration and
@@ -69,6 +71,7 @@ final readonly class Inspector
         RequestContext::class,
         EnvironmentContext::class,
         GrantHook::class,
+        GrantRemovalHook::class,
         GrantUsageStore::class,
         ConsoleSubjectResolver::class,
         ScopeRegistry::class,
@@ -107,16 +110,25 @@ final readonly class Inspector
         return new ConfigurationReport(
             settings: $parts->read('settings', static fn (): array => (new SettingsReader($root, $findings, $bootChecks))->rows(), []),
             seams: $seams,
-            grantHooks: $parts->read(
-                'grant_hooks',
-                fn (): array => GrantHookOrder::of(\is_array($root) ? $root['grant_hooks'] ?? [] : [], $this->classifier()->classify(GrantHook::class)),
-                [],
-            ),
+            grantHooks: $parts->read('grant_hooks', fn (): array => $this->hooks(HookSeam::GRANT, $root), []),
+            removalHooks: $parts->read('removal_hooks', fn (): array => $this->hooks(HookSeam::REMOVAL, $root), []),
             connection: $parts->read('connection', fn (): array => (new ConnectionReader($this->config))->read(), ConnectionReader::UNREAD),
             integrations: $parts->read('integrations', fn (): array => (new IntegrationReader($this->container, $this->config))->read(), []),
             issues: [...$findings->issues, ...$parts->failures()],
             tables: $tables,
         );
+    }
+
+    /**
+     * Return the hooks of the seam in the order they run.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Enums\HookSeam  $seam
+     * @param  mixed  $root
+     * @return list<array{position: int, source: string, class: string|null, type: string|null, origin: string|null, factory: string|null, runs: bool}>
+     */
+    private function hooks(HookSeam $seam, mixed $root): array
+    {
+        return HookOrder::of(\is_array($root) ? $root[$seam->value] ?? [] : [], $this->classifier()->classify($seam->contract()));
     }
 
     /**

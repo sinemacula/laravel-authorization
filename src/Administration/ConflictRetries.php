@@ -52,11 +52,11 @@ use SineMacula\Laravel\Authorization\Support\Operation;
  * tried again there too, rolled back to the operation's savepoint, though a
  * snapshot older than the application's transaction stays as old, so on MySQL
  * it may conflict every time. Rolling back to a savepoint keeps the row locks
- * the try took on MySQL, so a grant's hook, which never runs under the
- * package's locks, is never called again there: a grant that widens with no
- * hook run for it is thrown as `TransactionConflictException` at once, and so
- * is a try made again there as soon as its grant would call its hook (see
- * `Hooks\WideningPhase`).
+ * the try took on MySQL, so a grant's hooks, which never run under the
+ * package's locks, are never called again there: a change written with no hook
+ * run for it is thrown as `TransactionConflictException` at once, and so is a
+ * try made again there as soon as its grant would call a hook (see
+ * `Hooks\WideningPhase` and `Hooks\RemovalPhase`).
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
@@ -185,8 +185,8 @@ final class ConflictRetries
 
     /**
      * Determine whether the try that threw the exception conflicted and may run
-     * again; throw a concurrency error, or a grant that widens with no hook run
-     * for it, met inside a transaction the application opened, as
+     * again; throw a concurrency error, or a change with no hook run for it,
+     * met inside a transaction the application opened, as
      * `TransactionConflictException`, for the application to restart its
      * transaction.
      *
@@ -199,7 +199,7 @@ final class ConflictRetries
     private static function isRetryable(\Throwable $exception, bool $isOutermost): bool
     {
         $isConflict = $exception instanceof DependencyChangedException;
-        $isRestart  = $isConflict ? $exception->isWidening() : self::isConcurrencyError($exception);
+        $isRestart  = $isConflict ? $exception->isUncovered() : self::isConcurrencyError($exception);
 
         if ($isRestart && !$isOutermost) {
             throw new TransactionConflictException($exception);

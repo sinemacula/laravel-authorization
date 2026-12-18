@@ -18,17 +18,19 @@ the configuration](console.md#checking-the-configuration)).
 | `ScopeRegistry`                    | -                     | None bound; `CatalogueScopeRegistry` ships                           | Bound for `laravel-authentication`'s scope registry                        |
 | `IdentityDirectory`                | `identity_directory`  | Each user its own identity, under the shipped resolver alone         | `laravel-iam`'s own directory                                              |
 | `GrantHook`                        | `grant_hooks`         | `GrantHooks`, holding no hook                                        | `laravel-sso`'s scope widening                                             |
+| `GrantRemovalHook`                 | `removal_hooks`       | `GrantRemovalHooks`, holding no hook                                 | None                                                                       |
 
 The defaults are `AuthGuardSubjectResolver`, `GuardAuthenticationContext`, `RefusingRequirementChecker`,
-`NoSessionPolicy`, `GuardUserIdentityDirectory` and `GrantHooks`. Under any subject resolver but the shipped one,
+`NoSessionPolicy`, `GuardUserIdentityDirectory`, `GrantHooks` and `GrantRemovalHooks`. Under any subject resolver but
+the shipped one,
 `GuardUserIdentityDirectory` answers every identity's principals as incomplete, so a grant to any principal that is
-weighed for widening is treated as widening. The hooks `grant_hooks` lists run before whatever hook the contract
-resolves to, rather than replacing it. Each seam is covered where it is used: [the subject resolver](configuration.md),
+weighed for widening is treated as widening. The hooks `grant_hooks` and `removal_hooks` list run before whatever hook
+their contract resolves to, rather than replacing it. Each seam is covered where it is used: [the subject resolver](configuration.md),
 [the authentication context](context.md#the-checks-context) and [requirement
 checker](context.md#authentication-requirements) (with what `laravel-iam` maps for MFA in [Under the
 suite](context.md#under-the-suite)), [the session policy source and the scope
-registry](caps.md#session-caps-and-machines), [the identity directory](administration.md#grant-scope-query) and [grant
-hooks](administration.md#grant-hooks).
+registry](caps.md#session-caps-and-machines), [the identity directory](administration.md#grant-scope-query), [grant
+hooks](administration.md#grant-hooks) and [removal hooks](administration.md#removal-hooks).
 
 ## The rest
 

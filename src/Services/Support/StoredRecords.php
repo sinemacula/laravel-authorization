@@ -5,6 +5,8 @@ declare(strict_types = 1);
 namespace SineMacula\Laravel\Authorization\Services\Support;
 
 use Illuminate\Database\Eloquent\Model;
+use SineMacula\Laravel\Authorization\Administration\ActingContext;
+use SineMacula\Laravel\Authorization\Enums\GrantTarget;
 use SineMacula\Laravel\Authorization\Exceptions\InvalidGrantTargetException;
 use SineMacula\Laravel\Authorization\Exceptions\UnwrittenGrantException;
 use SineMacula\Laravel\Authorization\Models\Role;
@@ -28,6 +30,24 @@ use SineMacula\Laravel\Authorization\Support\Reference;
  */
 final class StoredRecords
 {
+    /**
+     * Return the target a call hands out as it is weighed and written: for a
+     * delegated call, its row as stored, so the change is never judged on a
+     * rank, name or document the model in hand holds but the row does not; for
+     * trusted work, the model given.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Enums\GrantTarget  $kind
+     * @param  \Illuminate\Database\Eloquent\Model  $model
+     * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext|null  $actor
+     * @return \Illuminate\Database\Eloquent\Model
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidGrantTargetException
+     */
+    public static function forActor(GrantTarget $kind, Model $model, ?ActingContext $actor): Model
+    {
+        return $actor === null ? $model : self::of($kind->value, $model);
+    }
+
     /**
      * Return the row of the model as stored, a new instance of its class,
      * refusing one whose row is gone with `InvalidGrantTargetException`.

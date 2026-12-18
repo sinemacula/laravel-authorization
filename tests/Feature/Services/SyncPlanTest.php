@@ -207,7 +207,7 @@ final class SyncPlanTest extends TestCase
 
         $unchanged = new SyncPlan(GrantTarget::ROLE, $written, self::table($written), [$role->id => $role], [], [$role->id => $written]);
 
-        self::assertSame([[], ['unchanged' => [$role->id]]], $unchanged->write(Operation::begin(), self::grantee(), null, Carbon::now('UTC'), [$role->id]));
+        self::assertSame([[], ['unchanged' => [$role->id]]], \array_slice($unchanged->write(Operation::begin(), self::grantee(), null, Carbon::now('UTC'), [$role->id]), 0, 2));
 
         $moved = new SyncPlan(GrantTarget::ROLE, $written, self::table($written), [$role->id => $role], [], [$role->id => $node]);
 
@@ -264,7 +264,7 @@ final class SyncPlanTest extends TestCase
 
         self::assertInstanceOf(RoleExclusionConflictException::class, self::refusalOf($write));
 
-        self::assertSame([[], ['unchanged' => [$clerk->id, $auditor->id]]], $write());
+        self::assertSame([[], ['unchanged' => [$clerk->id, $auditor->id]]], \array_slice($write(), 0, 2));
     }
 
     /**
@@ -290,6 +290,31 @@ final class SyncPlanTest extends TestCase
         }
 
         self::assertEquals(['node' => ['tenant-a', 'admin', false], 'below' => ['tenant-a', 'admin', true]], $summary);
+    }
+
+    /**
+     * The keys held read again under a lock are those still held among the ones
+     * read, so a row gone meanwhile is no longer dropped.
+     *
+     * @return void
+     */
+    public function testTheKeysHeldAreReadAgainUnderALock(): void
+    {
+        $scope = GrantScope::platform();
+        $kept  = self::role('kept');
+        $gone  = self::role('gone');
+        $later = self::role('later');
+
+        self::table($scope)->grant($kept->id, null);
+        self::table($scope)->grant($gone->id, null);
+
+        $plan = new SyncPlan(GrantTarget::ROLE, $scope, self::table($scope), [], [$kept->id, $gone->id]);
+
+        self::table($scope)->revoke([$gone->id]);
+        self::table($scope)->grant($later->id, null);
+
+        self::assertSame([$kept->id], $plan->heldUnderLock()->revoked());
+        self::assertSame([], (new SyncPlan(GrantTarget::ROLE, $scope, self::table($scope), []))->heldUnderLock()->revoked());
     }
 
     /**

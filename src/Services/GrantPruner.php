@@ -36,20 +36,20 @@ use SineMacula\Laravel\Authorization\Support\TenantColumns;
  * operation with no actor, since the sweep is system work. A grant re-armed
  * between the read and the delete is kept. The grants of a grantee that no
  * longer exists, such as one deleted by a raw query rather than through the
- * model, are revoked through `GrantService::revokeAll()`, so each is reported
- * as revoked. Its permission boundaries are removed first, through
- * `BoundaryService::removeAll()`, each reported as removed and counted apart
- * from the grants: a grantee whose only rows are boundaries is found too, so a
- * boundary it leaves behind never keeps its policy undeletable. A soft-deleted
- * grantee still exists and keeps its grants and its boundaries. A grantee type
- * that names no model class is skipped and reported, so a missing morph map
- * entry never removes grants or boundaries.
+ * model, are revoked through `GrantService::revokeOrphaned()`, without the
+ * removal hooks, so each is reported as revoked. Its permission boundaries are
+ * removed first, through `BoundaryService::removeAll()`, each reported as
+ * removed and counted apart from the grants: a grantee whose only rows are
+ * boundaries is found too, so a boundary it leaves behind never keeps its
+ * policy undeletable. A soft-deleted grantee still exists and keeps its grants
+ * and its boundaries. A grantee type that names no model class is skipped and
+ * reported, so a missing morph map entry never removes grants or boundaries.
  *
  * A break-glass activation is never removed: one that expired without ending
  * has its expiry recorded on its row and reported with `BreakGlassExpired` (see
  * `ExpiredActivations`), and an unexpired one of a grantee that is gone, which
- * finds the grantee too, is ended by `revokeAll()`, reported as revoked and
- * counted among its grants.
+ * finds the grantee too, is ended there, reported as revoked and counted among
+ * its grants.
  *
  * The inline policies of a grantee that no longer exists are deleted too, each
  * through the model so it is reported as deleted and its attachments go with
@@ -200,7 +200,7 @@ final readonly class GrantPruner
 
         foreach ($orphans as $grantee) {
             $boundaries += $pretend ? self::countBoundaries($grantee) : $this->boundaries->removeAll($grantee);
-            $orphaned   += $pretend ? self::countLiveGrants($grantee) : $this->grants->revokeAll($grantee);
+            $orphaned   += $pretend ? self::countLiveGrants($grantee) : $this->grants->revokeOrphaned($grantee);
         }
 
         return [$orphaned, $boundaries];

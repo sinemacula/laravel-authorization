@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Administration\ActingContext;
+use SineMacula\Laravel\Authorization\Contracts\GrantRemovalHook;
 use SineMacula\Laravel\Authorization\Events\Grantee\BoundaryRemoved;
 use SineMacula\Laravel\Authorization\Events\Grantee\BreakGlassExpired;
 use SineMacula\Laravel\Authorization\Events\Grantee\BreakGlassRevoked;
@@ -40,6 +41,7 @@ use Tests\Feature\Stubs\NumberedGrantee;
 use Tests\Feature\Stubs\RecordingLogger;
 use Tests\Feature\Stubs\StubGrantee;
 use Tests\Feature\Stubs\StubTenant;
+use Tests\Fixtures\RemovalHooks\RefusingRemovalHook;
 use Tests\TestCase;
 
 /**
@@ -353,6 +355,9 @@ final class GrantPrunerTest extends TestCase
         $soft->delete();
 
         DB::table('authorizable_roles')->insert(['role_id' => $role->id, 'authorizable_type' => 'ghost_type', 'authorizable_id' => '1']);
+
+        // Nothing is left to protect, so no removal hook is asked.
+        app()->instance(GrantRemovalHook::class, new RefusingRemovalHook);
 
         Event::fake();
 

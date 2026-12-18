@@ -7,13 +7,15 @@ namespace Tests\Unit\Config;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
-use SineMacula\Laravel\Authorization\Config\GrantHookConfigValidator;
+use SineMacula\Laravel\Authorization\Config\HookConfigValidator;
 use SineMacula\Laravel\Authorization\Contracts\GrantHook;
+use SineMacula\Laravel\Authorization\Enums\HookSeam;
 use SineMacula\Laravel\Authorization\Exceptions\InvalidAuthorizationConfigException;
 use SineMacula\Laravel\Authorization\Hooks\GrantHooks;
 use Tests\Concerns\ReadsRefusedSettings;
 use Tests\Fixtures\GrantHooks\RecordingGrantHook;
 use Tests\Fixtures\GrantHooks\RefusingGrantHook;
+use Tests\Fixtures\RemovalHooks\RecordingRemovalHook;
 
 /**
  * Unit tests for the boot-time validation of `authorization.grant_hooks`.
@@ -23,8 +25,9 @@ use Tests\Fixtures\GrantHooks\RefusingGrantHook;
  *
  * @internal
  */
-#[CoversClass(GrantHookConfigValidator::class)]
-final class GrantHookConfigValidatorTest extends TestCase
+#[CoversClass(HookConfigValidator::class)]
+#[CoversClass(HookSeam::class)]
+final class HookConfigValidatorTest extends TestCase
 {
     use ReadsRefusedSettings;
 
@@ -37,8 +40,8 @@ final class GrantHookConfigValidatorTest extends TestCase
     {
         $hooks = [RecordingGrantHook::class, RefusingGrantHook::class, GrantHooks::class];
 
-        self::assertSame([], GrantHookConfigValidator::validate([]));
-        self::assertSame($hooks, GrantHookConfigValidator::validate($hooks));
+        self::assertSame([], HookConfigValidator::validate(HookSeam::GRANT, []));
+        self::assertSame($hooks, HookConfigValidator::validate(HookSeam::GRANT, $hooks));
     }
 
     /**
@@ -93,7 +96,7 @@ final class GrantHookConfigValidatorTest extends TestCase
         $this->expectException(InvalidAuthorizationConfigException::class);
         $this->expectExceptionMessage("Invalid authorization config at '{$key}': {$reason}");
 
-        GrantHookConfigValidator::validate($value);
+        HookConfigValidator::validate(HookSeam::GRANT, $value);
     }
 
     /**
@@ -104,13 +107,27 @@ final class GrantHookConfigValidatorTest extends TestCase
      */
     public function testEachEntryIsCheckedAgainstThoseSeen(): void
     {
-        $seen = GrantHookConfigValidator::entry(0, RecordingGrantHook::class, []);
+        $seen = HookConfigValidator::entry(HookSeam::GRANT, 0, RecordingGrantHook::class, []);
 
         self::assertSame([\strtolower(RecordingGrantHook::class) => true], $seen);
         self::assertSame(
             ['authorization.grant_hooks.1', 'duplicate', 'a class listed once', 'string'],
-            self::refusedSetting(static fn (): array => GrantHookConfigValidator::entry(1, '\\' . \strtoupper(RecordingGrantHook::class), $seen)),
+            self::refusedSetting(static fn (): array => HookConfigValidator::entry(HookSeam::GRANT, 1, '\\' . \strtoupper(RecordingGrantHook::class), $seen)),
         );
-        self::assertSame('invalid_type', self::refusedSetting(static fn (): array => GrantHookConfigValidator::validate('x'))[1]);
+        self::assertSame('invalid_type', self::refusedSetting(static fn (): array => HookConfigValidator::validate(HookSeam::GRANT, 'x'))[1]);
+    }
+
+    /**
+     * The removal hooks are validated against their own contract and key, so a
+     * grant hook listed there is refused.
+     *
+     * @return void
+     */
+    public function testTheRemovalHooksAreValidatedAgainstTheirContract(): void
+    {
+        self::assertSame([RecordingRemovalHook::class], HookConfigValidator::validate(HookSeam::REMOVAL, [RecordingRemovalHook::class]));
+        $refused = self::refusedSetting(static fn (): array => HookConfigValidator::validate(HookSeam::REMOVAL, [RecordingGrantHook::class]));
+
+        self::assertSame('authorization.removal_hooks.0', $refused[0]);
     }
 }

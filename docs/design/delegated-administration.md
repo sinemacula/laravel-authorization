@@ -314,9 +314,11 @@ administration never grants anything it cannot justify.
     its hook, is thrown as `TransactionConflictException`. A hook only vetoes and never replaces a decision here: a call
     it lets go on is still decided, and refused when it should be. While a hook runs every service refuses
     (`GrantHookRecursionException`), and a widening grant made inside another operation's work is refused
-    (`NestedGrantException`). See [Grant scope](grant-scope.md). A trusted call keeps its cost: with no hook configured
-    it runs once, with no pins, no extra lock and no retry; with one, it is tried again only for that coverage conflict,
-    and only when it opened the transaction.
+    (`NestedGrantException`). The removal hooks run at the same point, after the grant hooks, for every live grant a
+    revocation, a sync, a narrowing grant or `revokeAll()` takes away or narrows, with the same coverage check against
+    the set they saw (`Hooks\RemovalPhase`). See [Grant scope](grant-scope.md). A trusted call keeps its cost: with no
+    hook configured it runs once, with no pins, no extra lock and no retry; with one, it is tried again only for that
+    coverage conflict, and only when it opened the transaction.
 
 14. **Guardrails.** Guardrail changes always take an acting context and run under the concurrency protocol: the actor's
     authority, the policy's row and the guardrails of the scope and of the scopes above it are locked and pinned before

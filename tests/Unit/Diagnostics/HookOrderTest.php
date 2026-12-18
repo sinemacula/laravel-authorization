@@ -8,7 +8,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SineMacula\Laravel\Authorization\Diagnostics\CurrentBinding;
 use SineMacula\Laravel\Authorization\Diagnostics\Enums\Origin;
-use SineMacula\Laravel\Authorization\Diagnostics\GrantHookOrder;
+use SineMacula\Laravel\Authorization\Diagnostics\HookOrder;
 use SineMacula\Laravel\Authorization\Diagnostics\SeamRow;
 
 /**
@@ -19,8 +19,8 @@ use SineMacula\Laravel\Authorization\Diagnostics\SeamRow;
  *
  * @internal
  */
-#[CoversClass(GrantHookOrder::class)]
-final class GrantHookOrderTest extends TestCase
+#[CoversClass(HookOrder::class)]
+final class HookOrderTest extends TestCase
 {
     /**
      * The hooks listed run first, in order, each by its class name or, when the
@@ -30,7 +30,7 @@ final class GrantHookOrderTest extends TestCase
      */
     public function testTheListedHooksRunBeforeTheBoundHook(): void
     {
-        $hooks = GrantHookOrder::of(['App\FirstHook', 'not a class name'], self::bound(Origin::LATER_BINDING, ['App\BoundHook']));
+        $hooks = HookOrder::of(['App\FirstHook', 'not a class name'], self::bound(Origin::LATER_BINDING, ['App\BoundHook']));
 
         self::assertSame([
             [1, 'configured', 'App\FirstHook', 'string', true],
@@ -48,11 +48,11 @@ final class GrantHookOrderTest extends TestCase
      */
     public function testThePackageDefaultRunsNoHook(): void
     {
-        $hooks = GrantHookOrder::of('not a list', self::bound(Origin::PACKAGE_DEFAULT, ['Default']));
+        $hooks = HookOrder::of('not a list', self::bound(Origin::PACKAGE_DEFAULT, ['Default']));
 
         self::assertCount(1, $hooks);
         self::assertFalse($hooks[0]['runs']);
-        self::assertFalse(GrantHookOrder::of([], self::bound(Origin::UNBOUND, []))[0]['runs']);
+        self::assertFalse(HookOrder::of([], self::bound(Origin::UNBOUND, []))[0]['runs']);
     }
 
     /**

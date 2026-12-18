@@ -7,13 +7,11 @@ namespace SineMacula\Laravel\Authorization\Registrars;
 use Illuminate\Container\Container as BaseContainer;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Foundation\Application as FoundationApplication;
-use SineMacula\Laravel\Authorization\Contracts\GrantHook;
 use SineMacula\Laravel\Authorization\Diagnostics\BindingRegistry;
 use SineMacula\Laravel\Authorization\Diagnostics\ContainerState;
 use SineMacula\Laravel\Authorization\Diagnostics\CurrentBinding;
 use SineMacula\Laravel\Authorization\Diagnostics\SeamRecord;
-use SineMacula\Laravel\Authorization\Hooks\GrantHooks;
-use SineMacula\Laravel\Authorization\Hooks\ListedGrantHooks;
+use SineMacula\Laravel\Authorization\Enums\HookSeam;
 use SineMacula\Laravel\Authorization\Support\ClassName;
 
 /**
@@ -215,8 +213,9 @@ final readonly class SeamBindings
     }
 
     /**
-     * Bind the composite holding no hook as the grant hook's default, and, when
-     * the configuration lists hooks, extend the contract so they run before
+     * Bind the composite holding no hook as the default of the seam's hook
+     * contract, the grant hook's or the removal hook's, and, when the
+     * configuration lists hooks, extend the contract so they run before
      * whatever it resolves to.
      *
      * Laravel applies the extender each time it builds the contract, so the
@@ -228,20 +227,21 @@ final readonly class SeamBindings
      * after receives the wrapped hook. Laravel applies an extender to an
      * instance the container already holds once, at once, and to none it is
      * handed later, so the grant service wraps the hook it calls again, which a
-     * hook already wrapped is not (see `WideningPhase`). With no hook listed,
-     * or a value that lists none, no extender is registered.
+     * hook already wrapped is not (see `Hooks\HookRunner::bound()`). With no
+     * hook listed, or a value that lists none, no extender is registered.
      *
      * Registering builds none of the listed hooks: the wrapped hook builds them
      * at its first use. It resolves the bound hook only when that was resolved
      * before and something watches the contract with `rebinding()` or
      * `refresh()`, as Laravel then hands the watcher the wrapped hook.
      *
+     * @param  \SineMacula\Laravel\Authorization\Enums\HookSeam  $seam
      * @return void
      */
-    public function bindGrantHooks(): void
+    public function bindHooks(HookSeam $seam): void
     {
-        $record = $this->bindDefault(GrantHook::class, GrantHooks::class);
-        $hooks  = $this->app['config']->get('authorization.grant_hooks', []);
+        $record = $this->bindDefault($seam->contract(), $seam->composite());
+        $hooks  = $this->app['config']->get($seam->key(), []);
 
         // A value that is not a list of hooks is refused as the application
         // boots, so none is listed until then.
@@ -250,15 +250,15 @@ final readonly class SeamBindings
         }
 
         if ($this->later === null) {
-            $this->extendGrantHooks($record);
+            $this->extendHooks($seam, $record);
 
             return;
         }
 
-        $position = \count(ContainerState::extenders($this->app, GrantHook::class));
+        $position = \count(ContainerState::extenders($this->app, $seam->contract()));
 
-        $this->later->later(function () use ($record, $position): void {
-            $this->extendGrantHooks($record, $position);
+        $this->later->later(function () use ($seam, $record, $position): void {
+            $this->extendHooks($seam, $record, $position);
         });
     }
 
@@ -449,7 +449,7 @@ final readonly class SeamBindings
     }
 
     /**
-     * Extend the grant hook so the hooks the configuration lists run before
+     * Extend the seam's hook so the hooks the configuration lists run before
      * whatever it resolves to, recording the decorator that replaced an
      * instance held, with that instance, and, given where the package
      * registered its extender among the contract's, place it there, before any
@@ -460,23 +460,25 @@ final readonly class SeamBindings
      * wrapped too, as the application boots; the grant service wraps the hook
      * it calls again anyway, so the configured hooks ran before it either way.
      *
+     * @param  \SineMacula\Laravel\Authorization\Enums\HookSeam  $seam
      * @param  \SineMacula\Laravel\Authorization\Diagnostics\SeamRecord  $record
      * @param  int|null  $position
      * @return void
      */
-    private function extendGrantHooks(SeamRecord $record, ?int $position = null): void
+    private function extendHooks(HookSeam $seam, SeamRecord $record, ?int $position = null): void
     {
-        $held = ContainerState::instance($this->app, GrantHook::class);
+        $contract = $seam->contract();
+        $held     = ContainerState::instance($this->app, $contract);
 
-        $this->app->extend(GrantHook::class, ListedGrantHooks::around(...));
+        $this->app->extend($contract, $seam->extender());
 
         // Laravel applies the extender at once to an instance it holds and
         // keeps no trace of it, so the decorator that replaced the instance is
         // recorded, for the report to tell it from a later binding.
-        $wrapper = ContainerState::instance($this->app, GrantHook::class);
+        $wrapper = ContainerState::instance($this->app, $contract);
 
         if ($held === null && $position !== null) {
-            $this->placeLastExtender(GrantHook::class, $position);
+            $this->placeLastExtender($contract, $position);
         }
 
         if ($wrapper === $held) {

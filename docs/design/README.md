@@ -90,7 +90,7 @@ The notes are:
   tenant or within it, what counts as a grant, why no answer is membership or authorisation, why it is a trusted service
   returning only the status or the grantees, and the grant hooks: which grants widen an identity's scope, the veto-only
   contract and its ordered composite, the run before the package's first lock with the coverage check and retry, the
-  recursion guard and nested calls.
+  recursion guard and nested calls; and the removal hooks, called for every live grant a call takes away or narrows.
 - `explanations.md`: explain mode, the switch on the one decision path that leaves every everyday check as it was, the
   evidence it records (each condition test with its typed outcome, the unresolved references, where each grant that
   allowed a check came from, and what the check asked), the `Explanation` projection, its causes and the stages it

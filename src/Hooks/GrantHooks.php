@@ -6,8 +6,9 @@ namespace SineMacula\Laravel\Authorization\Hooks;
 
 use Illuminate\Contracts\Container\Container;
 use SineMacula\Laravel\Authorization\Config\ConfigValue;
-use SineMacula\Laravel\Authorization\Config\GrantHookConfigValidator;
+use SineMacula\Laravel\Authorization\Config\HookConfigValidator;
 use SineMacula\Laravel\Authorization\Contracts\GrantHook;
+use SineMacula\Laravel\Authorization\Enums\HookSeam;
 
 /**
  * The ordered composite of grant hooks, and, holding none, the package's
@@ -51,7 +52,7 @@ final readonly class GrantHooks implements GrantHook
      */
     public static function fromConfig(Container $container): self
     {
-        $classes = GrantHookConfigValidator::validate(ConfigValue::get('grant_hooks', []));
+        $classes = HookConfigValidator::validate(HookSeam::GRANT, ConfigValue::get(HookSeam::GRANT->value, []));
 
         /** @var list<\SineMacula\Laravel\Authorization\Contracts\GrantHook> $hooks */
         $hooks = \array_map(static fn (string $class): object => $container->make($class), $classes);

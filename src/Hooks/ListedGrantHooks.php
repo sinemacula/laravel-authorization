@@ -23,11 +23,7 @@ use SineMacula\Laravel\Authorization\Contracts\GrantHook;
  * decorators are nested in it, as when an extender registered after the
  * package's decorates the wrapped hook and the grant service wraps the
  * decoration again: a decorator called while another runs its hook for the same
- * widening calls its own hook alone. The decorators share which widenings they
- * are running their hook for, as nothing else reaches every one of them: a
- * widening is held only while a decorator runs its hook for it, weakly, and let
- * go once the hook returns or throws, so nothing is kept from one call to the
- * next, a call tried again with the same widening included.
+ * widening calls its own hook alone (see `HookRunner::listedFirst()`).
  *
  * The listed hooks are built from the container that wrapped the hook, at the
  * decorator's first use, never when it is made, so wrapping an instance while
@@ -37,16 +33,11 @@ use SineMacula\Laravel\Authorization\Contracts\GrantHook;
  * or bound with `bind()`, and kept with it when it is a singleton or an
  * instance.
  *
- * @managed-static
- *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
  */
 final class ListedGrantHooks implements GrantHook
 {
-    /** @var \WeakMap<\SineMacula\Laravel\Authorization\Hooks\GrantWidening, true>|null The widenings a decorator is running its hook for, once the listed hooks have run. */
-    private static ?\WeakMap $running = null;
-
     /** @var \SineMacula\Laravel\Authorization\Hooks\GrantHooks|null The listed hooks, once built. */
     private ?GrantHooks $listed = null;
 
@@ -100,29 +91,19 @@ final class ListedGrantHooks implements GrantHook
      *
      * @param  \SineMacula\Laravel\Authorization\Hooks\GrantWidening  $widening
      * @return void
-     *
-     * @throws \Throwable
      */
     #[\Override]
     public function beforeWidening(GrantWidening $widening): void
     {
-        $running = self::$running ??= new \WeakMap;
-
-        if (isset($running[$widening])) {
-            $this->hook->beforeWidening($widening);
-
-            return;
-        }
-
-        $this->listed ??= GrantHooks::fromConfig($this->container);
-        $this->listed->beforeWidening($widening);
-
-        $running[$widening] = true;
-
-        try {
-            $this->hook->beforeWidening($widening);
-        } finally {
-            unset($running[$widening]);
-        }
+        HookRunner::listedFirst(
+            $widening,
+            function () use ($widening): void {
+                $this->listed ??= GrantHooks::fromConfig($this->container);
+                $this->listed->beforeWidening($widening);
+            },
+            function () use ($widening): void {
+                $this->hook->beforeWidening($widening);
+            },
+        );
     }
 }

@@ -22,6 +22,7 @@ use SineMacula\Laravel\Authorization\Administration\ActingContext;
 use SineMacula\Laravel\Authorization\Administration\OperationResource;
 use SineMacula\Laravel\Authorization\Cache\ResolutionCache;
 use SineMacula\Laravel\Authorization\Contracts\GrantHook;
+use SineMacula\Laravel\Authorization\Contracts\GrantRemovalHook;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
 use SineMacula\Laravel\Authorization\Enums\GranteeKind;
 use SineMacula\Laravel\Authorization\Enums\GrantOutcome;
@@ -105,6 +106,8 @@ use Tests\Feature\Stubs\StubSecondGrantee;
 use Tests\Feature\Stubs\StubTenant;
 use Tests\Feature\Stubs\StubTenantTree;
 use Tests\Fixtures\GrantHooks\RefusingGrantHook;
+use Tests\Fixtures\RemovalHooks\RecordingRemovalHook;
+use Tests\Fixtures\RemovalHooks\RefusingRemovalHook;
 use Tests\TestCase;
 
 /**
@@ -3467,7 +3470,7 @@ final class GrantServiceTest extends TestCase
 
         self::service()->grantPermission($user, Permission::query()->create(['name' => 'billing:refund']));
 
-        $raced   = self::raceOnQuery('/^select expires_at, include_subtree from authorizable_permissions/', $revoke);
+        $raced   = self::raceOnQuery('/^select permission_id as target_id, expires_at, include_subtree from authorizable_permissions/', $revoke);
         $refusal = self::refusalOf(static fn (): GrantOutcome => self::service()->grantPermission($user, 'billing:refund', Carbon::now()->addDay(), actor: $admin));
 
         self::assertInstanceOf(AuthorizationException::class, $refusal);
@@ -3519,7 +3522,7 @@ final class GrantServiceTest extends TestCase
 
         self::service()->grantPermission($user, self::permission('billing:refund'));
 
-        $raced   = self::raceOnQuery('/^select distinct permission_id from authorizable_permissions/', $revoke);
+        $raced   = self::raceOnQuery('/^select permission_id from authorizable_permissions/', $revoke);
         $refusal = self::refusalOf(static fn (): SyncResult => self::service()->syncPermissions($user, ['billing:refund'], actor: $actor));
 
         self::assertInstanceOf(AuthorizationException::class, $refusal);
@@ -4062,6 +4065,7 @@ final class GrantServiceTest extends TestCase
             'detachPolicy'     => static fn () => $service->detachPolicy($user, $policy),
             'syncPolicies'     => static fn () => $service->syncPolicies($user, [$policy]),
             'revokeAll'        => static fn () => $service->revokeAll($user),
+            'revokeOrphaned'   => static fn () => $service->revokeOrphaned(Reference::of($user)),
         ]);
     }
 
@@ -4111,6 +4115,169 @@ final class GrantServiceTest extends TestCase
 
         self::assertSame(DecisionReason::ADMINISTRATION_GRANTEE, $refusal->getReason());
         self::assertSame([$people->id], self::service()->syncRoles(self::user(), [$people])->granted);
+    }
+
+    /**
+     * The removal hook is handed the live grant each call takes away or
+     * narrows, and nothing for a call that takes nothing live: a revocation, a
+     * sync's drop and narrowed reach, a grant that shortens a held one, and
+     * revoking everything; the pruner's orphan revocation runs no hook.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testTheRemovalHookIsHandedEveryLiveGrantTakenAway(): void
+    {
+        $user   = self::user();
+        $tenant = new Reference('tenant', 'acct1');
+        $kept   = self::role('kept');
+        $gone   = self::role('gone');
+        $short  = self::role('short');
+        $hook   = new RecordingRemovalHook;
+
+        self::service()->grantRole($user, $kept, tenant: $tenant);
+        self::service()->grantRole($user, $gone, tenant: $tenant);
+        self::service()->grantRole($user, $short);
+
+        $this->app?->instance(GrantRemovalHook::class, $hook);
+
+        self::assertSame(0, self::service()->revokeRole($user, self::role('unheld')));
+
+        self::service()->syncRoles($user, [RoleReach::of($kept, includeSubtree: false)], tenant: $tenant);
+        self::service()->grantRole($user, $short, Carbon::now('UTC')->addDay());
+        self::service()->grantRole($user, $short, Carbon::now('UTC')->addWeek());
+        self::service()->revokeRole($user, $short);
+        self::service()->revokeAll($user);
+
+        $sync = $hook->changes()[0];
+
+        \sort($sync);
+
+        self::assertSame([
+            ['authorization:role.grant', GrantChanges::key($kept), false],
+            ['authorization:role.revoke', GrantChanges::key($gone), true],
+        ], $sync);
+        self::assertSame([
+            [['authorization:role.grant', GrantChanges::key($short), false]],
+            [['authorization:role.revoke', GrantChanges::key($short), true]],
+            [['authorization:role.revoke', GrantChanges::key($kept), true]],
+        ], \array_slice($hook->changes(), 1));
+
+        self::service()->grantRole($user, $kept);
+        StubGrantee::query()->whereKey('user-1')->toBase()->delete();
+
+        self::assertSame(1, self::service()->revokeOrphaned(Reference::of($user)));
+        self::assertCount(4, $hook->removals);
+    }
+
+    /**
+     * A removal hook that refuses rolls each path back with no event, trusted
+     * and delegated alike.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testARemovalHookRefusalRollsEachPathBack(): void
+    {
+        $user = self::user();
+        $role = self::role('owner');
+
+        self::service()->grantRole($user, $role);
+
+        $this->app?->instance(GrantRemovalHook::class, new RefusingRemovalHook);
+
+        $admin  = self::administrator();
+        $events = self::recordChanges();
+        $calls  = [
+            static fn (): mixed => self::service()->revokeRole($user, $role),
+            static fn (): mixed => self::service()->revokeRole($user, $role, $admin),
+            static fn (): mixed => self::service()->syncRoles($user, []),
+            static fn (): mixed => self::service()->grantRole($user, $role, Carbon::now('UTC')->addDay()),
+            static fn (): mixed => self::service()->revokeAll($user),
+            static fn (): mixed => self::service()->revokeAll($user, $admin),
+        ];
+
+        foreach ($calls as $index => $call) {
+            try {
+                $call();
+
+                self::fail("Call {$index} was made.");
+            } catch (GrantRefusedException) {
+                self::assertSame(['owner'], self::heldRoleNames($user), (string) $index);
+            }
+        }
+
+        self::assertSame([], $events->getArrayCopy());
+    }
+
+    /**
+     * A call reads the rows it removes under a lock and removes only those: a
+     * revocation's and a sync's rows are locked before they are deleted, and
+     * revoking everything keeps a grant written after its read.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testARemovalTakesOnlyTheRowsItReadUnderALock(): void
+    {
+        $user  = self::user();
+        $first = self::role('first');
+        $later = self::role('later');
+
+        self::service()->grantRole($user, $first);
+
+        $locks = $this->recordRowLocks();
+
+        self::service()->revokeRole($user, $first);
+
+        self::assertSame(['authorizable_roles'], \array_column($locks->getArrayCopy(), 0));
+
+        self::service()->grantRole($user, $first);
+
+        $locks->exchangeArray([]);
+
+        self::service()->syncRoles($user, []);
+
+        self::assertSame(['authorizable_roles'], \array_column($locks->getArrayCopy(), 0));
+
+        self::service()->grantRole($user, $first);
+
+        self::raceOnQuery('/^select role_id as target_id, tenant_type/', static function () use ($user, $later): void {
+            GrantChanges::table(GrantTarget::ROLE, Reference::of($user), null, GrantScope::platform())->grant(GrantChanges::key($later), null);
+        });
+
+        self::assertSame(1, self::service()->revokeAll($user));
+        self::assertSame(['later'], self::heldRoleNames($user));
+    }
+
+    /**
+     * A grant that narrows a row written after the removal hooks' check, which
+     * no hook saw, conflicts and is tried again with the hook.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testANarrowingOfARowWrittenMeanwhileIsTriedAgainWithTheRemovalHook(): void
+    {
+        $this->useAnAuthorizationConnection();
+
+        $user = self::user();
+        $role = self::role('owner');
+        $hook = new RecordingRemovalHook;
+
+        $this->app?->instance(GrantRemovalHook::class, $hook);
+
+        self::raceOnQuery('/^select role_id as target_id, expires_at, include_subtree from authorizable_roles/', static function () use ($user, $role): void {
+            GrantChanges::table(GrantTarget::ROLE, Reference::of($user), null, GrantScope::platform())->grant(GrantChanges::key($role), null);
+        }, 2);
+
+        self::service()->grantRole($user, $role, Carbon::now('UTC')->addDay());
+
+        self::assertSame([[['authorization:role.grant', GrantChanges::key($role), false]]], $hook->changes());
     }
 
     /**

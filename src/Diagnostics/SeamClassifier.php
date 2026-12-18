@@ -6,10 +6,9 @@ namespace SineMacula\Laravel\Authorization\Diagnostics;
 
 use Illuminate\Container\Container as IlluminateContainer;
 use Illuminate\Contracts\Container\Container;
-use SineMacula\Laravel\Authorization\Config\GrantHookConfigValidator;
 use SineMacula\Laravel\Authorization\Diagnostics\Enums\Lifetime;
 use SineMacula\Laravel\Authorization\Diagnostics\Enums\Origin;
-use SineMacula\Laravel\Authorization\Hooks\ListedGrantHooks;
+use SineMacula\Laravel\Authorization\Enums\HookSeam;
 
 /**
  * Tell where each seam's binding came from without building it.
@@ -56,8 +55,8 @@ use SineMacula\Laravel\Authorization\Hooks\ListedGrantHooks;
  */
 final readonly class SeamClassifier
 {
-    /** @var string How the configured grant hooks applied to the instance held as the application booted are shown among the extenders. */
-    public const string APPLIED = GrantHookConfigValidator::KEY . ' (applied to the held instance)';
+    /** @var string How the configured hooks applied to the instance held as the application booted are shown among the extenders, after the config key. */
+    public const string APPLIED = ' (applied to the held instance)';
 
     /**
      * Create a new classifier.
@@ -127,7 +126,7 @@ final readonly class SeamClassifier
             classes: $classes,
             factory: $classes === [] && $origin->isOthers() && $binding->concrete !== null ? $this->location($binding->concrete) : null,
             lifetime: $this->lifetime($contract, $origin, $binding, $record, $declaration),
-            extenders: $record !== null && $record->unwrap($binding->instance) !== $binding->instance ? [self::APPLIED, ...$extenders] : $extenders,
+            extenders: $record !== null && $record->unwrap($binding->instance) !== $binding->instance ? [self::applied($contract), ...$extenders] : $extenders,
             binding: $binding,
             record: $record,
             declaration: $declaration,
@@ -316,6 +315,18 @@ final readonly class SeamClassifier
     }
 
     /**
+     * Return how the configured hooks applied to the instance held as the
+     * application booted are shown among the contract's extenders.
+     *
+     * @param  string  $contract
+     * @return string
+     */
+    private static function applied(string $contract): string
+    {
+        return (HookSeam::forContract($contract)?->key() ?? $contract) . self::APPLIED;
+    }
+
+    /**
      * Return how an extender is shown: the package's, which runs the hooks the
      * configuration lists, by that setting; any other by where it is written.
      *
@@ -326,8 +337,10 @@ final readonly class SeamClassifier
     {
         $closure = new \ReflectionFunction($extender);
 
-        if ($closure->getClosureScopeClass()?->getName() === ListedGrantHooks::class && $closure->getName() === 'around') {
-            return GrantHookConfigValidator::KEY;
+        foreach (HookSeam::cases() as $seam) {
+            if ($closure->getClosureScopeClass()?->getName() === $seam->decorator() && $closure->getName() === 'around') {
+                return $seam->key();
+            }
         }
 
         return $this->location($extender);

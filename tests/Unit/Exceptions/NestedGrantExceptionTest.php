@@ -36,4 +36,14 @@ final class NestedGrantExceptionTest extends TestCase
             $exception->getMessage(),
         );
     }
+
+    /**
+     * The removal's exception names a grant taken away or narrowed.
+     *
+     * @return void
+     */
+    public function testTheRemovalMessageNamesTheRemoval(): void
+    {
+        self::assertStringStartsWith('A grant that is taken away or narrowed cannot be made inside another management call', NestedGrantException::removal()->getMessage());
+    }
 }

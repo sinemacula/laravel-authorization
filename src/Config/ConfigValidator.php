@@ -11,6 +11,7 @@ use SineMacula\Laravel\Authorization\Contracts\RoleProvider;
 use SineMacula\Laravel\Authorization\Diagnostics\ConfigFindings;
 use SineMacula\Laravel\Authorization\Diagnostics\Enums\IssueCode;
 use SineMacula\Laravel\Authorization\Diagnostics\StructuralCheck;
+use SineMacula\Laravel\Authorization\Enums\HookSeam;
 use SineMacula\Laravel\Authorization\Exceptions\InvalidAuthorizationConfigException;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Policy;
@@ -49,6 +50,7 @@ final class ConfigValidator
         'policies', 'query_scoping', 'bulk', 'context', 'attributes', 'subject_resolver', 'tenant_tree', 'identity_directory',
         'application_access', 'resource_tenant_resolver', 'requirement_checker', 'session', 'cache', 'hierarchy', 'rank',
         'administration', 'reviews', 'usage', 'break_glass', 'events', 'grant_hooks',
+        'removal_hooks',
     ];
 
     /** @var array<string, class-string<\Illuminate\Database\Eloquent\Model>> The package model each `models.*` key must be or extend. */
@@ -103,7 +105,8 @@ final class ConfigValidator
         NamedEntryConfigValidator::queueConnection(\is_array($usage) ? ConfigBlock::entry($usage, 'connection', null) : null, $container);
         BreakGlassConfigValidator::validate($given('break_glass'));
         EventConfigValidator::validate($given('events'), $container);
-        GrantHookConfigValidator::validate($given('grant_hooks'));
+        HookConfigValidator::validate(HookSeam::GRANT, $given('grant_hooks'));
+        HookConfigValidator::validate(HookSeam::REMOVAL, $given('removal_hooks'));
     }
 
     /**

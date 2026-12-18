@@ -6,7 +6,8 @@ applies in a tenant, an input to a tenant's admission, and whose grants reach a 
 a move of a tenant widens or carries. This note explains the identity directory that says whose grants count, the shared
 reader of grant roots, `GrantScopeQuery::forIdentity()`, `GrantScopeQuery::hasGrantIn()`, `granteesReaching()` and
 `granteesWithin()`, and why none is membership or authorisation. It then explains the grant hooks that build on them:
-which grants widen an identity's scope, the hook contract and its binding, and where the hook runs in a grant call.
+which grants widen an identity's scope, the hook contract and its binding, and where the hook runs in a grant call;
+and the removal hooks beside them, called for the grants a call takes away or narrows.
 
 ## Invariants
 
@@ -98,7 +99,7 @@ which grants widen an identity's scope, the hook contract and its binding, and w
     target, tenant, application, reach, expiry and reasons, the reasons of the call once each, and when the proposal was
     observed. Exactly one hook is bound: by default `Hooks\GrantHooks` holding no hook, or the hook a sibling package or
     the application binds on the contract. The classes `authorization.grant_hooks` lists, validated at boot
-    (`Config\GrantHookConfigValidator`), run before whichever hook is bound, in order, stopped by the first that throws.
+    (`Config\HookConfigValidator`), run before whichever hook is bound, in order, stopped by the first that throws.
     With none listed, and the default bound, nothing is classified. There is no runtime registrar. When hooks are
     listed, the package extends the contract with Laravel's `extend()` as the application boots, so whatever it resolves
     to is wrapped in `Hooks\ListedGrantHooks`: the listed hooks first, then the bound hook, any of which may refuse.
@@ -107,7 +108,7 @@ which grants widen an identity's scope, the hook contract and its binding, and w
     scoped closure naming the contract by its return type, or a deferred provider, is wrapped, and so is the default,
     which holds none of the listed hooks, so none runs twice. An extender registered before the package's decorates the
     bound hook before it is wrapped; one registered after receives the wrapped hook. Laravel applies no extender to an
-    instance it is handed later, so `Hooks\WideningPhase` wraps the hook it calls as well, with
+    instance it is handed later, so `Hooks\HookRunner::bound()` wraps the hook it calls as well, with
     `ListedGrantHooks::wrap()`, which leaves a wrapped hook as it is: a hook bound with `instance()` after the
     application boots, or bound in any way after an instance the package wrapped as the application booted, runs after
     the listed hooks too. A decorator called while another runs its hook for the same widening calls its own hook alone,
@@ -203,6 +204,31 @@ which grants widen an identity's scope, the hook contract and its binding, and w
     `UnexpectedValueException`, and a subtree query that fails as it runs is thrown as its `QueryException` once
     `granteesWithin()`'s savepoint has rolled back, never answered as an empty list.
 
+18. **Removal hooks.** `Contracts\GrantRemovalHook::beforeRemoval(GrantRemoval $removal)` is called with every live
+    grant a call takes away or narrows: a revocation, a sync's dropped grants and the kept ones whose reach it narrows,
+    a grant again that shortens a live grant's expiry or narrows its reach, and `revokeAll()`, a grantee's deletion
+    included. `Hooks\GrantRemoval` carries the operation, its client and the grantee as named, never resolved to an
+    identity, so a grantee no identity resolves for is never kept from losing its grants; each `Hooks\RemovedGrant`
+    names the action, the target, the tenant, the application, the terms `held` and the terms `kept`, null when taken
+    away. Its binding mirrors the grant hook's (`Enums\HookSeam::REMOVAL`): the default `Hooks\GrantRemovalHooks`
+    holding none, `authorization.removal_hooks` run first through `Hooks\ListedGrantRemovalHooks`, the shared parts in
+    `Hooks\HookRunner`, and with none listed and the default bound nothing is read. `Hooks\RemovalPhase` is the one
+    call point, after `WideningPhase` in a call with both, before any lock, with the same recursion guard, nesting
+    refusal and in-place retry rule (invariants 13 and 15). After every other lock, `assertCovers()` reads the changes
+    again under a row lock (`GrantTable::liveRow()`, `liveRows()` and `grantsInEveryScope()`), every candidate row
+    expired or not, so none is re-armed before the write, and unless they are exactly the set the hook saw, compared by
+    `RemovedGrant::key()`, throws `DependencyChangedException::removal()`, tried again as a widening conflict is: a
+    hook's rule need not hold for part of what it allowed. PostgreSQL's read committed does not hold back an insert,
+    so every delete is limited to rows read under the lock (`GrantChanges::revocations()` and `SyncPlan::heldUnderLock()`
+    read them locked, `revokeEverywhere()` deletes exactly what `readEverywhere()` read), and a write that finds a row
+    written after the check and narrows it throws the same conflict (`RemovalPhase::narrowing()` and `assertWrote()`,
+    from the row as the write found it). Not handed: expired
+    grants and the expiry sweep, break-glass ends, a deleted role's, permission's or policy's grants, which go by the
+    database's cascade, definition changes, and `GrantService::revokeOrphaned()`, the pruner's revocation of a grantee
+    that no longer exists. The application's invariant is the application's to serialise: every hook keeping one locks
+    the same row of its own, then reads the holders with a locking read, which MySQL needs since the call's earlier
+    reads fixed its snapshot.
+
 ## Success Path
 
 `forIdentity(Reference::of($person), $account)` asks the directory for the person's principals and gets a complete
@@ -251,6 +277,11 @@ it again first; it is still covered, so the role is granted and `RoleAssigned` i
   thrown as `TransactionConflictException` instead.
 - **A hook that calls a service.** Refused with `GrantHookRecursionException`; the guard is lifted when the hook
   returns or throws.
+- **A grant a removal hook saw changes before the locks.** The changes read under the lock differ from the set the hook
+  saw, the try is a conflict, and the retry runs the hook on the grant as it now stands; inside the application's
+  transaction the conflict is thrown as `TransactionConflictException` instead.
+- **A grantee deleted outside a transaction.** A removal hook's refusal is thrown from `delete()` after the row is gone,
+  so its grants stay until the pruner revokes them, without the hook.
 - **An unresolvable identity.** Refused with `UnresolvableRecipientException` when a grant is evaluated; a grant held
   unchanged needs no identity.
 - **No hook configured.** Nothing is proposed, classified or checked, so a call costs what it did before.
@@ -279,7 +310,11 @@ it again first; it is still covered, so the role is granted and `RoleAssigned` i
 - `Services\GrantService::grant()`, `sync()` and `plan()`, `Services\Support\SyncPlan` and
   `Services\BreakGlassService::activate()` -- the placement.
 - `Exceptions\GrantRefusedException`, `GrantHookRecursionException`, `NestedGrantException` and
-  `UnresolvableRecipientException`; `Config\GrantHookConfigValidator`.
+  `UnresolvableRecipientException`; `Config\HookConfigValidator`.
+- `Contracts\GrantRemovalHook`, `Hooks\GrantRemovalHooks`, `Hooks\ListedGrantRemovalHooks`, `Hooks\GrantRemoval`,
+  `Hooks\RemovedGrant`, `Hooks\GrantTerms`, `Hooks\RemovalPhase`, `Hooks\HookRunner` and `Enums\HookSeam` -- the
+  removal hooks, their call point and what the two seams share; `Services\GrantService::revoke()`, `grant()`, `sync()`,
+  `revokeAll()` and `revokeOrphaned()` -- their placement.
 
 ## Authoritative Tests
 
@@ -320,7 +355,7 @@ it again first; it is still covered, so the role is granted and `RoleAssigned` i
 - `Feature\MigrateSpatieCommandTest` -- the Spatie import's grants each made once its catalogue has committed.
 - `Feature\Services\GrantTableTest` and `Feature\Administration\DependencyPinsTest` -- the grantee's rows read under a
   lock, and the coverage check's locks last in the lock order.
-- `Feature\Hooks\GrantHooksTest`, `Unit\Config\GrantHookConfigValidatorTest` and `Feature\OperationScopeTest` -- the
+- `Feature\Hooks\GrantHooksTest`, `Unit\Config\HookConfigValidatorTest` and `Feature\OperationScopeTest` -- the
   composite's order and stop, its validation, the guard and the trusted retry.
 - `Unit\Support\OperationTest`, `Unit\Support\RequestClientTest`, `Unit\Hooks\GrantWideningTest`,
   `Feature\OperationScopeTest` and `GrantServiceTest::testTheHookAloneIsHandedTheRequestsClient` -- the client read
@@ -334,6 +369,14 @@ it again first; it is still covered, so the role is granted and `RoleAssigned` i
   and nothing wrapped twice. `Feature\Hooks\WideningPhaseTest` -- the grant service running the listed hooks before an
   instance bound after registration and a hook bound after a wrapped instance. `Feature\Registrars\SeamBindingsTest` --
   the default bound with no hook, and the extender registered only when hooks are listed.
+
+- `Feature\Hooks\RemovalPhaseTest`, `Feature\Hooks\GrantRemovalHooksTest` and `Unit\Hooks\RemovedGrantTest` -- the
+  removal hook handed each path's live changes, none for a role grantee, an expired or unheld grant or an orphan, a veto
+  rolling back with no event, a deletion rolled back inside a transaction, the recursion guard and nesting, a held row
+  changed meanwhile tried again with the hook, trusted and delegated, or thrown inside the application's transaction,
+  and the composite, the listed hooks and the binding. `Integration\RemovalHooks\ConcurrentRevocationTest` -- on
+  MySQL and PostgreSQL, a hook's lock holding back a second revocation's, and a revocation committed meanwhile counted
+  by the hook's locking read.
 
 ## Change Triggers
 
@@ -349,3 +392,5 @@ it again first; it is still covered, so the role is granted and `RoleAssigned` i
   breaks invariants 10 and 11.
 - Letting a hook change the grant, or a service run while a hook does, breaks invariant 13.
 - Calling a hook after the package's first lock, or skipping the coverage check, breaks invariant 14.
+- Calling a removal hook after the package's first lock, handing it less than every live grant a covered path takes
+  away or narrows, or accepting final changes other than those it saw, breaks invariant 18.

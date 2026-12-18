@@ -158,7 +158,7 @@ Authorization::for($user)->can('posts:delete', 'posts/42'); // false off the net
 | [Boundaries, guardrails and session caps](docs/guides/caps.md)                | Permission boundaries, guardrails, session caps and machines                             |
 | [Separation of duties](docs/guides/separation-of-duties.md)                   | Mutually exclusive roles, the conflict report and enforcement                            |
 | [Break-glass](docs/guides/break-glass.md)                                     | Emergency access: settings, activation, surrender, revocation and reporting              |
-| [Delegated administration and grant hooks](docs/guides/administration.md)     | Administration actions, acting contexts, grant hooks, the grant scope query              |
+| [Delegated administration and hooks](docs/guides/administration.md)           | Administration actions, acting contexts, grant and removal hooks, the grant scope query  |
 | [Query scoping](docs/guides/query-scoping.md)                                 | `whereAuthorized()`, declaring a model, what compiles, the model-level scope             |
 | [Access reviews](docs/guides/access-reviews.md)                               | Holders and holdings, expiring grants, paging, exports and usage tracking                |
 | [Preview and explanations](docs/guides/preview-and-explanations.md)           | What another subject may do, and why a check was decided as it was                       |

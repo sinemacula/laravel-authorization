@@ -29,6 +29,7 @@ use SineMacula\Laravel\Authorization\Config\UsageConfigValidator;
 use SineMacula\Laravel\Authorization\Contracts\ActionCatalogue;
 use SineMacula\Laravel\Authorization\Contracts\AuthenticationRequirementChecker;
 use SineMacula\Laravel\Authorization\Contracts\GrantHook;
+use SineMacula\Laravel\Authorization\Contracts\GrantRemovalHook;
 use SineMacula\Laravel\Authorization\Contracts\IdentityDirectory;
 use SineMacula\Laravel\Authorization\Contracts\PermissionProvider;
 use SineMacula\Laravel\Authorization\Contracts\ResourceTenantResolver;
@@ -273,6 +274,7 @@ final class ConfigValidatorTest extends TestCase
         $blocks = [
             'models', 'tables', 'defaults', 'permission_enums', 'permission_providers', 'role_providers', 'gate', 'policies', 'query_scoping', 'bulk', 'context',
             'attributes', 'application_access', 'session', 'cache', 'hierarchy', 'rank', 'administration', 'reviews', 'usage', 'break_glass', 'events', 'grant_hooks',
+            'removal_hooks',
         ];
 
         foreach ($blocks as $key) {
@@ -675,6 +677,15 @@ final class ConfigValidatorTest extends TestCase
             fn () => ConfigValidator::validate($config, $this->container()),
             'authorization.grant_hooks.0',
             'class \'stdClass\' does not implement ' . GrantHook::class . '.',
+        );
+
+        $config['grant_hooks']   = [];
+        $config['removal_hooks'] = [\stdClass::class];
+
+        $this->assertRejected(
+            fn () => ConfigValidator::validate($config, $this->container()),
+            'authorization.removal_hooks.0',
+            'class \'stdClass\' does not implement ' . GrantRemovalHook::class . '.',
         );
     }
 

@@ -9,10 +9,10 @@ use SineMacula\Laravel\Authorization\Diagnostics\Settings\SettingCatalogue;
 use SineMacula\Laravel\Authorization\Diagnostics\Settings\ValueRenderer;
 
 /**
- * The order the grant hooks run in, without building any: the hooks the
- * configuration lists in `authorization.grant_hooks` first, in the order
- * listed, then the hook bound to the contract. The chain stops at the first
- * hook that refuses.
+ * The order the hooks of a seam run in, without building any: the hooks the
+ * configuration lists in `authorization.grant_hooks` or
+ * `authorization.removal_hooks` first, in the order listed, then the hook bound
+ * to the contract. The chain stops at the first hook that refuses.
  *
  * Each hook listed is shown by its class name, or by its type alone when the
  * entry is not one. The bound hook is shown as its seam is (see
@@ -23,7 +23,7 @@ use SineMacula\Laravel\Authorization\Diagnostics\Settings\ValueRenderer;
  *
  * @internal
  */
-final class GrantHookOrder
+final class HookOrder
 {
     /**
      * Return the hooks in the order they run.

@@ -232,7 +232,7 @@ final class GrantTableTest extends TestCase
 
         self::assertSame(1, $admin->revoke([$role->id]));
         self::assertSame(0, $admin->revoke([$role->id]));
-        self::assertEquals([[[$role->id, new GrantScope]], []], self::table()->grantsInEveryScope());
+        self::assertEquals([[[$role->id, new GrantScope, null]], []], self::table()->grantsInEveryScope());
         self::assertEqualsCanonicalizing([null], DB::table('authorizable_roles')->pluck('application')->all());
 
         $mobile->grant($role->id, null);
@@ -480,7 +480,7 @@ final class GrantTableTest extends TestCase
 
         $tenant = new Reference('stub_tenant', 'tenant-a');
 
-        $whole = [[$role->id, new GrantScope($tenant, null, true)], [$role->id, new GrantScope($tenant, 'web', true)], [$role->id, new GrantScope]];
+        $whole = [[$role->id, new GrantScope($tenant, null, true), null], [$role->id, new GrantScope($tenant, 'web', true), null], [$role->id, new GrantScope, null]];
 
         self::assertEqualsCanonicalizing($whole, $grants);
         self::assertEqualsCanonicalizing(
@@ -805,14 +805,20 @@ final class GrantTableTest extends TestCase
 
         \usort($grants, static fn (array $left, array $right): int => $left[0] <=> $right[0]);
 
-        $expected = [[$first->id, new GrantScope], [$second->id, new GrantScope(self::tenant(), null, false)]];
+        $expected = [[$first->id, new GrantScope, null], [$second->id, new GrantScope(self::tenant(), null, false), null]];
 
         \usort($expected, static fn (array $left, array $right): int => $left[0] <=> $right[0]);
 
         self::assertEquals($expected, $grants);
 
-        self::table()->revokeInEveryScope();
+        $later = Role::create(['name' => 'later']);
 
+        self::table()->grant($later->id, null);
+        self::table()->revokeEach($grants);
+        self::table()->revokeEach([]);
+
+        self::assertSame([$later->id], self::table()->held());
+        self::table()->revokeEach([[$later->id, new GrantScope]]);
         self::assertSame([[], []], self::table()->grantsInEveryScope());
         self::assertSame([$first->id], self::table('user-2')->held());
     }
@@ -951,6 +957,60 @@ final class GrantTableTest extends TestCase
         foreach ($locks as [, $bindings]) {
             self::assertContains('user-1', $bindings);
         }
+    }
+
+    /**
+     * The keys held and their reaches are read under a row lock when asked, as
+     * they are read without one, and a reach changed in place reports the reach
+     * it had.
+     *
+     * @return void
+     */
+    public function testTheKeysHeldAndTheirReachesAreReadUnderALockWhenAsked(): void
+    {
+        $role  = Role::create(['name' => 'held']);
+        $table = self::table(tenant: self::tenant());
+
+        $table->grant($role->id, null);
+
+        $locks = $this->recordRowLocks();
+
+        self::assertSame([$role->id], $table->held());
+        self::assertSame([$role->id => true], $table->reaches([$role->id]));
+        self::assertCount(0, $locks);
+
+        self::assertSame([$role->id], $table->held([$role->id], true));
+        self::assertSame([$role->id => true], $table->reaches([$role->id], true));
+        self::assertSame(['authorizable_roles', 'authorizable_roles'], \array_column($locks->getArrayCopy(), 0));
+
+        $change = self::table(tenant: self::tenant(), includeSubtree: false)->rearmWithReach($role->id, null);
+
+        self::assertSame([GrantOutcome::REACH_CHANGED, true], [$change?->outcome, $change?->previousReach]);
+    }
+
+    /**
+     * Every grant in every scope is read with its expiry, under a row lock of
+     * the grantee's rows when asked.
+     *
+     * @return void
+     */
+    public function testEveryScopeIsReadWithItsExpiryAndUnderALockWhenAsked(): void
+    {
+        $role    = Role::create(['name' => 'expiring']);
+        $expires = Carbon::parse(self::NOW)->addDay();
+
+        self::table()->grant($role->id, $expires);
+
+        $locks = $this->recordRowLocks();
+
+        [$grants] = self::table()->grantsInEveryScope();
+
+        self::assertCount(0, $locks);
+        self::assertSame($expires->getTimestamp(), $grants[0][2]?->getTimestamp());
+
+        self::table()->grantsInEveryScope(isLocked: true);
+
+        self::assertSame(['authorizable_roles'], \array_column($locks->getArrayCopy(), 0));
     }
 
     /**
@@ -1212,6 +1272,6 @@ final class GrantTableTest extends TestCase
 
         \usort($grants, static fn (array $left, array $right): int => (string) $left[1]->application <=> (string) $right[1]->application);
 
-        return $grants;
+        return \array_map(static fn (array $grant): array => [$grant[0], $grant[1]], $grants);
     }
 }

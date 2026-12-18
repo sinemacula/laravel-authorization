@@ -25,11 +25,13 @@ use SineMacula\Laravel\Authorization\Diagnostics\PackageState;
 use SineMacula\Laravel\Authorization\Diagnostics\SeamRow;
 use SineMacula\Laravel\Authorization\Diagnostics\Settings\SettingCatalogue;
 use SineMacula\Laravel\Authorization\Diagnostics\Settings\SettingRow;
+use SineMacula\Laravel\Authorization\Hooks\GrantRemovalHooks;
 use Tests\Fixtures\Diagnostics\ExplodingTenantTree;
 use Tests\Fixtures\Diagnostics\Explosions;
 use Tests\Fixtures\Diagnostics\ThrowingContextSource;
 use Tests\Fixtures\GrantHooks\RecordingGrantHook;
 use Tests\Fixtures\GrantHooks\SecondGrantHook;
+use Tests\Fixtures\RemovalHooks\RecordingRemovalHook;
 use Tests\TestCase;
 
 /**
@@ -75,7 +77,7 @@ final class InspectorTest extends TestCase
         $shape  = $report->toArray();
 
         self::assertSame(ReportStatus::PASSED, $report->status);
-        self::assertSame(['version', 'status', 'settings', 'tables', 'seams', 'grant_hooks', 'connection', 'integrations', 'issues'], \array_keys($shape));
+        self::assertSame(['version', 'status', 'settings', 'tables', 'seams', 'grant_hooks', 'removal_hooks', 'connection', 'integrations', 'issues'], \array_keys($shape));
         self::assertSame(1, $shape['version']);
         self::assertSame('passed', $shape['status']);
         self::assertSame([], $shape['issues']);
@@ -255,6 +257,15 @@ final class InspectorTest extends TestCase
         ));
         self::assertSame('package_default', $hooks[2]['origin']);
         self::assertFalse($hooks[2]['runs']);
+
+        \config(['authorization.removal_hooks' => [RecordingRemovalHook::class]]);
+
+        $removal = $this->inspect()->removalHooks;
+
+        self::assertSame([[1, 'configured', RecordingRemovalHook::class], [2, 'bound', GrantRemovalHooks::class]], \array_map(
+            static fn (array $hook): array => [$hook['position'], $hook['source'], $hook['class']],
+            $removal,
+        ));
     }
 
     /**

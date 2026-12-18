@@ -30,6 +30,6 @@ final class GrantHookRecursionExceptionTest extends TestCase
         $exception = new GrantHookRecursionException;
 
         self::assertInstanceOf(\LogicException::class, $exception);
-        self::assertSame('A grant hook may not call a management service of the authorization package; a hook may only refuse the grant by throwing.', $exception->getMessage());
+        self::assertSame('A grant or removal hook may not call a management service of the authorization package; a hook may only refuse by throwing.', $exception->getMessage());
     }
 }

@@ -72,9 +72,10 @@ contract resolves to a binding made after the package registers, then the class 
 made before the package registers, then the package's default. Binding your configured class over a contract follows
 Laravel's rules for any binding: an extender a sibling package registered on the contract is applied to your class, so
 one typed to the sibling's own class fails, and when the contract was already resolved, a callback watching it with
-`rebinding()` or `refresh()` is called, which may resolve your class as the application boots. The grant hook is the one
-exception: hooks only refuse, so when `grant_hooks` lists any, the package extends the contract and the listed hooks run
-before whatever hook it resolves to, rather than replacing it (see [Grant hooks](administration.md#grant-hooks)). The
+`rebinding()` or `refresh()` is called, which may resolve your class as the application boots. The grant and removal
+hooks are the exception: hooks only refuse, so when `grant_hooks` or `removal_hooks` lists any, the package extends the
+contract and the listed hooks run before whatever hook it resolves to, rather than replacing it (see [Grant
+hooks](administration.md#grant-hooks)). The
 order your providers register in therefore never lets the package's default replace a binding of yours. It still decides
 between other bindings of the same contract: of two bindings made outside the package, by a sibling package and your
 application for example, the later one wins as usual, and a `bindIf()`, `singletonIf()` or `scopedIf()` only fills a
@@ -232,10 +233,10 @@ administration limits, the access reviews' limit, usage tracking, the break-glas
 `Config\BreakGlassConfigValidator::read()`), `cache.ttl`, `cache.prefix` and `cache.token_ttl`, the three switches,
 `rank.peer_managed_roles`, the permission enums and providers, the role providers, `application_access` (an entry for an
 application that is not a permission name, null among it, is refused rather than opening the application),
-`session.scopes`, `context.keys` and `context.sources`, the attribute providers, `grant_hooks` and `events.decisions`,
-whose sensitive actions are checked after boot for their type only. A block on the way to a setting that is not an array
-is refused too, rather than read as one that leaves the setting out. A setting read on every check is read with a few
-array lookups and plain comparisons, so the checks add next to nothing to a request.
+`session.scopes`, `context.keys` and `context.sources`, the attribute providers, `grant_hooks`, `removal_hooks` and
+`events.decisions`, whose sensitive actions are checked after boot for their type only. A block on the way to a setting
+that is not an array is refused too, rather than read as one that leaves the setting out. A setting read on every
+check is read with a few array lookups and plain comparisons, so the checks add next to nothing to a request.
 
 The names are checked after boot for their type only. A table name, a model class or `defaults.guard` that is not a
 string, or is empty, is refused with the same exception, and so is a `tables.prefix` that is not a string, a
