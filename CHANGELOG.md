@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/sinemacula/laravel-authorization/compare/v0.3.0...v0.4.0) (2026-12-18)
+
+
+### Features
+
+* let an application refuse a grant removal before it is written ([#291](https://github.com/sinemacula/laravel-authorization/issues/291)) ([06043ab](https://github.com/sinemacula/laravel-authorization/commit/06043ab2d33af71b0595da54d635f0530b261465))
+
 ## [0.3.0](https://github.com/sinemacula/laravel-authorization/compare/v0.2.1...v0.3.0) (2026-12-10)
 
 
