@@ -464,6 +464,40 @@ final class GrantChangesTest extends TestCase
     }
 
     /**
+     * Everything the grantee holds is read with its expiry and its targets by
+     * key, and a grantee model's loaded relation is cleared, a reference's left
+     * alone.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testEverythingIsReadAndTheLoadedRelationCleared(): void
+    {
+        $user = StubGrantee::query()->create(['id' => 'reader']);
+        $role = Role::query()->create(['name' => 'reader']);
+
+        self::grants()->grantRole($user, $role);
+
+        [[$kind, , $grants, $half, $models]] = GrantChanges::readEverywhere(Reference::of($user), true);
+
+        self::assertSame(GrantTarget::ROLE, $kind);
+        self::assertEquals([[$role->id, new GrantScope, null]], $grants);
+        self::assertSame([], $half);
+        self::assertSame([$role->id], \array_keys($models));
+
+        $user->load('roles');
+
+        GrantChanges::forgetLoaded(GrantTarget::ROLE, Reference::of($user));
+
+        self::assertTrue($user->relationLoaded('roles'));
+
+        GrantChanges::forgetLoaded(GrantTarget::ROLE, $user);
+
+        self::assertFalse($user->relationLoaded('roles'));
+    }
+
+    /**
      * Return the action of the change, the name of its role, whether it only
      * narrows, and whether it changes nothing.
      *

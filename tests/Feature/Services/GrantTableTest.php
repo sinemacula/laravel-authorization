@@ -960,6 +960,35 @@ final class GrantTableTest extends TestCase
     }
 
     /**
+     * The keys held and their reaches are read under a row lock when asked, as
+     * they are read without one, and a reach changed in place reports the reach
+     * it had.
+     *
+     * @return void
+     */
+    public function testTheKeysHeldAndTheirReachesAreReadUnderALockWhenAsked(): void
+    {
+        $role  = Role::create(['name' => 'held']);
+        $table = self::table(tenant: self::tenant());
+
+        $table->grant($role->id, null);
+
+        $locks = $this->recordRowLocks();
+
+        self::assertSame([$role->id], $table->held());
+        self::assertSame([$role->id => true], $table->reaches([$role->id]));
+        self::assertCount(0, $locks);
+
+        self::assertSame([$role->id], $table->held([$role->id], true));
+        self::assertSame([$role->id => true], $table->reaches([$role->id], true));
+        self::assertSame(['authorizable_roles', 'authorizable_roles'], \array_column($locks->getArrayCopy(), 0));
+
+        $change = self::table(tenant: self::tenant(), includeSubtree: false)->rearmWithReach($role->id, null);
+
+        self::assertSame([GrantOutcome::REACH_CHANGED, true], [$change?->outcome, $change?->previousReach]);
+    }
+
+    /**
      * Every grant in every scope is read with its expiry, under a row lock of
      * the grantee's rows when asked.
      *

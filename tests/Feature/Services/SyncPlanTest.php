@@ -293,6 +293,31 @@ final class SyncPlanTest extends TestCase
     }
 
     /**
+     * The keys held read again under a lock are those still held among the ones
+     * read, so a row gone meanwhile is no longer dropped.
+     *
+     * @return void
+     */
+    public function testTheKeysHeldAreReadAgainUnderALock(): void
+    {
+        $scope = GrantScope::platform();
+        $kept  = self::role('kept');
+        $gone  = self::role('gone');
+        $later = self::role('later');
+
+        self::table($scope)->grant($kept->id, null);
+        self::table($scope)->grant($gone->id, null);
+
+        $plan = new SyncPlan(GrantTarget::ROLE, $scope, self::table($scope), [], [$kept->id, $gone->id]);
+
+        self::table($scope)->revoke([$gone->id]);
+        self::table($scope)->grant($later->id, null);
+
+        self::assertSame([$kept->id], $plan->heldUnderLock()->revoked());
+        self::assertSame([], (new SyncPlan(GrantTarget::ROLE, $scope, self::table($scope), []))->heldUnderLock()->revoked());
+    }
+
+    /**
      * Return the grant table writer for the stub grantee's roles in the scope.
      *
      * @param  \SineMacula\Laravel\Authorization\Support\GrantScope  $scope

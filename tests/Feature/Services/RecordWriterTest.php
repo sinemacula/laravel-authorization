@@ -468,7 +468,7 @@ final class RecordWriterTest extends TestCase
         $tries = new \ArrayObject;
 
         DB::listen(static function (QueryExecuted $query) use ($tries): void {
-            if ($tries->count() > 0 || \preg_match('/^delete from authorizable_roles/', \str_replace(['"', '`'], '', $query->sql)) !== 1) {
+            if ($tries->count() > 0 || \preg_match('/^select role_id as target_id, tenant_type/', \str_replace(['"', '`'], '', $query->sql)) !== 1) {
                 return;
             }
 

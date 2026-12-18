@@ -146,6 +146,8 @@ final class RootChecksTest extends TestCase
             [['authorization.grant_hooks.1', 'duplicate'], ['authorization.grant_hooks.2', 'unknown_class']],
             $this->issues(['grant_hooks' => [RecordingGrantHook::class, '\\' . \strtoupper(RecordingGrantHook::class), 'Missing\Hook']]),
         );
+        self::assertSame([['authorization.removal_hooks', 'invalid_type']], $this->issues(['removal_hooks' => 'x']));
+        self::assertSame([['authorization.removal_hooks.0', 'not_implemented']], $this->issues(['removal_hooks' => [RecordingGrantHook::class]]));
     }
 
     /**

@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Contracts\GrantRemovalHook;
+use SineMacula\Laravel\Authorization\Enums\GrantOutcome;
 use SineMacula\Laravel\Authorization\Enums\GrantTarget;
 use SineMacula\Laravel\Authorization\Events\Grantee\RoleRevoked;
 use SineMacula\Laravel\Authorization\Exceptions\DependencyChangedException;
@@ -18,12 +19,15 @@ use SineMacula\Laravel\Authorization\Exceptions\NestedGrantException;
 use SineMacula\Laravel\Authorization\Exceptions\TransactionConflictException;
 use SineMacula\Laravel\Authorization\Hooks\GrantRemoval;
 use SineMacula\Laravel\Authorization\Hooks\GrantRemovalHooks;
+use SineMacula\Laravel\Authorization\Hooks\GrantTerms;
 use SineMacula\Laravel\Authorization\Hooks\HookRunner;
 use SineMacula\Laravel\Authorization\Hooks\RemovalPhase;
+use SineMacula\Laravel\Authorization\Hooks\RemovedGrant;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Services\GrantPruner;
 use SineMacula\Laravel\Authorization\Services\GrantService;
+use SineMacula\Laravel\Authorization\Services\Support\GrantChange;
 use SineMacula\Laravel\Authorization\Services\Support\GrantChanges;
 use SineMacula\Laravel\Authorization\Support\GrantScope;
 use SineMacula\Laravel\Authorization\Support\Operation;
@@ -33,6 +37,7 @@ use SineMacula\Laravel\Authorization\Support\Reference;
 use SineMacula\Laravel\Authorization\Support\RoleReach;
 use Tests\Concerns\ActsAsAdministrator;
 use Tests\Concerns\RacesDelegatedCalls;
+use Tests\Concerns\RecordsRowLocks;
 use Tests\Concerns\ReportsEveryDecision;
 use Tests\Concerns\UsesAnAuthorizationConnection;
 use Tests\Feature\Stubs\StubGrantee;
@@ -57,7 +62,7 @@ use Tests\TestCase;
 #[CoversClass(HookRunner::class)]
 final class RemovalPhaseTest extends TestCase
 {
-    use ActsAsAdministrator, RacesDelegatedCalls, ReportsEveryDecision, UsesAnAuthorizationConnection;
+    use ActsAsAdministrator, RacesDelegatedCalls, RecordsRowLocks, ReportsEveryDecision, UsesAnAuthorizationConnection;
 
     /**
      * With nothing bound, or the composite holding no hook, nothing is read for
@@ -85,6 +90,75 @@ final class RemovalPhaseTest extends TestCase
         RemovalPhase::before(Operation::begin(), self::user(), $propose)->assertCovers($propose);
 
         self::assertCount(0, $read);
+    }
+
+    /**
+     * The hook phase reads nothing under a lock, and the check after the locks
+     * reads every row it relies on under one; an inactive phase checks no
+     * write.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testOnlyTheCheckReadsUnderALock(): void
+    {
+        $user = self::user();
+        $role = Role::query()->create(['name' => 'owner']);
+
+        self::grants()->grantRole($user, $role);
+
+        $this->hook();
+
+        $locks   = $this->recordRowLocks();
+        $propose = static fn (bool $isLocked): array => RemovalPhase::everything(Reference::of($user), $isLocked);
+        $phase   = RemovalPhase::before(Operation::begin(), $user, $propose);
+
+        self::assertCount(0, $locks);
+
+        $phase->assertCovers($propose);
+
+        self::assertNotCount(0, $locks);
+
+        $this->app?->offsetUnset(GrantRemovalHook::class);
+
+        $change = new RemovedGrant('authorization:role.grant', Reference::of($role), null, null, new GrantTerms(true, null), new GrantTerms(false, null));
+
+        RemovalPhase::before(Operation::begin(), $user, $propose)->assertWrote([$change]);
+
+        $this->expectExceptionObject(DependencyChangedException::removal());
+
+        $phase->assertWrote([null, $change]);
+    }
+
+    /**
+     * A write narrows a live grant held only when it rewrote it with an earlier
+     * expiry or without its reach below its tenant.
+     *
+     * @return void
+     */
+    public function testAWriteNarrowsOnlyWhatItRewroteNarrower(): void
+    {
+        $role  = Role::query()->create(['name' => 'owner']);
+        $day   = Carbon::now('UTC')->addDay();
+        $week  = Carbon::now('UTC')->addWeek();
+        $below = GrantScope::platform();
+        $node  = new GrantScope(self::tenant('acct1'), null, false);
+        $of    = static function (GrantScope $scope, GrantChange $change, ?\DateTimeInterface $expiresAt) use ($role): ?array {
+            $narrowed = RemovalPhase::narrowing(GrantTarget::ROLE, $role, $scope, $change, $expiresAt);
+
+            return $narrowed === null
+                ? null
+                : [$narrowed->held->includeSubtree, $narrowed->held->expiresAt?->getTimestamp(), $narrowed->kept?->includeSubtree, $narrowed->kept?->expiresAt?->getTimestamp()];
+        };
+
+        self::assertNull($of($below, new GrantChange(GrantOutcome::GRANTED), $day));
+        self::assertNull($of($below, new GrantChange(GrantOutcome::REARMED, $week, true), $day));
+        self::assertNull($of($below, new GrantChange(GrantOutcome::EXPIRY_CHANGED, $day, true), $week));
+        self::assertSame([true, $week->getTimestamp(), true, $day->getTimestamp()], $of($below, new GrantChange(GrantOutcome::EXPIRY_CHANGED, $week, true), $day));
+        self::assertSame([true, null, true, $day->getTimestamp()], $of($below, new GrantChange(GrantOutcome::EXPIRY_CHANGED, null, true), $day));
+        self::assertSame([true, null, false, null], $of($node, new GrantChange(GrantOutcome::REACH_CHANGED, null, true), null));
+        self::assertNull($of($node, new GrantChange(GrantOutcome::REACH_CHANGED, null, false), null));
     }
 
     /**
