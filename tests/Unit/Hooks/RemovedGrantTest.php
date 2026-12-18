@@ -10,6 +10,7 @@ use PHPUnit\Framework\TestCase;
 use SineMacula\Laravel\Authorization\Hooks\GrantRemoval;
 use SineMacula\Laravel\Authorization\Hooks\GrantTerms;
 use SineMacula\Laravel\Authorization\Hooks\RemovedGrant;
+use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Support\Operation;
 use SineMacula\Laravel\Authorization\Support\Reference;
 
@@ -45,6 +46,25 @@ final class RemovedGrantTest extends TestCase
         self::assertSame($removed->key(), self::change(new GrantTerms(true, null))->key());
         self::assertNotSame($removed->key(), $other->key());
         self::assertNotSame($removed->key(), $kept->key());
+    }
+
+    /**
+     * A change built from a target and terms names the target by reference
+     * and its expiries as immutable instants in UTC.
+     *
+     * @return void
+     */
+    public function testAChangeIsBuiltFromTheTargetAndItsTerms(): void
+    {
+        $role = (new Role)->forceFill(['id' => 'role-1']);
+        $at   = new \DateTimeImmutable('2026-07-01 12:00:00', new \DateTimeZone('Europe/Paris'));
+
+        $removed  = RemovedGrant::of('authorization:role.revoke', $role, null, 'web', [null, true]);
+        $narrowed = RemovedGrant::of('authorization:role.grant', $role, null, null, [null, true], [$at, false]);
+
+        self::assertSame([$role->getMorphClass(), 'role-1', 'web'], [$removed->target->type, $removed->target->id, $removed->application]);
+        self::assertTrue($removed->isRemoved());
+        self::assertSame(['UTC', $at->getTimestamp(), false], [$narrowed->kept?->expiresAt?->getTimezone()->getName(), $narrowed->kept?->expiresAt?->getTimestamp(), $narrowed->kept?->includeSubtree]);
     }
 
     /**
