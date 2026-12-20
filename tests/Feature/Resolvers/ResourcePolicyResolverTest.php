@@ -388,7 +388,7 @@ final class ResourcePolicyResolverTest extends TestCase
      */
     public function testPinsTheTypesAndEveryPolicysVersionsFirst(): void
     {
-        $store = new VersionedStore(new Repository(new ArrayStore), 'authz');
+        $store = new VersionedStore(new Repository(new ArrayStore), 'authz', 300);
         $pins  = new ResolutionPins($store);
 
         ResourcePolicyResolver::resolve('posts', '7', $pins);

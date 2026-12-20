@@ -22,9 +22,18 @@ use SineMacula\Laravel\Authorization\Support\Reference;
  * was built from, and holds only while every one of them is unchanged, so a
  * write invalidates exactly the entries it affects on any store, with or
  * without tags. A token is random rather than a counter, so a token the store
- * evicted and created again can never match an entry recorded before, and a
- * token given a lifetime, for a store that needs every key to expire, only
- * makes the entries that recorded it miss once it lapses.
+ * evicted and created again can never match an entry recorded before. Every
+ * token has a lifetime, so a missing one is created with the store's atomic add
+ * where it has one, and one that lapses only makes the entries that recorded it
+ * miss.
+ *
+ * A write bumps its tokens to pending ones inside its transaction, and to
+ * settled ones once it commits or rolls back. A resolution that pins a pending
+ * token is never stored, since it may read rows from before the commit, so a
+ * failed bump after commit leaves the keys uncached until the pending token
+ * lapses rather than stale. This is best effort: two overlapping writes on one
+ * key, a pending token evicted early or a transaction that outlives it can
+ * still let a resolution read before a commit be stored.
  *
  * A store fails when it throws, or when a write returns false. A store that
  * fails is never fatal to a check: the read or write is skipped, the failure is
@@ -39,6 +48,9 @@ use SineMacula\Laravel\Authorization\Support\Reference;
  */
 final class VersionedStore
 {
+    /** @var string Starts every pending token; never in a settled one. */
+    private const string PENDING = '!';
+
     /** @var bool Whether the store has failed in this request or job. */
     private bool $failed = false;
 
@@ -47,7 +59,7 @@ final class VersionedStore
      *
      * @param  \Illuminate\Contracts\Cache\Repository  $store
      * @param  string  $prefix
-     * @param  int|null  $tokenTtl
+     * @param  int  $tokenTtl
      */
     public function __construct(
 
@@ -57,8 +69,8 @@ final class VersionedStore
         /** Namespace prefix for every key written here. */
         private readonly string $prefix,
 
-        /** How long a version token lives, in seconds; null for until a write replaces it. */
-        private readonly ?int $tokenTtl = null,
+        /** How long a version token lives, in seconds. */
+        private readonly int $tokenTtl,
     ) {}
 
     /**
@@ -254,8 +266,8 @@ final class VersionedStore
 
     /**
      * Return the current token of each key, first giving a token to any key
-     * that has none, or null when the store fails or a token cannot be read
-     * back.
+     * that has none, or null when the store fails, a token cannot be read back
+     * or a write holds one pending.
      *
      * @param  list<string>  $keys
      * @return array<string, string>|null
@@ -275,35 +287,39 @@ final class VersionedStore
             $tokens = [...$tokens, ...($this->tokens($missing) ?? [])];
         }
 
-        $pinned = \array_filter($tokens, 'is_string');
+        $pinned = \array_filter($tokens, static fn (mixed $token): bool => \is_string($token) && !\str_starts_with($token, self::PENDING));
 
         return \count($pinned) === \count($keys) ? $pinned : null;
     }
 
     /**
-     * Replace the tokens of the keys with a new one, throwing when the store
-     * fails. Does nothing for no keys.
+     * Replace the tokens of the keys with a new one, pending while a write's
+     * transaction is open, throwing when the store fails. Does nothing for no
+     * keys.
      *
      * @param  list<string>  $keys
+     * @param  bool  $isPending
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\CacheWriteRefusedException
      */
-    public function bump(array $keys): void
+    public function bump(array $keys, bool $isPending = false): void
     {
         // Laravel's WritingManyKeys event reads the first key unguarded.
         if ($keys === []) {
             return;
         }
 
-        if (!$this->store->setMultiple(\array_fill_keys($keys, self::token()), $this->tokenTtl)) {
+        $token = ($isPending ? self::PENDING : '') . self::token();
+
+        if (!$this->store->setMultiple(\array_fill_keys($keys, $token), $this->tokenTtl)) {
             throw new CacheWriteRefusedException;
         }
     }
 
     /**
-     * Replace the tokens of the keys with a new one, writing a failure to the
-     * log channel rather than throwing it.
+     * Replace the tokens of the keys with a new settled one, writing a failure
+     * to the log channel rather than throwing it.
      *
      * @param  list<string>  $keys
      * @return void

@@ -37,7 +37,7 @@ final class VersionedStoreTest extends TestCase
      */
     public function testVersionKeysAreNamespaced(): void
     {
-        $store = new VersionedStore(new Repository(new ArrayStore), 'authz');
+        $store = new VersionedStore(new Repository(new ArrayStore), 'authz', 300);
 
         self::assertSame('authz:version:grantee:user:user-1', $store->granteeKey(new Reference('user', 'user-1')));
         self::assertSame('authz:version:role:role-1', $store->roleKey('role-1'));
@@ -58,7 +58,7 @@ final class VersionedStoreTest extends TestCase
      */
     public function testATenantsTypeAndKeyAreEscaped(): void
     {
-        $store = new VersionedStore(new Repository(new ArrayStore), 'authz');
+        $store = new VersionedStore(new Repository(new ArrayStore), 'authz', 300);
 
         self::assertSame('authz:version:tenant:a%3Ab:c', $store->tenantKey(new Reference('a:b', 'c')));
         self::assertSame('authz:version:tenant:a:b%3Ac', $store->tenantKey(new Reference('a', 'b:c')));
@@ -73,7 +73,7 @@ final class VersionedStoreTest extends TestCase
     public function testEntriesAreStoredForTheirLifetime(): void
     {
         $repository = new Repository(new ArrayStore);
-        $store      = new VersionedStore($repository, 'authz');
+        $store      = new VersionedStore($repository, 'authz', 300);
 
         $store->put('entry', ['value' => ['posts:read']], 60);
 
@@ -92,7 +92,7 @@ final class VersionedStoreTest extends TestCase
     public function testManyEntriesAreReadAndCheckedTogether(): void
     {
         $repository = new Repository(new ArrayStore);
-        $store      = new VersionedStore($repository, 'authz');
+        $store      = new VersionedStore($repository, 'authz', 300);
         $entry      = static fn (array $versions): array => ['versions' => $versions, 'value' => ['posts:read'], 'until' => 100];
 
         $repository->forever('v1', 'token-1');
@@ -125,7 +125,7 @@ final class VersionedStoreTest extends TestCase
         self::assertSame([['missing', 'shaped']], $reads->getArrayCopy());
 
         $driver = new FailingCacheStore;
-        $empty  = new VersionedStore(new Repository($driver), 'authz');
+        $empty  = new VersionedStore(new Repository($driver), 'authz', 300);
 
         self::assertSame([], $empty->entries([]));
         self::assertSame(0, $driver->calls);
@@ -140,7 +140,7 @@ final class VersionedStoreTest extends TestCase
     public function testManyEntriesAreWrittenForEachLifetime(): void
     {
         $repository = new Repository(new ArrayStore);
-        $store      = new VersionedStore($repository, 'authz');
+        $store      = new VersionedStore($repository, 'authz', 300);
 
         $store->putMany([60 => ['a' => ['value' => [1]], 'b' => ['value' => [2]]], 0 => ['c' => ['value' => [3]]]]);
 
@@ -152,7 +152,7 @@ final class VersionedStoreTest extends TestCase
 
         $this->app?->instance('log', $logger);
 
-        (new VersionedStore(new Repository(new FailingCacheStore), 'authz'))->putMany([60 => ['a' => ['value' => [1]]]]);
+        (new VersionedStore(new Repository(new FailingCacheStore), 'authz', 300))->putMany([60 => ['a' => ['value' => [1]]]]);
 
         self::assertCount(1, $logger->records);
     }
@@ -167,7 +167,7 @@ final class VersionedStoreTest extends TestCase
     public function testPinningCreatesMissingTokensAndKeepsTheRest(): void
     {
         $repository = new Repository(new ArrayStore);
-        $store      = new VersionedStore($repository, 'authz');
+        $store      = new VersionedStore($repository, 'authz', 300);
 
         $repository->forever('kept', 'existing-token');
 
@@ -182,8 +182,8 @@ final class VersionedStoreTest extends TestCase
     }
 
     /**
-     * A token given a lifetime, pinned or bumped, lapses once it ends, and
-     * pinning again gives a new one; a token given none stays.
+     * A token, pinned or bumped, lapses once its lifetime ends, and pinning
+     * again gives a new one.
      *
      * @return void
      */
@@ -191,9 +191,7 @@ final class VersionedStoreTest extends TestCase
     {
         $repository = new Repository(new ArrayStore);
         $store      = new VersionedStore($repository, 'authz', 60);
-        $forever    = new VersionedStore($repository, 'authz');
         $pinned     = $store->pin(['pinned']);
-        $kept       = $forever->pin(['kept']);
 
         $store->bump(['bumped']);
         $this->travel(59)->seconds();
@@ -205,10 +203,6 @@ final class VersionedStoreTest extends TestCase
 
         self::assertSame(['pinned' => null, 'bumped' => null], $store->tokens(['pinned', 'bumped']));
         self::assertNotSame($pinned, $store->pin(['pinned']));
-
-        $this->travel(10)->years();
-
-        self::assertSame($kept, $forever->tokens(['kept']));
     }
 
     /**
@@ -218,7 +212,7 @@ final class VersionedStoreTest extends TestCase
      */
     public function testBumpingReplacesTheTokens(): void
     {
-        $store  = new VersionedStore(new Repository(new ArrayStore), 'authz');
+        $store  = new VersionedStore(new Repository(new ArrayStore), 'authz', 300);
         $before = $store->pin(['role', 'policy']);
 
         $store->bump(['role', 'policy']);
@@ -234,6 +228,51 @@ final class VersionedStoreTest extends TestCase
         $store->bump([]);
 
         self::assertSame($after, $store->tokens(['role', 'policy']));
+    }
+
+    /**
+     * A pending bump replaces the tokens with one pinning refuses, until a
+     * settled bump replaces it.
+     *
+     * @return void
+     */
+    public function testAPendingTokenIsNotPinnedUntilSettled(): void
+    {
+        $store  = new VersionedStore(new Repository(new ArrayStore), 'authz', 300);
+        $before = $store->pin(['role']);
+
+        $store->bump(['role'], true);
+
+        $pending = $store->tokens(['role'])['role'] ?? null;
+
+        self::assertIsString($pending);
+        self::assertNotSame($before['role'] ?? null, $pending);
+        self::assertNull($store->pin(['role']));
+        self::assertSame(['role' => $pending], $store->tokens(['role']));
+
+        $store->bumpQuietly(['role']);
+
+        self::assertNotNull($store->pin(['role']));
+    }
+
+    /**
+     * A pending token lapses with the token lifetime, so a write whose settled
+     * bump never lands leaves its keys uncached only for that long.
+     *
+     * @return void
+     */
+    public function testAPendingTokenLapsesWithTheTokenLifetime(): void
+    {
+        $store = new VersionedStore(new Repository(new ArrayStore), 'authz', 60);
+
+        $store->bump(['role'], true);
+        $this->travel(59)->seconds();
+
+        self::assertNull($store->pin(['role']));
+
+        $this->travel(1)->seconds();
+
+        self::assertNotNull($store->pin(['role']));
     }
 
     /**
@@ -277,7 +316,7 @@ final class VersionedStoreTest extends TestCase
         $this->app?->instance('log', $logger);
 
         $driver = new FailingCacheStore;
-        $store  = new VersionedStore(new Repository($driver), 'authz');
+        $store  = new VersionedStore(new Repository($driver), 'authz', 300);
 
         self::assertNull($store->get('entry'));
         self::assertSame(1, $driver->calls);
@@ -313,7 +352,7 @@ final class VersionedStoreTest extends TestCase
         $this->app?->instance('log', $logger);
 
         $driver = new RefusingCacheStore;
-        $store  = new VersionedStore(new Repository($driver), 'authz');
+        $store  = new VersionedStore(new Repository($driver), 'authz', 300);
 
         $driver->refuses = false;
         $store->put('entry', ['value' => [1]], 60);
@@ -351,7 +390,7 @@ final class VersionedStoreTest extends TestCase
         $this->app?->instance('log', $logger);
 
         $driver = new RefusingCacheStore;
-        $store  = new VersionedStore(new Repository($driver), 'authz');
+        $store  = new VersionedStore(new Repository($driver), 'authz', 300);
 
         $driver->refuses = false;
         $store->put('one', ['value' => [1]], 60);
@@ -368,7 +407,7 @@ final class VersionedStoreTest extends TestCase
 
         self::assertNull($store->get('one'));
 
-        (new VersionedStore(new Repository($driver), 'authz'))->putMany([1 => ['entry' => []]]);
+        (new VersionedStore(new Repository($driver), 'authz', 300))->putMany([1 => ['entry' => []]]);
 
         self::assertCount(2, $logger->records);
         self::assertInstanceOf(CacheWriteRefusedException::class, $logger->records[0]['context']['exception']);
@@ -409,7 +448,7 @@ final class VersionedStoreTest extends TestCase
             {
                 return false;
             }
-        }), 'authz');
+        }), 'authz', 300);
 
         self::assertNull($store->pin(['key']));
         self::assertSame([], $store->pin([]));

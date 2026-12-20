@@ -418,7 +418,7 @@ final class OperationScopeTest extends TestCase
      */
     public function testTheVersionsAreBumpedAgainOnceTheWriteCommits(): void
     {
-        $store    = new VersionedStore($repository = new Repository(new ArrayStore), 'authorization');
+        $store    = new VersionedStore($repository = new Repository(new ArrayStore), 'authorization', 300);
         $key      = $store->granteeKey(new Reference('user', 'user-1'));
         $event    = new RoleAssigned(Operation::begin(), new Reference('user', 'user-1'), new Reference('role', 'role-1'), 'editor', GrantScope::platform(), null);
         $tokens   = [];
@@ -442,6 +442,37 @@ final class OperationScopeTest extends TestCase
     }
 
     /**
+     * A transaction on another connection that rolls back while the write's is
+     * open leaves the write's versions pending until the write itself ends.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testARollbackOnAnotherConnectionLeavesTheVersionsPending(): void
+    {
+        $store = new VersionedStore($repository = new Repository(new ArrayStore), 'authorization', 300);
+        $key   = $store->granteeKey(new Reference('user', 'user-1'));
+        $event = new RoleAssigned(Operation::begin(), new Reference('user', 'user-1'), new Reference('role', 'role-1'), 'editor', GrantScope::platform(), null);
+
+        $this->app?->instance(ResolutionCache::class, new ResolutionCache($repository));
+        $this->app?->make('config')->set('database.connections.other', ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']);
+
+        DB::connection('other')->beginTransaction();
+
+        $pinned = OperationScope::run($event->operation, static function () use ($event, $store, $key): ?array {
+            OperationScope::dispatch($event);
+
+            DB::connection('other')->rollBack();
+
+            return $store->pin([$key]);
+        });
+
+        self::assertNull($pinned);
+        self::assertNotNull($store->pin([$key]));
+    }
+
+    /**
      * Invalidating for events bumps the versions they would, at once and again
      * once the write commits, without dispatching them; with no events it does
      * nothing, so the cache's memo is kept.
@@ -452,7 +483,7 @@ final class OperationScopeTest extends TestCase
      */
     public function testInvalidatingBumpsTheVersionsWithoutDispatching(): void
     {
-        $store  = new VersionedStore($repository = new Repository(new ArrayStore), 'authorization');
+        $store  = new VersionedStore($repository = new Repository(new ArrayStore), 'authorization', 300);
         $key    = $store->granteeKey(new Reference('user', 'user-1'));
         $event  = new RoleAssigned(Operation::begin(), new Reference('user', 'user-1'), new Reference('role', 'role-1'), 'editor', GrantScope::platform(), null);
         $tokens = [$store->tokens([$key])[$key] ?? null];

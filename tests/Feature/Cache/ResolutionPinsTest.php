@@ -6,6 +6,7 @@ namespace Tests\Feature\Cache;
 
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
+use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Cache\ResolutionPins;
 use SineMacula\Laravel\Authorization\Cache\VersionedStore;
@@ -42,7 +43,7 @@ final class ResolutionPinsTest extends TestCase
      */
     public function testPinsRecordEachKindUnderItsKey(): void
     {
-        $store = new VersionedStore(new Repository(new ArrayStore), 'authz');
+        $store = new VersionedStore(new Repository(new ArrayStore), 'authz', 300);
         $pins  = new ResolutionPins($store);
 
         $pins->grantee(new Reference('user', 'user-1'));
@@ -102,7 +103,7 @@ final class ResolutionPinsTest extends TestCase
     public function testPinningNothingAsksTheStoreNothing(): void
     {
         $driver = new FailingCacheStore;
-        $pins   = new ResolutionPins(new VersionedStore(new Repository($driver), 'authz'));
+        $pins   = new ResolutionPins(new VersionedStore(new Repository($driver), 'authz', 300));
 
         $pins->roles([]);
         $pins->policies([]);
@@ -122,7 +123,7 @@ final class ResolutionPinsTest extends TestCase
     {
         $this->app?->instance('log', new RecordingLogger);
 
-        $pins = new ResolutionPins(new VersionedStore(new Repository(new FailingCacheStore), 'authz'));
+        $pins = new ResolutionPins(new VersionedStore(new Repository(new FailingCacheStore), 'authz', 300));
 
         $pins->roles(['role-1']);
 
@@ -152,7 +153,7 @@ final class ResolutionPinsTest extends TestCase
         self::assertSame([], $none->tokens());
         self::assertSame(1, $tree->reads);
 
-        $store = new VersionedStore(new Repository(new ArrayStore), 'authz');
+        $store = new VersionedStore(new Repository(new ArrayStore), 'authz', 300);
         $held  = new ResolutionPins($store);
 
         self::assertTrue($held->isChainHeldOncePinned());
@@ -168,6 +169,38 @@ final class ResolutionPinsTest extends TestCase
         self::assertFalse($moved->isChainHeldOncePinned());
         self::assertSame([$key($account, 'account'), $key($org, 'org'), $key($sibling, 'sibling')], \array_keys($moved->tokens()));
         self::assertEquals([Reference::of($account), Reference::of($sibling)], TenantScope::currentChain()->tenants);
+    }
+
+    /**
+     * Pins are incomplete, so the resolution is never stored, when a pinned
+     * token is pending or a transaction is open on the package's connection as
+     * they are taken or checked.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testPinsAreIncompleteWhileAWriteIsPendingOrATransactionIsOpen(): void
+    {
+        $store   = new VersionedStore(new Repository(new ArrayStore), 'authz', 300);
+        $grantee = new Reference('user', 'user-1');
+        $pending = new ResolutionPins($store);
+
+        $store->bump([$store->granteeKey($grantee)], true);
+        $pending->grantee($grantee);
+
+        self::assertFalse($pending->isComplete());
+
+        $store->bumpQuietly([$store->granteeKey($grantee)]);
+
+        $settled = new ResolutionPins($store);
+
+        $settled->grantee($grantee);
+
+        self::assertTrue($settled->isComplete());
+        self::assertFalse(DB::transaction(static fn (): bool => $settled->isComplete()));
+        self::assertFalse(DB::transaction(static fn (): bool => (new ResolutionPins($store))->isComplete()));
+        self::assertTrue(DB::transaction(static fn (): bool => (new ResolutionPins)->isComplete()));
     }
 
     /**

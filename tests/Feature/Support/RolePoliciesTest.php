@@ -455,7 +455,7 @@ final class RolePoliciesTest extends TestCase
         $parent->attachPolicy($policy);
         $user->assignRole($role);
 
-        $store = new VersionedStore(new Repository(new ArrayStore), 'authz');
+        $store = new VersionedStore(new Repository(new ArrayStore), 'authz', 300);
         $pins  = new ResolutionPins($store);
 
         GrantResolver::policies($user->policies(), $pins, $user->roles());
@@ -515,7 +515,7 @@ final class RolePoliciesTest extends TestCase
             $moved = true;
 
             DB::table('roles')->where('id', $role->id)->update(['parent_id' => $parent->id]);
-        })), 'authz');
+        })), 'authz', 300);
 
         $resolution = GrantResolver::policies($user->policies(), new ResolutionPins($store), $user->roles());
 
@@ -564,7 +564,7 @@ final class RolePoliciesTest extends TestCase
             $moved = true;
 
             DB::table('roles')->where('id', $role->id)->update(['parent_id' => $parent->id]);
-        })), 'authz');
+        })), 'authz', 300);
 
         $unstable = RolePolicies::heldThrough($user->roles()->get(), $user->roles(), new ResolutionPins($store, true));
 
@@ -614,7 +614,7 @@ final class RolePoliciesTest extends TestCase
             $moved = true;
 
             DB::table('roles')->where('id', $role->id)->update(['parent_id' => $parent->id]);
-        })), 'authz');
+        })), 'authz', 300);
 
         $unstable = RolePolicies::heldThrough($user->roles()->get(), $user->roles(), new ResolutionPins($store));
 

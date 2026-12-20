@@ -682,7 +682,7 @@ final class InvalidationTest extends TestCase
      */
     private function versions(): VersionedStore
     {
-        return new VersionedStore(Cache::store('array'), 'authorization');
+        return new VersionedStore(Cache::store('array'), 'authorization', 300);
     }
 
     /**

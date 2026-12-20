@@ -94,11 +94,11 @@ final readonly class ResolutionCache
         /** The request's break-glass state and instances read as an identity; null keeps every entry as break-glass disabled. */
         private ?BreakGlassActivations $activations = null,
 
-        // How long a version token lives, in seconds; null for until bumped.
+        // How long a version token lives, in seconds; null for `ttl`.
         ?int $tokenTtl = null,
     ) {
         $this->memo    = new ResolutionMemo(static fn (): string => TenantScope::scopeKey());
-        $this->store   = $store === null ? null : new VersionedStore($store, $prefix, $tokenTtl);
+        $this->store   = $store === null ? null : new VersionedStore($store, $prefix, $tokenTtl ?? $ttl);
         $this->tiers   = new ResolutionTiers($this->memo, $this->store, $prefix, $ttl, $isTrackingUsage, $activations->isEnabled ?? false);
         $this->keyless = new \SplObjectStorage;
     }
@@ -490,10 +490,9 @@ final readonly class ResolutionCache
 
         $this->invalidate($keys);
 
-        // Bump again once the caller's open transaction commits or rolls back,
-        // on whichever connection the tree lives, so an entry a check stored
-        // while it was open, from the tree before the commit or from a change
-        // that rolls back, never holds; with none open, straight away.
+        // Settle the pending version once the caller's open transaction commits
+        // or rolls back, on whichever connection the tree lives; with none
+        // open, straight away.
         /** @var \Illuminate\Database\DatabaseTransactionsManager $transactions */
         $transactions = Container::getInstance()->make('db.transactions');
 
@@ -517,8 +516,9 @@ final readonly class ResolutionCache
     }
 
     /**
-     * Empty the memo and bump the version keys, throwing when the store fails,
-     * so a write in a transaction rolls back rather than leave stale entries.
+     * Empty the memo and bump the version keys to pending ones, throwing when
+     * the store fails, so a write in a transaction rolls back rather than leave
+     * stale entries, and nothing read before it commits is stored.
      *
      * @param  list<string>  $keys
      * @return void
@@ -526,13 +526,13 @@ final readonly class ResolutionCache
     public function invalidate(array $keys): void
     {
         $this->memo->flush();
-        $this->store?->bump($keys);
+        $this->store?->bump($keys, true);
     }
 
     /**
-     * Empty the memo and bump the version keys, writing a failure of the store
-     * to the log channel rather than throwing it, as once a write has
-     * committed.
+     * Empty the memo and bump the version keys to settled ones, writing a
+     * failure of the store to the log channel rather than throwing it, as once
+     * a write has committed or rolled back.
      *
      * @param  list<string>  $keys
      * @return void
@@ -544,12 +544,14 @@ final readonly class ResolutionCache
     }
 
     /**
-     * Bump the version keys quietly once a transaction open now rolls back.
+     * Bump the version keys quietly once a transaction open now on the
+     * connection given, or on any, rolls back.
      *
      * @param  list<string>  $keys
+     * @param  string|null  $connection
      * @return void
      */
-    public function invalidateOnRollback(array $keys): void
+    public function invalidateOnRollback(array $keys, ?string $connection = null): void
     {
         /** @var \Illuminate\Database\DatabaseTransactionsManager $transactions */
         $transactions = Container::getInstance()->make('db.transactions');
@@ -557,6 +559,10 @@ final readonly class ResolutionCache
         // Every level, since Laravel before 13.21 never runs the rollback
         // callbacks of a savepoint that has already committed.
         foreach ($transactions->callbackApplicableTransactions() as $transaction) {
+            if ($connection !== null && $transaction->connection !== $connection) {
+                continue;
+            }
+
             $transaction->addCallbackForRollback(fn () => $this->invalidateQuietly($keys));
         }
     }

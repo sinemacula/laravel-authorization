@@ -45,10 +45,12 @@ never stored.
   that missed an invalidation still lapses.
 - `prefix` starts every key the cache writes, a non-empty string. Applications sharing a store are kept apart by it
   alone.
-- `token_ttl` is how long, in seconds, a version token lives in the store: null, the default, keeps it until a write
-  replaces it, and a whole number of at least 1 gives it that lifetime, for a store that needs every key to expire,
-  such as one with a volatile eviction policy. A token that lapses only makes the entries that recorded it miss, so set
-  it at or above `ttl` to keep the hit rate.
+- `token_ttl` is how long, in seconds, a version token lives in the store: null, the default, gives it `ttl`, and a
+  whole number of at least 1 gives it that lifetime. A token that lapses only makes the entries that recorded it miss,
+  so set it above `ttl` to keep the hit rate. Every token has a lifetime, so a missing one is created with the store's
+  atomic add, where the store has one (APC has none). It is also how long a pending token keeps a write's keys uncached
+  if its settled bump is lost (see [Invalidation](#invalidation)), so keep it above the longest transaction that writes
+  grants.
 
 The cache reads the four as it is built, once a request or job, through the checks the boot runs (see [Configuration
 checks](configuration.md#configuration-checks)), so a change made at run time is seen from the next request or job.
@@ -99,8 +101,8 @@ A `%` or `:` in a grantee's or tenant's type or key is written `%25` or `%3A`, i
 no two grantees or tenants share one.
 
 The tokens are random rather than counters, so a token the store evicts and creates again never matches an entry
-recorded before it. A token lives until a write replaces it, or for `token_ttl` seconds when that is set; one that
-lapses only makes the entries that recorded it miss. The layout is the package's own: read it to inspect a store, never
+recorded before it. A token lives until a write replaces it, or for `token_ttl` seconds (`ttl` when that is null); one
+that lapses only makes the entries that recorded it miss. The layout is the package's own: read it to inspect a store, never
 write to it.
 
 ## Invalidation
@@ -123,10 +125,28 @@ A write through the package's models and services bumps the versions its events 
 A record created changes nothing until it is granted, which is a write of its own. A row written past the package, by
 the query builder, raw SQL or another system, bumps nothing, and the entries built from it hold until they lapse.
 
-The versions are bumped inside the write's transaction on the package's connection, again once it commits, before any
-listener of its events runs, and again if it rolls back. A check that stored an entry from the rows before the commit,
-or from rows a rollback discards, recorded a version that no longer holds, so its entry is never served. A write made
+The versions are bumped to pending tokens inside the write's transaction on the package's connection, then to settled
+ones once it commits, before any listener of its events runs, or once it rolls back. A check that pins a pending token
+reads the database and stores nothing, since it may read the rows from before the commit. If the settled bump fails,
+which is logged, or the process stops before it runs, the pending token stays until it lapses after `token_ttl`
+seconds: checks of those keys read the database until then, and nothing read before the commit is served. A write made
 with no transaction open on that connection has already committed, and is bumped at once and again.
+
+A check made while a transaction is open on the package's connection reads entries that hold but stores none: its
+snapshot may predate a commit whose versions it pins, and a writer's own reads may hold rows that never commit.
+
+This is best effort, not a guarantee that a revocation stops allowing the moment it commits. An entry read before a
+commit can still be stored when:
+
+- two writes to the same version overlap, the first's settled bump replaces the second's pending token while the second
+  is still open, and the second's settled bump then fails;
+- a pending token lapses or is evicted while its transaction is still open;
+- a transaction on another connection, opened inside the write's, commits first: Laravel runs after-commit callbacks
+  with the latest transaction on any connection, so the settled bump runs before the write commits;
+- a reader creates a missing token on a store with no atomic add, overwriting a pending one;
+- the store reads its tokens eventually consistently, as DynamoDB does.
+
+Each such entry lapses at most `ttl` seconds after it is stored.
 
 The worker that wrote empties its memo at once, so its next check reads afresh. Every other worker reads the change from
 its next request or job; one already running keeps what its memo holds until each entry lapses, `ttl` seconds at most,

@@ -40,15 +40,15 @@ use SineMacula\Laravel\Authorization\Preview\Previewing;
  * another connection's transaction is open.
  *
  * `dispatch()` also invalidates the resolution cache for what the events say
- * changed, twice. Inside the transaction, a failure of the cache store is
- * thrown, so the write rolls back rather than commit with entries that still
- * allow what it took away. Once it has committed, before any listener runs, the
- * versions are bumped again so an entry a concurrent check stored from the rows
- * before the commit never holds; a failure then is written to the log channel,
- * since the write cannot be undone. They are bumped again, with nothing
- * dispatched, when it rolls back. A write made with no transaction open has
- * already committed: it is invalidated the same way, and a failure of the first
- * bump is thrown.
+ * changed, twice. Inside the transaction the versions are bumped to pending
+ * ones, so no check stores what it reads before the commit, and a failure of
+ * the cache store is thrown, so the write rolls back rather than commit with
+ * entries that still allow what it took away. Once it has committed, before any
+ * listener runs, they are bumped to settled ones; a failure then is written to
+ * the log channel, since the write cannot be undone, and leaves them pending.
+ * They are bumped again, with nothing dispatched, when it rolls back. A write
+ * made with no transaction open has already committed: it is invalidated the
+ * same way, and a failure of the first bump is thrown.
  *
  * A delegated operation runs under the concurrency protocol: each try runs in a
  * transaction of its own and holds `DependencyPins`, which lock and pin what
@@ -320,7 +320,7 @@ final class OperationScope
         }
 
         $connection->afterCommit($send);
-        $cache?->invalidateOnRollback($keys);
+        $cache?->invalidateOnRollback($keys, $connection->getName());
     }
 
     /**
