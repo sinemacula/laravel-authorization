@@ -228,6 +228,10 @@ final class VersionedStoreTest extends TestCase
         $store->bump([]);
 
         self::assertSame($after, $store->tokens(['role', 'policy']));
+
+        $store->bump(['role']);
+
+        self::assertNotSame($after['role'], $store->tokens(['role'])['role'] ?? null);
     }
 
     /**
@@ -242,6 +246,13 @@ final class VersionedStoreTest extends TestCase
         $before = $store->pin(['role']);
 
         $store->bump(['role'], true);
+
+        $pending = $store->tokens(['role'])['role'] ?? null;
+
+        $store->bump(['role'], true);
+
+        self::assertIsString($pending);
+        self::assertNotSame($pending, $store->tokens(['role'])['role'] ?? null);
 
         $pending = $store->tokens(['role'])['role'] ?? null;
 

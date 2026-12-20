@@ -373,6 +373,41 @@ final class ResolutionCacheTest extends TestCase
     }
 
     /**
+     * A rollback settles the versions only on the connection given, and on any
+     * connection when none is.
+     *
+     * @return void
+     */
+    public function testARollbackSettlesTheVersionsOnTheConnectionGiven(): void
+    {
+        $this->app?->make('config')->set('database.connections.other', ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']);
+
+        $key   = $this->versions()->granteeKey(self::grantee());
+        $cache = $this->request();
+        $other = DB::connection('other');
+
+        $other->beginTransaction();
+        DB::beginTransaction();
+
+        $cache->invalidate([$key]);
+        $cache->invalidateOnRollback([$key], DB::getDefaultConnection());
+        $other->rollBack();
+
+        self::assertNull($this->versions()->pin([$key]));
+
+        DB::rollBack();
+
+        self::assertNotNull($this->versions()->pin([$key]));
+
+        $other->beginTransaction();
+        $cache->invalidate([$key]);
+        $cache->invalidateOnRollback([$key]);
+        $other->rollBack();
+
+        self::assertNotNull($this->versions()->pin([$key]));
+    }
+
+    /**
      * A write whose settled bump never lands leaves the pending token in place,
      * so checks read the database rather than store what they read before the
      * commit, until a settled bump replaces it.
