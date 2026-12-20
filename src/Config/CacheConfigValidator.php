@@ -22,7 +22,7 @@ use SineMacula\Laravel\Authorization\Exceptions\InvalidAuthorizationConfigExcept
  * - `prefix`: the prefix of every key the cache writes, a non-empty string,
  *   `authorization` by default;
  * - `token_ttl`: how long a version token lives in the store, a whole number of
- *   seconds of at least 1, or null, the default, for as long as `ttl`.
+ *   seconds of at least 1, or null, the default, for until a write replaces it.
  *
  * Any other key is refused. The resolution cache reads the lifetime and the
  * prefix through the same checks when it is built, so a value changed after
@@ -81,9 +81,9 @@ final class CacheConfigValidator
     }
 
     /**
-     * Return how long a version token lives, null for as long as an entry,
-     * refusing a value that is neither null nor a whole number of seconds of at
-     * least 1.
+     * Return how long a version token lives, null for until a write replaces
+     * it, refusing a value that is neither null nor a whole number of seconds
+     * of at least 1.
      *
      * @param  mixed  $ttl
      * @return int|null

@@ -373,6 +373,29 @@ final class ResolutionCacheTest extends TestCase
     }
 
     /**
+     * A pending version lives the token lifetime, or the entry lifetime when
+     * tokens have none.
+     *
+     * @return void
+     */
+    public function testAPendingVersionLivesTheTokenOrEntryLifetime(): void
+    {
+        $short = $this->versions()->granteeKey(self::grantee());
+        $long  = $this->versions()->granteeKey(new Reference('user', 'user-2'));
+
+        $this->request(300, 60)->invalidate([$short]);
+        $this->request(300)->invalidate([$long]);
+        $this->travel(60)->seconds();
+
+        self::assertNotNull($this->versions()->pin([$short]));
+        self::assertNull($this->versions()->pin([$long]));
+
+        $this->travel(240)->seconds();
+
+        self::assertNotNull($this->versions()->pin([$long]));
+    }
+
+    /**
      * A rollback settles the versions only on the connection given, and on any
      * connection when none is.
      *

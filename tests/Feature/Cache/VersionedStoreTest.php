@@ -182,16 +182,18 @@ final class VersionedStoreTest extends TestCase
     }
 
     /**
-     * A token, pinned or bumped, lapses once its lifetime ends, and pinning
-     * again gives a new one.
+     * A token given a lifetime, pinned or bumped, lapses once it ends, and
+     * pinning again gives a new one; a token given none stays.
      *
      * @return void
      */
     public function testATokenLivesForTheTokenLifetime(): void
     {
         $repository = new Repository(new ArrayStore);
-        $store      = new VersionedStore($repository, 'authz', 60);
+        $store      = new VersionedStore($repository, 'authz', 300, 60);
+        $forever    = new VersionedStore($repository, 'authz', 300);
         $pinned     = $store->pin(['pinned']);
+        $kept       = $forever->pin(['kept']);
 
         $store->bump(['bumped']);
         $this->travel(59)->seconds();
@@ -203,6 +205,10 @@ final class VersionedStoreTest extends TestCase
 
         self::assertSame(['pinned' => null, 'bumped' => null], $store->tokens(['pinned', 'bumped']));
         self::assertNotSame($pinned, $store->pin(['pinned']));
+
+        $this->travel(10)->years();
+
+        self::assertSame($kept, $forever->tokens(['kept']));
     }
 
     /**
@@ -267,12 +273,13 @@ final class VersionedStoreTest extends TestCase
     }
 
     /**
-     * A pending token lapses with the token lifetime, so a write whose settled
-     * bump never lands leaves its keys uncached only for that long.
+     * A pending token lapses with its own lifetime, even when settled tokens
+     * have none, so a write whose settled bump never lands leaves its keys
+     * uncached only for that long; the settled token that replaces it stays.
      *
      * @return void
      */
-    public function testAPendingTokenLapsesWithTheTokenLifetime(): void
+    public function testAPendingTokenLapsesWithItsLifetime(): void
     {
         $store = new VersionedStore(new Repository(new ArrayStore), 'authz', 60);
 
@@ -284,6 +291,16 @@ final class VersionedStoreTest extends TestCase
         $this->travel(1)->seconds();
 
         self::assertNotNull($store->pin(['role']));
+
+        $store->bump(['role'], true);
+        $store->bumpQuietly(['role']);
+
+        $settled = $store->pin(['role']);
+
+        $this->travel(1)->years();
+
+        self::assertNotNull($settled);
+        self::assertSame($settled, $store->pin(['role']));
     }
 
     /**
@@ -303,7 +320,7 @@ final class VersionedStoreTest extends TestCase
         });
         $repository->setEventDispatcher($events);
 
-        $store = new VersionedStore($repository, 'authz', 60);
+        $store = new VersionedStore($repository, 'authz', 300, 60);
 
         $store->bump([]);
         $store->bumpQuietly([]);

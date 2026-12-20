@@ -22,18 +22,18 @@ use SineMacula\Laravel\Authorization\Support\Reference;
  * was built from, and holds only while every one of them is unchanged, so a
  * write invalidates exactly the entries it affects on any store, with or
  * without tags. A token is random rather than a counter, so a token the store
- * evicted and created again can never match an entry recorded before. Every
- * token has a lifetime, so a missing one is created with the store's atomic add
- * where it has one, and one that lapses only makes the entries that recorded it
- * miss.
+ * evicted and created again can never match an entry recorded before, and a
+ * token given a lifetime, for a store that needs every key to expire, only
+ * makes the entries that recorded it miss once it lapses.
  *
  * A write bumps its tokens to pending ones inside its transaction, and to
  * settled ones once it commits or rolls back. A resolution that pins a pending
  * token is never stored, since it may read rows from before the commit, so a
  * failed bump after commit leaves the keys uncached until the pending token
  * lapses rather than stale. This is best effort: two overlapping writes on one
- * key, a pending token evicted early or a transaction that outlives it can
- * still let a resolution read before a commit be stored.
+ * key, a pending token evicted early, a transaction that outlives it, or a
+ * missing token created by a non-atomic add over it can still let a resolution
+ * read before a commit be stored.
  *
  * A store fails when it throws, or when a write returns false. A store that
  * fails is never fatal to a check: the read or write is skipped, the failure is
@@ -59,7 +59,8 @@ final class VersionedStore
      *
      * @param  \Illuminate\Contracts\Cache\Repository  $store
      * @param  string  $prefix
-     * @param  int  $tokenTtl
+     * @param  int  $pendingTtl
+     * @param  int|null  $tokenTtl
      */
     public function __construct(
 
@@ -69,8 +70,11 @@ final class VersionedStore
         /** Namespace prefix for every key written here. */
         private readonly string $prefix,
 
-        /** How long a version token lives, in seconds. */
-        private readonly int $tokenTtl,
+        /** How long a pending token lives, in seconds, should its write never settle it. */
+        private readonly int $pendingTtl,
+
+        /** How long a settled token lives, in seconds; null for until a write replaces it. */
+        private readonly ?int $tokenTtl = null,
     ) {}
 
     /**
@@ -312,7 +316,7 @@ final class VersionedStore
 
         $token = ($isPending ? self::PENDING : '') . self::token();
 
-        if (!$this->store->setMultiple(\array_fill_keys($keys, $token), $this->tokenTtl)) {
+        if (!$this->store->setMultiple(\array_fill_keys($keys, $token), $isPending ? $this->pendingTtl : $this->tokenTtl)) {
             throw new CacheWriteRefusedException;
         }
     }
