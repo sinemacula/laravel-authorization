@@ -147,7 +147,7 @@ final class GrantResolverTest extends TestCase
         $user->assignRole($first);
         $user->assignRole(Role::create(['name' => 'second']));
 
-        $store = new VersionedStore(new Repository(self::onFirstPin(static fn () => DB::table('roles')->where('id', $first->id)->delete())), 'authz');
+        $store = new VersionedStore(new Repository(self::onFirstPin(static fn () => DB::table('roles')->where('id', $first->id)->delete())), 'authz', 300);
 
         self::assertSame(['second'], GrantResolver::roles($user->roles(), new ResolutionPins($store))->value);
     }
@@ -199,7 +199,8 @@ final class GrantResolverTest extends TestCase
         $parent->givePermission(Permission::create(['name' => 'posts:publish']), Carbon::parse('2026-07-01 12:01:00'));
         $user->assignRole($role);
 
-        $store = new VersionedStore(new Repository(self::onFirstPin(static fn () => DB::table('roles')->where('id', $role->id)->update(['parent_id' => $parent->id]))), 'authz');
+        $move  = static fn () => DB::table('roles')->where('id', $role->id)->update(['parent_id' => $parent->id]);
+        $store = new VersionedStore(new Repository(self::onFirstPin($move)), 'authz', 300);
 
         $resolution = GrantResolver::permissions($user->permissions(), $user->roles(), new ResolutionPins($store));
 
@@ -266,7 +267,7 @@ final class GrantResolverTest extends TestCase
 
         $activation = self::activate($user, $role);
         $move       = static fn () => DB::table('roles')->where('id', $role->id)->update(['parent_id' => $parent->id]);
-        $store      = new VersionedStore(new Repository(self::onFirstPin($move)), 'authz');
+        $store      = new VersionedStore(new Repository(self::onFirstPin($move)), 'authz', 300);
         $resolution = GrantResolver::permissions($user->permissions(), $user->roles(), new ResolutionPins($store, true));
 
         self::assertSame(['posts:publish'], $resolution->value);
@@ -353,7 +354,8 @@ final class GrantResolverTest extends TestCase
 
         $user->assignRole($role);
 
-        $store = new VersionedStore(new Repository(self::onFirstPin(static fn () => DB::table('roles')->where('id', $role->id)->update(['parent_id' => $parent->id]))), 'authz');
+        $move  = static fn () => DB::table('roles')->where('id', $role->id)->update(['parent_id' => $parent->id]);
+        $store = new VersionedStore(new Repository(self::onFirstPin($move)), 'authz', 300);
 
         $resolution = GrantResolver::roleKeys($user->roles(), new ResolutionPins($store));
 
@@ -388,7 +390,8 @@ final class GrantResolverTest extends TestCase
         self::assertSame([$role->id => [$activation->id], $parent->id => [$activation->id]], $resolution->activations);
 
         $other = self::activate($user, $moved);
-        $store = new VersionedStore(new Repository(self::onFirstPin(static fn () => DB::table('roles')->where('id', $moved->id)->update(['parent_id' => $above->id]))), 'authz');
+        $move  = static fn () => DB::table('roles')->where('id', $moved->id)->update(['parent_id' => $above->id]);
+        $store = new VersionedStore(new Repository(self::onFirstPin($move)), 'authz', 300);
         $fresh = GrantResolver::roleKeys($user->roles(), new ResolutionPins($store));
 
         self::assertFalse($fresh->stable);
@@ -761,7 +764,7 @@ final class GrantResolverTest extends TestCase
      */
     private static function pins(): array
     {
-        $store = new VersionedStore(new Repository(new ArrayStore), 'authz');
+        $store = new VersionedStore(new Repository(new ArrayStore), 'authz', 300);
 
         return [new ResolutionPins($store), $store];
     }

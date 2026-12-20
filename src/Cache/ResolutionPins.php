@@ -4,6 +4,9 @@ declare(strict_types = 1);
 
 namespace SineMacula\Laravel\Authorization\Cache;
 
+use Illuminate\Container\Container;
+use Illuminate\Database\DatabaseTransactionRecord;
+use SineMacula\Laravel\Authorization\Database\AuthorizationConnection;
 use SineMacula\Laravel\Authorization\Scopes\TenantScope;
 use SineMacula\Laravel\Authorization\Support\TenantChain;
 
@@ -22,6 +25,10 @@ use SineMacula\Laravel\Authorization\Support\TenantChain;
  * entry shares. Without a persistent store nothing is pinned and every pin is a
  * no-op.
  *
+ * A resolution read while a transaction is open on the package's connection is
+ * never stored: its snapshot may predate a commit whose tokens it pinned, and a
+ * writer's own reads may hold rows that never commit.
+ *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
  */
@@ -30,7 +37,7 @@ final class ResolutionPins
     /** @var array<string, string> The token of each pinned version key. */
     private array $tokens = [];
 
-    /** @var bool Whether every pin read its token. */
+    /** @var bool Whether every pin read a settled token, with no transaction open. */
     private bool $complete = true;
 
     /**
@@ -46,7 +53,9 @@ final class ResolutionPins
 
         /** Whether the resolution also keeps the routes of the grants behind what it finds, as grant usage tracking needs (see `Usage\GrantRoute`). */
         private readonly bool $isRouting = false,
-    ) {}
+    ) {
+        $this->complete = $store === null || !self::isInTransaction();
+    }
 
     /**
      * Determine whether the resolution keeps the routes of the stored grants
@@ -236,14 +245,32 @@ final class ResolutionPins
     }
 
     /**
-     * Determine whether every pin read its token, so the resolution may be
-     * stored.
+     * Determine whether every pin read a settled token and no transaction was
+     * open as the resolution ran, so it may be stored.
      *
      * @return bool
+     *
+     * @phpstan-impure
      */
     public function isComplete(): bool
     {
-        return $this->complete;
+        return $this->complete && ($this->store === null || !self::isInTransaction());
+    }
+
+    /**
+     * Determine whether a transaction Laravel runs after-commit callbacks for
+     * is open on the package's connection.
+     *
+     * @return bool
+     */
+    private static function isInTransaction(): bool
+    {
+        $connection = AuthorizationConnection::resolve();
+
+        /** @var \Illuminate\Database\DatabaseTransactionsManager $transactions */
+        $transactions = Container::getInstance()->make('db.transactions');
+
+        return $transactions->callbackApplicableTransactions()->contains(static fn (DatabaseTransactionRecord $transaction): bool => $transaction->connection === $connection);
     }
 
     /**

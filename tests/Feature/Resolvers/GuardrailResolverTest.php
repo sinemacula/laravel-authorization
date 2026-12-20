@@ -230,7 +230,7 @@ final class GuardrailResolverTest extends TestCase
 
         DB::disableQueryLog();
 
-        (new VersionedStore($store, 'authz'))->bump([(new VersionedStore($store, 'authz'))->guardrailsKey()]);
+        (new VersionedStore($store, 'authz', 300))->bump([(new VersionedStore($store, 'authz', 300))->guardrailsKey()]);
         DB::table('guardrails')->where('policy_id', $rail->id)->delete();
         self::request($store);
 
@@ -245,7 +245,7 @@ final class GuardrailResolverTest extends TestCase
      */
     public function testTheResolutionPinsTheSharedVersion(): void
     {
-        $pins = new ResolutionPins(new VersionedStore(new Repository(new ArrayStore), 'authz'));
+        $pins = new ResolutionPins(new VersionedStore(new Repository(new ArrayStore), 'authz', 300));
 
         self::rail('platform');
 

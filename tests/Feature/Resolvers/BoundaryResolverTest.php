@@ -293,7 +293,7 @@ final class BoundaryResolverTest extends TestCase
      */
     public function testTheResolutionPinsTheSharedVersion(): void
     {
-        $versions = new VersionedStore(new Repository(new ArrayStore), 'authz');
+        $versions = new VersionedStore(new Repository(new ArrayStore), 'authz', 300);
         $pins     = new ResolutionPins($versions);
         $user     = StubGrantee::create(['id' => 'user-1']);
 

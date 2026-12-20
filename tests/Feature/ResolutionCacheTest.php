@@ -36,6 +36,7 @@ use Tests\Concerns\ActsAsTenant;
 use Tests\Feature\Stubs\FailingCacheStore;
 use Tests\Feature\Stubs\NonTaggableCacheStore;
 use Tests\Feature\Stubs\RecordingLogger;
+use Tests\Feature\Stubs\RefusingCacheStore;
 use Tests\Feature\Stubs\StubSubjectResolver;
 use Tests\Feature\Stubs\StubTenantTree;
 use Tests\TestCase;
@@ -309,14 +310,14 @@ final class ResolutionCacheTest extends TestCase
     }
 
     /**
-     * An entry another worker stores from the rows before a revocation commits
-     * is served until it does, and never once it has.
+     * A check made while a revocation's transaction is open reads the database
+     * and stores nothing, so nothing read before the commit is served after it.
      *
      * @return void
      *
      * @throws \Throwable
      */
-    public function testAnEntryStoredBeforeARevocationCommitsIsNeverServed(): void
+    public function testNothingReadBeforeARevocationCommitsIsStored(): void
     {
         $revoked = new RoleRevoked(Operation::begin(), self::grantee(), new Reference('role', 'role-1'), 'editor', GrantScope::platform());
 
@@ -329,11 +330,130 @@ final class ResolutionCacheTest extends TestCase
             $this->permissions($this->request());
         });
 
-        self::assertSame(1, $this->resolutions);
+        self::assertSame(2, $this->resolutions);
 
+        $this->permissions($this->request());
+        $this->permissions($this->request());
+
+        self::assertSame(3, $this->resolutions);
+    }
+
+    /**
+     * A revocation whose settled bump the store refuses once it commits leaves
+     * its pending token, so the checks after it read the database and store
+     * nothing.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testARefusedSettledBumpLeavesTheRevocationUncached(): void
+    {
+        $driver      = new RefusingCacheStore;
+        $this->store = new Repository($driver);
+        $revoked     = new RoleRevoked(Operation::begin(), self::grantee(), new Reference('role', 'role-1'), 'editor', GrantScope::platform());
+
+        $driver->refuses = false;
+
+        $this->request();
+        $this->recordLogs();
+
+        DB::transaction(static function () use ($revoked, $driver): void {
+            OperationScope::dispatch($revoked);
+
+            $driver->refuses = true;
+        });
+
+        $driver->refuses = false;
+
+        $this->permissions($this->request());
         $this->permissions($this->request());
 
         self::assertSame(2, $this->resolutions);
+    }
+
+    /**
+     * A pending version lives the token lifetime, or the entry lifetime when
+     * tokens have none.
+     *
+     * @return void
+     */
+    public function testAPendingVersionLivesTheTokenOrEntryLifetime(): void
+    {
+        $short = $this->versions()->granteeKey(self::grantee());
+        $long  = $this->versions()->granteeKey(new Reference('user', 'user-2'));
+
+        $this->request(300, 60)->invalidate([$short]);
+        $this->request(300)->invalidate([$long]);
+        $this->travel(60)->seconds();
+
+        self::assertNotNull($this->versions()->pin([$short]));
+        self::assertNull($this->versions()->pin([$long]));
+
+        $this->travel(240)->seconds();
+
+        self::assertNotNull($this->versions()->pin([$long]));
+    }
+
+    /**
+     * A rollback settles the versions only on the connection given, and on any
+     * connection when none is.
+     *
+     * @return void
+     */
+    public function testARollbackSettlesTheVersionsOnTheConnectionGiven(): void
+    {
+        $this->app?->make('config')->set('database.connections.other', ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']);
+
+        $key   = $this->versions()->granteeKey(self::grantee());
+        $cache = $this->request();
+        $other = DB::connection('other');
+
+        $other->beginTransaction();
+        DB::beginTransaction();
+
+        $cache->invalidate([$key]);
+        $cache->invalidateOnRollback([$key], DB::getDefaultConnection());
+        $other->rollBack();
+
+        self::assertNull($this->versions()->pin([$key]));
+
+        DB::rollBack();
+
+        self::assertNotNull($this->versions()->pin([$key]));
+
+        $other->beginTransaction();
+        $cache->invalidate([$key]);
+        $cache->invalidateOnRollback([$key]);
+        $other->rollBack();
+
+        self::assertNotNull($this->versions()->pin([$key]));
+    }
+
+    /**
+     * A write whose settled bump never lands leaves the pending token in place,
+     * so checks read the database rather than store what they read before the
+     * commit, until a settled bump replaces it.
+     *
+     * @return void
+     */
+    public function testAPendingBumpThatNeverSettlesStoresNothing(): void
+    {
+        $key = $this->versions()->granteeKey(self::grantee());
+
+        $this->request()->invalidate([$key]);
+
+        $this->permissions($this->request());
+        $this->permissions($this->request());
+
+        self::assertSame(2, $this->resolutions);
+
+        $this->versions()->bumpQuietly([$key]);
+
+        $this->permissions($this->request());
+        $this->permissions($this->request());
+
+        self::assertSame(3, $this->resolutions);
     }
 
     /**
@@ -1723,7 +1843,7 @@ final class ResolutionCacheTest extends TestCase
      */
     private function versions(): VersionedStore
     {
-        return new VersionedStore($this->store, 'authorization-test');
+        return new VersionedStore($this->store, 'authorization-test', 300);
     }
 
     /**

@@ -65,7 +65,7 @@ final class BreakGlassActivationObserverTest extends TestCase
         $bob      = StubGrantee::create(['id' => 'bob']);
         $carol    = Reference::of(StubGrantee::create(['id' => 'carol']));
         $cache    = $this->request();
-        $versions = new VersionedStore($this->store, 'observer-test');
+        $versions = new VersionedStore($this->store, 'observer-test', 300);
         $grantees = [Reference::of($ann), Reference::of($bob), $carol];
         $tokens   = fn (): array => \array_map(fn (Reference $grantee): mixed => $this->store->get($versions->granteeKey($grantee)), $grantees);
 
@@ -116,7 +116,7 @@ final class BreakGlassActivationObserverTest extends TestCase
     {
         $ann      = StubGrantee::create(['id' => 'ann']);
         $role     = self::emergencyRole();
-        $versions = new VersionedStore($this->store, 'observer-test');
+        $versions = new VersionedStore($this->store, 'observer-test', 300);
         $key      = $versions->granteeKey(Reference::of($ann));
 
         $this->request();
@@ -178,7 +178,7 @@ final class BreakGlassActivationObserverTest extends TestCase
         $activation->delete();
 
         self::assertSame(0, BreakGlassActivation::query()->count());
-        self::assertNull($this->store->get((new VersionedStore($this->store, 'observer-test'))->granteeKey(Reference::of($ann))));
+        self::assertNull($this->store->get((new VersionedStore($this->store, 'observer-test', 300))->granteeKey(Reference::of($ann))));
     }
 
     /**

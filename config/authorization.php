@@ -646,7 +646,9 @@ return [
     | string. `store` is null for no shared store. `token_ttl` is how long, in
     | seconds, a version lives in the store, for a store that needs every key
     | to expire; null, the default, keeps a version until a write replaces it.
-    | A version that lapses only makes the entries that recorded it miss.
+    | A version that lapses only makes the entries that recorded it miss. A
+    | pending version, left by a write whose settled bump was lost, lives
+    | `token_ttl` seconds, or `ttl` when that is null.
     |
     */
 

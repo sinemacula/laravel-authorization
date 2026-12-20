@@ -63,7 +63,7 @@ final class ResolutionTiersTest extends TestCase
         Carbon::setTestNow('2026-07-01 12:00:00');
 
         $this->repository = new Repository(new ArrayStore);
-        $this->store      = new VersionedStore($this->repository, 'authorization-test');
+        $this->store      = new VersionedStore($this->repository, 'authorization-test', 300);
         $this->memo       = new ResolutionMemo;
     }
 
@@ -146,7 +146,7 @@ final class ResolutionTiersTest extends TestCase
      */
     public function testAnUnsettledResolutionIsKeptInTheMemoAlone(): void
     {
-        $failing = new ResolutionPins(new VersionedStore(new Repository(new FailingCacheStore), 'authorization-test'));
+        $failing = new ResolutionPins(new VersionedStore(new Repository(new FailingCacheStore), 'authorization-test', 300));
 
         $failing->grantee(self::grantee());
 

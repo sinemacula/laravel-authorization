@@ -26,6 +26,15 @@ use SineMacula\Laravel\Authorization\Support\Reference;
  * token given a lifetime, for a store that needs every key to expire, only
  * makes the entries that recorded it miss once it lapses.
  *
+ * A write bumps its tokens to pending ones inside its transaction, and to
+ * settled ones once it commits or rolls back. A resolution that pins a pending
+ * token is never stored, since it may read rows from before the commit, so a
+ * failed bump after commit leaves the keys uncached until the pending token
+ * lapses rather than stale. This is best effort: two overlapping writes on one
+ * key, a pending token evicted early, a transaction that outlives it, or a
+ * missing token created by a non-atomic add over it can still let a resolution
+ * read before a commit be stored.
+ *
  * A store fails when it throws, or when a write returns false. A store that
  * fails is never fatal to a check: the read or write is skipped, the failure is
  * written to the package's log channel once, and the store is not used again by
@@ -39,6 +48,9 @@ use SineMacula\Laravel\Authorization\Support\Reference;
  */
 final class VersionedStore
 {
+    /** @var string Starts every pending token; never in a settled one. */
+    private const string PENDING = '!';
+
     /** @var bool Whether the store has failed in this request or job. */
     private bool $failed = false;
 
@@ -47,6 +59,7 @@ final class VersionedStore
      *
      * @param  \Illuminate\Contracts\Cache\Repository  $store
      * @param  string  $prefix
+     * @param  int  $pendingTtl
      * @param  int|null  $tokenTtl
      */
     public function __construct(
@@ -57,7 +70,10 @@ final class VersionedStore
         /** Namespace prefix for every key written here. */
         private readonly string $prefix,
 
-        /** How long a version token lives, in seconds; null for until a write replaces it. */
+        /** How long a pending token lives, in seconds, should its write never settle it. */
+        private readonly int $pendingTtl,
+
+        /** How long a settled token lives, in seconds; null for until a write replaces it. */
         private readonly ?int $tokenTtl = null,
     ) {}
 
@@ -254,8 +270,8 @@ final class VersionedStore
 
     /**
      * Return the current token of each key, first giving a token to any key
-     * that has none, or null when the store fails or a token cannot be read
-     * back.
+     * that has none, or null when the store fails, a token cannot be read back
+     * or a write holds one pending.
      *
      * @param  list<string>  $keys
      * @return array<string, string>|null
@@ -275,35 +291,39 @@ final class VersionedStore
             $tokens = [...$tokens, ...($this->tokens($missing) ?? [])];
         }
 
-        $pinned = \array_filter($tokens, 'is_string');
+        $pinned = \array_filter($tokens, static fn (mixed $token): bool => \is_string($token) && !\str_starts_with($token, self::PENDING));
 
         return \count($pinned) === \count($keys) ? $pinned : null;
     }
 
     /**
-     * Replace the tokens of the keys with a new one, throwing when the store
-     * fails. Does nothing for no keys.
+     * Replace the tokens of the keys with a new one, pending while a write's
+     * transaction is open, throwing when the store fails. Does nothing for no
+     * keys.
      *
      * @param  list<string>  $keys
+     * @param  bool  $isPending
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\CacheWriteRefusedException
      */
-    public function bump(array $keys): void
+    public function bump(array $keys, bool $isPending = false): void
     {
         // Laravel's WritingManyKeys event reads the first key unguarded.
         if ($keys === []) {
             return;
         }
 
-        if (!$this->store->setMultiple(\array_fill_keys($keys, self::token()), $this->tokenTtl)) {
+        $token = ($isPending ? self::PENDING : '') . self::token();
+
+        if (!$this->store->setMultiple(\array_fill_keys($keys, $token), $isPending ? $this->pendingTtl : $this->tokenTtl)) {
             throw new CacheWriteRefusedException;
         }
     }
 
     /**
-     * Replace the tokens of the keys with a new one, writing a failure to the
-     * log channel rather than throwing it.
+     * Replace the tokens of the keys with a new settled one, writing a failure
+     * to the log channel rather than throwing it.
      *
      * @param  list<string>  $keys
      * @return void

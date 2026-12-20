@@ -95,7 +95,7 @@ final class GrantResolverTest extends TestCase
             $moved = true;
 
             DB::table('roles')->where('id', $role->getKey())->update(['parent_id' => $parent->getKey()]);
-        })), 'authz');
+        })), 'authz', 300);
 
         $resolution = GrantResolver::permissions($ann->permissions(), $ann->roles(), new ResolutionPins($store, true));
 
