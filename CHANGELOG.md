@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/sinemacula/laravel-authorization/compare/v0.4.0...v0.4.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* stop a failed after-commit bump leaving a revoked grant cached ([#294](https://github.com/sinemacula/laravel-authorization/issues/294)) ([3ad609d](https://github.com/sinemacula/laravel-authorization/commit/3ad609d143f16044d963737204c296d58fe78e10))
+
 ## [0.4.0](https://github.com/sinemacula/laravel-authorization/compare/v0.3.0...v0.4.0) (2026-12-18)
 
 
