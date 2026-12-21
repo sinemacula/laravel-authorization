@@ -4,6 +4,7 @@ declare(strict_types = 1);
 
 namespace Tests\Unit\Evaluation;
 
+use Carbon\CarbonImmutable;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SineMacula\Laravel\Authorization\Evaluation\AuthenticationRequirement;
@@ -16,6 +17,7 @@ use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionStage;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\PolicyEffect;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\TraceOutcome;
+use SineMacula\Laravel\Authorization\Evaluation\MandatoryRequirements;
 use SineMacula\Laravel\Authorization\Evaluation\Policy;
 use SineMacula\Laravel\Authorization\Evaluation\PolicyEvaluator;
 use SineMacula\Laravel\Authorization\Evaluation\PrincipalSelectors;
@@ -46,6 +48,9 @@ use Tests\Feature\Stubs\StubRequirementChecker;
 #[CoversClass(PolicyEvaluator::class)]
 final class PolicyEvaluatorTest extends TestCase
 {
+    /** @var string The administration action the mandatory requirement tests check. */
+    private const string GRANT_ACTION = 'authorization:role.grant';
+
     /** @var array<string, array<string, int>> A requirement of multifactor within fifteen minutes. */
     private const array MULTIFACTOR = ['multifactor' => ['max_age' => 900]];
 
@@ -2370,6 +2375,130 @@ final class PolicyEvaluatorTest extends TestCase
     }
 
     /**
+     * A permission held allows only once the session meets the action's
+     * mandatory requirement; unmet, the check is denied as insufficient
+     * authentication, naming the action and the parts unmet.
+     *
+     * @return void
+     */
+    public function testAPermissionHeldIsDeniedWhenTheRequirementIsUnmet(): void
+    {
+        $checker  = new StubRequirementChecker(RequirementResult::unmet(['multifactor']));
+        $decision = self::mandatoryEvaluator()->evaluate([], self::GRANT_ACTION, null, self::sessionContext($checker), [], static fn (): string => 'authorization:*');
+        $unmet    = $decision->requirements[0] ?? null;
+
+        self::assertSame(DecisionReason::INSUFFICIENT_AUTHENTICATION, $decision->reason);
+        self::assertSame(DecisionStage::AUTHENTICATION, $decision->stage);
+        self::assertSame(['multifactor'], $unmet?->unmet);
+        self::assertSame(self::GRANT_ACTION, $unmet->action);
+        self::assertSame(['multifactor' => ['max_age' => 900]], $unmet->requirement->toArray());
+        self::assertSame(['requirement' => ['multifactor' => ['max_age' => 900]], 'unmet' => ['multifactor'], 'action' => self::GRANT_ACTION], $unmet->toArray());
+        self::assertSame([DecisionStage::AUTHENTICATION, TraceOutcome::REFUSED], self::lastStepOf($decision));
+        self::assertSame(['multifactor'], $decision->requirementsRead);
+    }
+
+    /**
+     * A statement's allow stands once the session meets the requirement, with a
+     * satisfied step, reused no longer than the requirement stays met.
+     *
+     * @return void
+     */
+    public function testAStatementsAllowStandsWhenTheRequirementIsMet(): void
+    {
+        $until    = CarbonImmutable::now()->addMinutes(10);
+        $checker  = new StubRequirementChecker(RequirementResult::met($until));
+        $policy   = Policy::fromArray(['name' => 'p', 'statements' => [['effect' => 'allow', 'actions' => [self::GRANT_ACTION]]]]);
+        $decision = self::mandatoryEvaluator()->evaluate([$policy], self::GRANT_ACTION, null, self::sessionContext($checker));
+
+        self::assertTrue($decision->isAllowed());
+        self::assertSame(DecisionStage::ALLOW, $decision->stage);
+        self::assertCount(1, $decision->statements);
+        self::assertSame([DecisionStage::AUTHENTICATION, TraceOutcome::SATISFIED], self::lastStepOf($decision));
+        self::assertEquals($until, $decision->freshness?->metUntil);
+    }
+
+    /**
+     * A checker that throws leaves the requirement undecidable: every part is
+     * unmet.
+     *
+     * @return void
+     */
+    public function testAnUndecidableRequirementLeavesEveryPartUnmet(): void
+    {
+        $checker   = new StubRequirementChecker(new \RuntimeException('down'));
+        $evaluator = self::mandatoryEvaluator(['multifactor' => [], 'phishing_resistant' => []]);
+        $decision  = $evaluator->evaluate([], self::GRANT_ACTION, null, self::sessionContext($checker), [], static fn (): string => self::GRANT_ACTION);
+
+        self::assertSame(DecisionReason::INSUFFICIENT_AUTHENTICATION, $decision->reason);
+        self::assertSame(['multifactor', 'phishing_resistant'], ($decision->requirements[0] ?? null)?->unmet);
+        self::assertSame([DecisionStage::AUTHENTICATION, TraceOutcome::UNDECIDABLE], self::lastStepOf($decision));
+    }
+
+    /**
+     * A denial, explicit or implicit, never reaches the stage, so the checker
+     * is not asked.
+     *
+     * @return void
+     */
+    public function testADenialNeverAsksTheChecker(): void
+    {
+        $checker = new StubRequirementChecker(RequirementResult::met());
+        $deny    = Policy::fromArray(['name' => 'p', 'statements' => [['effect' => 'deny', 'actions' => [self::GRANT_ACTION]]]]);
+
+        $denied  = self::mandatoryEvaluator()->evaluate([$deny], self::GRANT_ACTION, null, self::sessionContext($checker), [], static fn (): string => self::GRANT_ACTION);
+        $unmatch = self::mandatoryEvaluator()->evaluate([], self::GRANT_ACTION, null, self::sessionContext($checker), [], static fn (): ?string => null);
+
+        self::assertSame(DecisionReason::EXPLICIT_DENY, $denied->reason);
+        self::assertSame(DecisionReason::NO_MATCH, $unmatch->reason);
+        self::assertSame([], $checker->calls);
+    }
+
+    /**
+     * An action exempted by null, or with no entry, is allowed without asking
+     * the checker, as it is by an evaluator given no requirements.
+     *
+     * @return void
+     */
+    public function testAnActionWithNoRequirementIsNotChecked(): void
+    {
+        $checker   = new StubRequirementChecker(RequirementResult::unmet(['multifactor']));
+        $evaluator = new PolicyEvaluator(MandatoryRequirements::fromConfig(['authorization:role.read' => null, 'authorization:*' => ['multifactor' => []]]));
+        $held      = static fn (): string => 'authorization:*';
+
+        self::assertTrue($evaluator->evaluate([], 'authorization:role.read', null, self::sessionContext($checker), [], $held)->isAllowed());
+        self::assertTrue($evaluator->evaluate([], 'posts:read', null, self::sessionContext($checker), [], $held)->isAllowed());
+        self::assertTrue((new PolicyEvaluator)->evaluate([], self::GRANT_ACTION, null, self::sessionContext($checker), [], $held)->isAllowed());
+        self::assertSame([], $checker->calls);
+    }
+
+    /**
+     * An evaluator capped to a session keeps the requirements.
+     *
+     * @return void
+     */
+    public function testACappedEvaluatorKeepsTheRequirements(): void
+    {
+        $checker  = new StubRequirementChecker(RequirementResult::unmet(['multifactor']));
+        $capped   = self::mandatoryEvaluator()->capped(new SessionCaps([]));
+        $decision = $capped->evaluate([], self::GRANT_ACTION, null, self::sessionContext($checker), [], static fn (): string => self::GRANT_ACTION);
+
+        self::assertSame(DecisionReason::INSUFFICIENT_AUTHENTICATION, $decision->reason);
+    }
+
+    /**
+     * The evaluator gives the requirement its map gives the action, and none
+     * without a map.
+     *
+     * @return void
+     */
+    public function testTheEvaluatorGivesEachActionsMandatoryRequirement(): void
+    {
+        self::assertSame(['multifactor'], self::mandatoryEvaluator()->mandatoryRequirementOf(self::GRANT_ACTION)?->names());
+        self::assertNull(self::mandatoryEvaluator()->mandatoryRequirementOf('posts:read'));
+        self::assertNull((new PolicyEvaluator)->mandatoryRequirementOf(self::GRANT_ACTION));
+    }
+
+    /**
      * Build a check context with `request`, `tenant` and `environment`
      * namespaces, each built on demand, counting each build.
      *
@@ -2579,5 +2708,43 @@ final class PolicyEvaluatorTest extends TestCase
         }
 
         return $orders;
+    }
+
+    /**
+     * Return an evaluator requiring the parts for every authorization action.
+     *
+     * @param  array<string, array<string, mixed>>  $parts
+     * @return \SineMacula\Laravel\Authorization\Evaluation\PolicyEvaluator
+     */
+    private static function mandatoryEvaluator(array $parts = ['multifactor' => ['max_age' => 900]]): PolicyEvaluator
+    {
+        return new PolicyEvaluator(MandatoryRequirements::fromConfig(['authorization:*' => $parts]));
+    }
+
+    /**
+     * Return a context whose requirements the checker judges for a subject in a
+     * session.
+     *
+     * @param  \Tests\Feature\Stubs\StubRequirementChecker  $checker
+     * @return \SineMacula\Laravel\Authorization\Evaluation\CheckContext
+     */
+    private static function sessionContext(StubRequirementChecker $checker): CheckContext
+    {
+        $user = new \stdClass;
+
+        return new CheckContext([], [], new RequirementCheck($checker, new Subject($user, $user, session: 'session-1')));
+    }
+
+    /**
+     * Return the stage and outcome of the decision's last step.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Evaluation\Decision  $decision
+     * @return array{\SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionStage, \SineMacula\Laravel\Authorization\Evaluation\Enums\TraceOutcome}|null
+     */
+    private static function lastStepOf(Decision $decision): ?array
+    {
+        $step = $decision->trace[\array_key_last($decision->trace) ?? 0] ?? null;
+
+        return $step === null ? null : [$step->stage, $step->outcome];
     }
 }

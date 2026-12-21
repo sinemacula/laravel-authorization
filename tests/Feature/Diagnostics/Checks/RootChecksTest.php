@@ -148,6 +148,7 @@ final class RootChecksTest extends TestCase
         );
         self::assertSame([['authorization.removal_hooks', 'invalid_type']], $this->issues(['removal_hooks' => 'x']));
         self::assertSame([['authorization.removal_hooks.0', 'not_implemented']], $this->issues(['removal_hooks' => [RecordingGrantHook::class]]));
+        self::assertSame([['authorization.mandatory_requirements.posts:read', 'invalid_value']], $this->issues(['mandatory_requirements' => ['posts:read' => ['sms' => []]]]));
     }
 
     /**

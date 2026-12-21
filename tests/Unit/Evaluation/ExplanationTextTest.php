@@ -222,6 +222,24 @@ final class ExplanationTextTest extends TestCase
     }
 
     /**
+     * A denial at the authentication stage tells its step as the mandatory
+     * requirement.
+     *
+     * @return void
+     */
+    public function testAnAuthenticationDenialTellsTheMandatoryRequirement(): void
+    {
+        $decision = Decision::insufficientAuthentication(
+            DecisionStage::AUTHENTICATION,
+            [],
+            [new UnmetRequirement(new AuthenticationRequirement(['multifactor' => null]), ['multifactor'], 'authorization:role.grant')],
+            [new TraceEntry(DecisionStage::ALLOW, TraceOutcome::HELD, permission: 'authorization:*'), new TraceEntry(DecisionStage::AUTHENTICATION, TraceOutcome::REFUSED)],
+        );
+
+        self::assertStringContainsString('mandatory authentication requirement', $decision->explain()->toText());
+    }
+
+    /**
      * Return the provenance of a check about the first user, its identity the
      * second person, previewed by the ninth user, decided in the tenant and the
      * application.

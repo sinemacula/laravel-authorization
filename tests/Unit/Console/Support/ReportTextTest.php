@@ -190,7 +190,7 @@ final class ReportTextTest extends TestCase
             ['action' => 'authorization:role.read', 'requirement' => null, 'shadowed_by' => null],
             ['action' => 'authorization:*', 'requirement' => [
                 'multifactor'     => ['max_age' => 900],
-                'assurance_level' => ['max_age' => null, 'min' => 'aal2'],
+                'assurance_level' => ['max_age' => 60, 'min' => 'aal2'],
             ], 'shadowed_by' => null],
             ['action' => 'authorization:role.*', 'requirement' => ['phishing_resistant' => ['max_age' => null]], 'shadowed_by' => 'authorization:*'],
         ]));
@@ -198,7 +198,7 @@ final class ReportTextTest extends TestCase
         self::assertSame([
             '<comment>Mandatory authentication requirements</comment>',
             '[action authorization:role.read] none required',
-            '[action authorization:*] requires multifactor within 900s, assurance_level aal2',
+            '[action authorization:*] requires multifactor within 900s, assurance_level aal2 within 60s',
             '<comment>[action authorization:role.*]</comment> requires phishing_resistant; never applies, as authorization:* matches first',
         ], \array_slice($lines, 12, 4));
     }

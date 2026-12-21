@@ -149,8 +149,9 @@ final class FurtherChecksTest extends TestCase
         $requirement = new AuthenticationRequirement(['multifactor' => null]);
         $needs       = [new UnmetRequirement($requirement, ['multifactor']), new UnmetRequirement($requirement, ['multifactor'], 'posts:own')];
         $unmet       = Decision::insufficientAuthentication(DecisionStage::AUTHENTICATION, [], $needs);
-        $allowed     = Decision::allow(DecisionStage::ALLOW, [], [new TraceEntry(DecisionStage::ALLOW, TraceOutcome::HELD)]);
-        $answers     = ['posts:edit' => $unmet, 'posts:read' => Decision::deny(DecisionReason::NO_MATCH, DecisionStage::IMPLICIT)];
+        $trace       = [new TraceEntry(DecisionStage::DENY, TraceOutcome::UNCAPPED), new TraceEntry(DecisionStage::ALLOW, TraceOutcome::HELD)];
+        $allowed     = Decision::allow(DecisionStage::ALLOW, [], $trace);
+        $answers     = ['posts:edit' => $unmet, 'posts:own' => $unmet, 'posts:read' => Decision::deny(DecisionReason::NO_MATCH, DecisionStage::IMPLICIT)];
         $decide      = static fn (string $action): Decision => $answers[$action];
         $checks      = static fn (): FurtherChecks => new FurtherChecks(new Subject(new \stdClass), $decide, static fn (): null => null);
 
@@ -161,16 +162,21 @@ final class FurtherChecksTest extends TestCase
 
         self::assertSame(DecisionReason::ADMINISTRATION_UNPROVABLE, $denied->reason);
         self::assertSame(DecisionStage::ADMINISTRATION, $denied->stage);
-        self::assertSame([TraceOutcome::HELD, TraceOutcome::REFUSED], \array_map(static fn (TraceEntry $step): TraceOutcome => $step->outcome, $denied->trace));
-        self::assertSame(DecisionReason::ADMINISTRATION_UNPROVABLE->value, $denied->trace[1]->cap);
+        $outcomes = \array_map(static fn (TraceEntry $step): TraceOutcome => $step->outcome, $denied->trace);
+
+        self::assertSame([TraceOutcome::UNCAPPED, TraceOutcome::HELD, TraceOutcome::REFUSED], $outcomes);
+        self::assertSame(DecisionReason::ADMINISTRATION_UNPROVABLE->value, $denied->trace[2]->cap);
 
         $stepUp = $checks();
         $stepUp->decide('posts:edit');
+        $stepUp->decide('posts:own');
 
         $refused = $stepUp->refused($allowed, DecisionReason::ADMINISTRATION_UNPROVABLE);
 
         self::assertSame(DecisionReason::INSUFFICIENT_AUTHENTICATION, $refused->reason);
         self::assertSame(DecisionStage::ADMINISTRATION, $refused->stage);
-        self::assertSame(['posts:edit', 'posts:own'], \array_map(static fn (UnmetRequirement $requirement): ?string => $requirement->action, $refused->requirements));
+        $actions = \array_map(static fn (UnmetRequirement $requirement): ?string => $requirement->action, $refused->requirements);
+
+        self::assertSame(['posts:edit', 'posts:own', 'posts:own', 'posts:own'], $actions);
     }
 }

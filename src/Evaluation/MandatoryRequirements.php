@@ -14,24 +14,20 @@ use SineMacula\Laravel\Authorization\Config\MandatoryRequirementsConfigValidator
  * that, of the first pattern that matches it, with `fnmatch` and `FNM_NOESCAPE`
  * as statements match actions. Entries never combine: the one found is the
  * action's whole requirement, and one mapped to null exempts it. The map is
- * validated at boot and again here, and each action is looked up once per
- * request or job.
+ * validated at boot and again when it is built, once per request or job.
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
  *
  * @internal
  */
-final class MandatoryRequirements
+final readonly class MandatoryRequirements
 {
-    /** @var array<string, \SineMacula\Laravel\Authorization\Evaluation\AuthenticationRequirement|null> The requirement of each action looked up. */
-    private array $found = [];
-
     /** @var array<string, \SineMacula\Laravel\Authorization\Evaluation\AuthenticationRequirement|null> The requirement of each action named exactly. */
-    private readonly array $exact;
+    private array $exact;
 
     /** @var array<string, \SineMacula\Laravel\Authorization\Evaluation\AuthenticationRequirement|null> The requirement of each pattern, in the order given. */
-    private readonly array $patterns;
+    private array $patterns;
 
     /**
      * Create a new map of mandatory requirements.
@@ -41,7 +37,7 @@ final class MandatoryRequirements
     private function __construct(
 
         /** The requirement of each action name or pattern, in the order given. */
-        private readonly array $entries,
+        private array $entries,
     ) {
         $exact    = [];
         $patterns = [];
@@ -80,11 +76,13 @@ final class MandatoryRequirements
      */
     public function for(string $action): ?AuthenticationRequirement
     {
-        if (\array_key_exists($action, $this->found)) {
-            return $this->found[$action];
+        if (\array_key_exists($action, $this->exact)) {
+            return $this->exact[$action];
         }
 
-        return $this->found[$action] = $this->lookUp($action);
+        $pattern = self::firstMatching(\array_keys($this->patterns), $action);
+
+        return $pattern === null ? null : $this->patterns[$pattern];
     }
 
     /**
@@ -115,23 +113,6 @@ final class MandatoryRequirements
     }
 
     /**
-     * Return the requirement of the entry that names the action.
-     *
-     * @param  string  $action
-     * @return \SineMacula\Laravel\Authorization\Evaluation\AuthenticationRequirement|null
-     */
-    private function lookUp(string $action): ?AuthenticationRequirement
-    {
-        if (\array_key_exists($action, $this->exact)) {
-            return $this->exact[$action];
-        }
-
-        $pattern = self::firstMatching(\array_keys($this->patterns), $action);
-
-        return $pattern === null ? null : $this->patterns[$pattern];
-    }
-
-    /**
      * Return the first of the patterns that matches the name, as statements
      * match actions, or null when none does.
      *
@@ -153,7 +134,7 @@ final class MandatoryRequirements
     /**
      * Return the first of the earlier patterns shown to match every action the
      * pattern names: one ending in `*` and holding no other wildcard, whose
-     * text before the `*` begins the pattern's text before its first wildcard.
+     * text before the `*` begins the pattern.
      *
      * @param  list<string>  $earlier
      * @param  string  $pattern
@@ -161,12 +142,10 @@ final class MandatoryRequirements
      */
     private static function coveringOf(array $earlier, string $pattern): ?string
     {
-        $literal = \substr($pattern, 0, \strcspn($pattern, '*?['));
-
         foreach ($earlier as $candidate) {
             $prefix = \substr($candidate, 0, -1);
 
-            if (\str_ends_with($candidate, '*') && !self::isPattern($prefix) && \str_starts_with($literal, $prefix)) {
+            if (\str_ends_with($candidate, '*') && !self::isPattern($prefix) && \str_starts_with($pattern, $prefix)) {
                 return $candidate;
             }
         }

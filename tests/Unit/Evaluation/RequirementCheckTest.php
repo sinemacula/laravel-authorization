@@ -95,6 +95,13 @@ final class RequirementCheckTest extends TestCase
 
         self::assertTrue($aged->freshness()?->hasLapsed());
         self::assertNull($ageless->freshness()?->metUntil);
+
+        $until = new \DateTimeImmutable('+10 minutes');
+        $given = new RequirementCheck(new StubRequirementChecker(RequirementResult::met($until)), self::subject('session-1'));
+
+        $given->assess(self::requirement());
+
+        self::assertEquals($until, $given->freshness()?->metUntil);
     }
 
     /**

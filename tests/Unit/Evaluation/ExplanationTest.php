@@ -366,6 +366,25 @@ final class ExplanationTest extends TestCase
     }
 
     /**
+     * A denial at the authentication stage is caused by its reason, not the
+     * permission that allowed, with only the later stages not evaluated.
+     *
+     * @return void
+     */
+    public function testAnAuthenticationDenialIsCausedByItsReason(): void
+    {
+        $explanation = Explanation::of(Decision::insufficientAuthentication(
+            DecisionStage::AUTHENTICATION,
+            [],
+            [new UnmetRequirement(new AuthenticationRequirement(['multifactor' => null]), ['multifactor'], 'authorization:role.grant')],
+            [new TraceEntry(DecisionStage::ALLOW, TraceOutcome::HELD, permission: 'authorization:*'), new TraceEntry(DecisionStage::AUTHENTICATION, TraceOutcome::REFUSED)],
+        ));
+
+        self::assertSame(['kind' => 'reason', 'names' => []], $explanation->cause);
+        self::assertSame([DecisionStage::ADMINISTRATION, DecisionStage::IMPLICIT], $explanation->notEvaluated);
+    }
+
+    /**
      * Return what the callback returns, any warning or notice it raises thrown
      * instead, so reading what a stored decision does not carry fails.
      *

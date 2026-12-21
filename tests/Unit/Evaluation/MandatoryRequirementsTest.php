@@ -88,18 +88,6 @@ final class MandatoryRequirementsTest extends TestCase
     }
 
     /**
-     * An action looked up again gets the same requirement.
-     *
-     * @return void
-     */
-    public function testAnActionLookedUpAgainGetsTheSameRequirement(): void
-    {
-        $map = MandatoryRequirements::fromConfig(['posts:*' => ['multifactor' => []]]);
-
-        self::assertSame($map->for('posts:read'), $map->for('posts:read'));
-    }
-
-    /**
      * Each entry is described in the order given, a pattern an earlier pattern
      * matches named as never applying.
      *
@@ -116,6 +104,7 @@ final class MandatoryRequirementsTest extends TestCase
             'posts:e*'                => ['multifactor' => []],
             'comments:?'              => null,
             'comments:*'              => ['multifactor' => []],
+            'postsx*'                 => null,
         ]);
 
         self::assertSame([
@@ -127,6 +116,7 @@ final class MandatoryRequirementsTest extends TestCase
             ['action' => 'posts:e*', 'requirement' => ['multifactor' => ['max_age' => null]], 'shadowed_by' => 'posts:*'],
             ['action' => 'comments:?', 'requirement' => null, 'shadowed_by' => null],
             ['action' => 'comments:*', 'requirement' => ['multifactor' => ['max_age' => null]], 'shadowed_by' => null],
+            ['action' => 'postsx*', 'requirement' => null, 'shadowed_by' => null],
         ], $map->describe());
     }
 

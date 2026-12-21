@@ -226,4 +226,14 @@ final class TraceEntryTest extends TestCase
         self::assertSame($tests, $explained->tests);
         self::assertSame(['input.b'], $explained->unresolved);
     }
+
+    /**
+     * A step of the authentication stage is about the mandatory requirement.
+     *
+     * @return void
+     */
+    public function testAnAuthenticationStepIsAboutTheMandatoryRequirement(): void
+    {
+        self::assertStringContainsString('mandatory authentication requirement', (new TraceEntry(DecisionStage::AUTHENTICATION, TraceOutcome::REFUSED))->toString());
+    }
 }

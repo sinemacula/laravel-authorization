@@ -234,4 +234,15 @@ final class AuthenticationRequirementTest extends TestCase
         self::assertSame('assurance_level', AuthenticationRequirement::ASSURANCE_LEVEL);
         self::assertSame(['additional_verification', 'multifactor', 'phishing_resistant', 'assurance_level', 'unrestricted'], AuthenticationRequirement::PARTS);
     }
+
+    /**
+     * A requirement is age-limited when any part has a maximum age.
+     *
+     * @return void
+     */
+    public function testARequirementIsAgeLimitedByAnyPartsMaximumAge(): void
+    {
+        self::assertTrue((new AuthenticationRequirement(['multifactor' => null, 'unrestricted' => 60]))->isAgeLimited());
+        self::assertFalse((new AuthenticationRequirement(['multifactor' => null, 'unrestricted' => null]))->isAgeLimited());
+    }
 }

@@ -8,8 +8,12 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SineMacula\Laravel\Authorization\Diagnostics\ConfigIssue;
 use SineMacula\Laravel\Authorization\Diagnostics\ConfigurationReport;
+use SineMacula\Laravel\Authorization\Diagnostics\CurrentBinding;
 use SineMacula\Laravel\Authorization\Diagnostics\Enums\IssueCode;
+use SineMacula\Laravel\Authorization\Diagnostics\Enums\Origin;
 use SineMacula\Laravel\Authorization\Diagnostics\Enums\ReportStatus;
+use SineMacula\Laravel\Authorization\Diagnostics\SeamRow;
+use SineMacula\Laravel\Authorization\Diagnostics\Settings\SettingRow;
 use SineMacula\Laravel\Authorization\Diagnostics\TableReader;
 
 /**
@@ -48,17 +52,19 @@ final class ConfigurationReportTest extends TestCase
      */
     public function testTheShapeIsVersioned(): void
     {
-        $tables = ['prefix' => 'app_', 'names' => [['key' => 'roles', 'name' => 'app_roles', 'explicit' => false]]];
-        $entry  = ['action' => 'authorization:*', 'requirement' => ['multifactor' => ['max_age' => 900]], 'shadowed_by' => null];
-        $report = new ConfigurationReport([], [], [], [], ['database' => []], [], [new ConfigIssue('authorization.a', IssueCode::DUPLICATE)], $tables, [$entry]);
+        $tables  = ['prefix' => 'app_', 'names' => [['key' => 'roles', 'name' => 'app_roles', 'explicit' => false]]];
+        $entry   = ['action' => 'authorization:*', 'requirement' => ['multifactor' => ['max_age' => 900]], 'shadowed_by' => null];
+        $setting = new SettingRow('authorization.a', true, false, null, null, 'ok');
+        $seam    = new SeamRow('C', Origin::DEFERRED, [], null, null, [], new CurrentBinding(null, null, null, null, 'Acme\Pending', false), null, null, 'Acme\Pending');
+        $report  = new ConfigurationReport([$setting], [$seam], [], [], ['database' => []], [], [new ConfigIssue('authorization.a', IssueCode::DUPLICATE)], $tables, [$entry]);
 
         self::assertSame(TableReader::UNREAD, (new ConfigurationReport([], [], [], [], [], [], []))->tables);
         self::assertSame([
             'version'                => 1,
             'status'                 => 'refused',
-            'settings'               => [],
+            'settings'               => [$setting->toArray()],
             'tables'                 => $tables,
-            'seams'                  => [],
+            'seams'                  => [$seam->toArray()],
             'grant_hooks'            => [],
             'removal_hooks'          => [],
             'mandatory_requirements' => [$entry],

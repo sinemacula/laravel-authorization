@@ -17,6 +17,7 @@ use SineMacula\Laravel\Authorization\Scopes\TenantScope;
 use SineMacula\Laravel\Authorization\Subject;
 use SineMacula\Laravel\Authorization\Support\CredentialScopes;
 use SineMacula\Laravel\Authorization\Support\Reference;
+use Tests\Feature\Stubs\StubGrantee;
 use Tests\Fixtures\BenchmarkGrantee;
 use Tests\TestCase;
 
@@ -105,6 +106,9 @@ final class RequirementResultsTest extends TestCase
 
         $results->remember($aged, $subject, $this->answering(RequirementResult::met()));
         $results->remember($aged, $subject, $this->answering(RequirementResult::met()));
+
+        self::assertSame(2, $this->asked);
+
         $results->remember($ageless, $subject, $this->answering(RequirementResult::met()));
         $results->remember($ageless, $subject, $this->answering(RequirementResult::met()));
 
@@ -205,7 +209,9 @@ final class RequirementResultsTest extends TestCase
     }
 
     /**
-     * Instances of one model on different connections are different subjects.
+     * Instances of one model on different connections, or models of different
+     * classes with one key, are different subjects; one model on one connection
+     * is one subject.
      *
      * @return void
      */
@@ -213,15 +219,16 @@ final class RequirementResultsTest extends TestCase
     {
         $results     = new RequirementResults;
         $requirement = self::requirement(['multifactor' => null]);
-        $first       = new BenchmarkGrantee(['id' => 'b:c']);
-        $second      = (new BenchmarkGrantee(['id' => 'c']))->setConnection('a:b');
+        $first       = (new BenchmarkGrantee(['id' => 'user-1']))->setConnection('a');
+        $second      = (new BenchmarkGrantee(['id' => 'user-1']))->setConnection('b');
+        $other       = new StubGrantee(['id' => 'user-1']);
+        $same        = new BenchmarkGrantee(['id' => 'user-1']);
 
-        $first->setConnection('a');
+        foreach ([$first, $second, $other, $same, (new BenchmarkGrantee(['id' => 'user-1']))->setConnection('a')] as $model) {
+            $results->remember($requirement, new Subject($model, $model, session: 's1'), $this->answering(null));
+        }
 
-        $results->remember($requirement, new Subject($first, $first, session: 's1'), $this->answering(null));
-        $results->remember($requirement, new Subject($second, $second, session: 's1'), $this->answering(null));
-
-        self::assertSame(2, $this->asked);
+        self::assertSame(4, $this->asked);
     }
 
     /**

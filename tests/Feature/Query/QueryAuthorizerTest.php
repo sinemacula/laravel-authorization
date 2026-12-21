@@ -16,11 +16,14 @@ use SineMacula\Laravel\Authorization\Cache\ResolutionCache;
 use SineMacula\Laravel\Authorization\Context\CheckContextFactory;
 use SineMacula\Laravel\Authorization\Contracts\AuthenticationRequirementChecker;
 use SineMacula\Laravel\Authorization\Contracts\ResourceTenantResolver;
+use SineMacula\Laravel\Authorization\Contracts\ScopeInvariant;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
 use SineMacula\Laravel\Authorization\Database\ComposedExpression;
+use SineMacula\Laravel\Authorization\Evaluation\AuthenticationRequirement;
 use SineMacula\Laravel\Authorization\Evaluation\DecisionPipeline;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\PolicyEffect;
+use SineMacula\Laravel\Authorization\Evaluation\MandatoryRequirements;
 use SineMacula\Laravel\Authorization\Evaluation\Policy as EvaluationPolicy;
 use SineMacula\Laravel\Authorization\Evaluation\PolicyEvaluator;
 use SineMacula\Laravel\Authorization\Evaluation\RequirementResult;
@@ -48,6 +51,7 @@ use SineMacula\Laravel\Authorization\Support\Reference;
 use Tests\Concerns\ScopesQueries;
 use Tests\Feature\Stubs\FixedResourceTenantResolver;
 use Tests\Feature\Stubs\PlanContextSource;
+use Tests\Feature\Stubs\RecordingLogger;
 use Tests\Feature\Stubs\RecordingSubjectAttributes;
 use Tests\Feature\Stubs\StubGrantee;
 use Tests\Feature\Stubs\StubMachine;
@@ -57,6 +61,7 @@ use Tests\Feature\Stubs\StubTenant;
 use Tests\Feature\Stubs\SuspendableGrantee;
 use Tests\Fixtures\QueryScoping\ClosureTenantTree;
 use Tests\Fixtures\QueryScoping\InvariantPlanContextSource;
+use Tests\Fixtures\QueryScoping\InvariantRequirementChecker;
 use Tests\Fixtures\QueryScoping\InvariantSubjectAttributes;
 use Tests\Fixtures\QueryScoping\NumberedTenantPost;
 use Tests\Fixtures\QueryScoping\ScopedDocument;
@@ -1009,6 +1014,71 @@ final class QueryAuthorizerTest extends TestCase
             self::assertSame($expected, self::checked($manager, $action, [4, 5, 6, 7, 8]), $action);
             self::assertSame($expected, self::kept($manager, $action), $action);
         }
+    }
+
+    /**
+     * An action with a mandatory requirement keeps no row while the session
+     * does not meet it, judged once when the query is built, and the rows the
+     * subject may act on once it does; without an evaluator, or for another
+     * action, nothing is required. A checker that cannot judge it keeps no row
+     * and says so at debug level, and one not marked `ScopeInvariant` is
+     * refused.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAMandatoryRequirementIsJudgedWhenTheQueryIsBuilt(): void
+    {
+        $user    = StubGrantee::create(['id' => 'u1']);
+        $subject = new Subject($user, $user, session: 'session-1');
+        $kept    = DB::connection()->getQueryGrammar()->wrap('scoped_posts.id') . ' IS NOT NULL';
+        $logger  = new RecordingLogger;
+
+        $user->givePermission(Permission::create(['name' => 'posts:view']));
+        $this->app?->instance('log', $logger);
+
+        $compile = function (?AuthenticationRequirementChecker $checker, bool $isRequired = true, bool $hasContexts = true) use ($subject): string {
+            $this->app?->instance(AuthenticationRequirementChecker::class, $checker ?? new InvariantRequirementChecker(false));
+            $this->app?->forgetInstance(CheckContextFactory::class);
+
+            /** @var \SineMacula\Laravel\Authorization\Context\CheckContextFactory $contexts */
+            $contexts  = app(CheckContextFactory::class);
+            $evaluator = $isRequired ? new PolicyEvaluator(MandatoryRequirements::fromConfig(['posts:*' => ['multifactor' => []]])) : null;
+            $pipeline  = new DecisionPipeline($evaluator ?? new PolicyEvaluator, new DefaultPolicyResolver, $contexts);
+
+            return (new QueryAuthorizer($pipeline, $hasContexts ? $contexts : null, null, null, $evaluator))->compile($subject, new ScopedPost, 'posts:view');
+        };
+
+        self::assertSame(QueryAuthorizer::NO_ROW, $compile(new InvariantRequirementChecker(false)));
+        self::assertSame($kept, $compile(new InvariantRequirementChecker(true)));
+        self::assertSame($kept, $compile(new InvariantRequirementChecker(false), false));
+        self::assertSame(QueryAuthorizer::NO_ROW, $compile(null, true, false));
+        self::assertSame([], $logger->messages());
+
+        $throwing = new class implements AuthenticationRequirementChecker, ScopeInvariant {
+            /**
+             * Fail to judge any requirement.
+             *
+             * @param  \SineMacula\Laravel\Authorization\Evaluation\AuthenticationRequirement  $requirement
+             * @param  \SineMacula\Laravel\Authorization\Subject  $subject
+             * @return \SineMacula\Laravel\Authorization\Evaluation\RequirementResult
+             *
+             * @throws \RuntimeException
+             */
+            #[\Override]
+            public function check(AuthenticationRequirement $requirement, Subject $subject): RequirementResult
+            {
+                throw new \RuntimeException('down');
+            }
+        };
+
+        self::assertSame(QueryAuthorizer::NO_ROW, $compile($throwing));
+        self::assertContains('The mandatory authentication requirement of posts:view is undecidable: the scope keeps no row.', $logger->messages());
+
+        $this->expectException(QueryScopeRefusedException::class);
+
+        $compile(new StubRequirementChecker(RequirementResult::met()));
     }
 
     /**
