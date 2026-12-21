@@ -187,8 +187,8 @@ final class MandatoryAuthenticationTest extends TestCase
         $named = new UnmetRequirement($requirement, ['multifactor'], 'posts:read');
 
         self::assertSame('posts:read', $named->neededBy('posts:edit')->action);
-        self::assertSame('posts:edit', new UnmetRequirement($requirement, ['multifactor'])->neededBy('posts:edit')->action);
-        self::assertSame(['requirement' => ['multifactor' => ['max_age' => null]], 'unmet' => ['multifactor']], new UnmetRequirement($requirement, ['multifactor'])->toArray());
+        self::assertSame('posts:edit', (new UnmetRequirement($requirement, ['multifactor']))->neededBy('posts:edit')->action);
+        self::assertSame(['requirement' => ['multifactor' => ['max_age' => null]], 'unmet' => ['multifactor']], (new UnmetRequirement($requirement, ['multifactor']))->toArray());
     }
 
     /**

@@ -7,7 +7,6 @@ namespace Tests\Unit\Context;
 use Illuminate\Container\Container;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
 use SineMacula\Laravel\Authorization\Context\AttributeProviders;
 use SineMacula\Laravel\Authorization\Context\CheckContextFactory;
 use SineMacula\Laravel\Authorization\Context\ClockEnvironmentContext;
@@ -31,6 +30,7 @@ use Tests\Feature\Stubs\StubGrantee;
 use Tests\Feature\Stubs\StubRequirementChecker;
 use Tests\Fixtures\BulkChecks\FixedBulkAttributes;
 use Tests\Fixtures\QueryScoping\InvariantRequirementChecker;
+use Tests\TestCase;
 
 /**
  * Unit tests for `CheckContextFactory`, which makes the context of each check

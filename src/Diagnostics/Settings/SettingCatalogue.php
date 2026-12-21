@@ -107,6 +107,7 @@ final class SettingCatalogue
         'authorization.application_access'                           => self::NAME_MAP,
         'authorization.resource_tenant_resolver'                     => self::CLASS_NAME,
         'authorization.requirement_checker'                          => self::CLASS_NAME,
+        'authorization.mandatory_requirements'                       => self::OPAQUE,
         'authorization.session.source'                               => self::CLASS_NAME,
         'authorization.session.scopes'                               => self::OPAQUE,
         'authorization.cache.store'                                  => self::NAME,
@@ -138,7 +139,6 @@ final class SettingCatalogue
         'authorization.events.decisions.sensitive_actions'           => self::NAME_LIST,
         'authorization.grant_hooks'                                  => self::CLASS_LIST,
         'authorization.removal_hooks'                                => self::CLASS_LIST,
-        'authorization.mandatory_requirements'                       => self::OPAQUE,
     ];
 
     /**
