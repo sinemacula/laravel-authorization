@@ -86,8 +86,8 @@ final class MessagesTest extends TestCase
     }
 
     /**
-     * The translator is the container's, when one is bound as a translator,
-     * and none otherwise.
+     * The translator is the container's, when one is bound as a translator, and
+     * none otherwise.
      *
      * @return void
      */
