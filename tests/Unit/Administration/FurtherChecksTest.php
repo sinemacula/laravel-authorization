@@ -137,46 +137,111 @@ final class FurtherChecksTest extends TestCase
     }
 
     /**
-     * A refusal is a denial for its reason after the decision's trace, unless a
-     * further check was denied for an unmet requirement: then it is
-     * insufficient authentication, each requirement naming the action that
-     * needed it, one naming its own action kept as it is.
+     * A decision every constraint lets through stands, an allow with a
+     * satisfied step and one that needs a step-up as it is.
      *
      * @return void
      */
-    public function testARefusalCarriesTheRequirementsFurtherChecksLeftUnmet(): void
+    public function testADecisionTheConstraintsLetThroughStands(): void
     {
-        $requirement = new AuthenticationRequirement(['multifactor' => null]);
-        $needs       = [new UnmetRequirement($requirement, ['multifactor']), new UnmetRequirement($requirement, ['multifactor'], 'posts:own')];
-        $unmet       = Decision::insufficientAuthentication(DecisionStage::AUTHENTICATION, [], $needs);
-        $trace       = [new TraceEntry(DecisionStage::DENY, TraceOutcome::UNCAPPED), new TraceEntry(DecisionStage::ALLOW, TraceOutcome::HELD)];
-        $allowed     = Decision::allow(DecisionStage::ALLOW, [], $trace);
-        $answers     = ['posts:edit' => $unmet, 'posts:own' => $unmet, 'posts:read' => Decision::deny(DecisionReason::NO_MATCH, DecisionStage::IMPLICIT)];
-        $decide      = static fn (string $action): Decision => $answers[$action];
-        $checks      = static fn (): FurtherChecks => new FurtherChecks(new Subject(new \stdClass), $decide, static fn (): null => null);
+        $allowed = Decision::allow(DecisionStage::ALLOW);
+        $stepUp  = self::insufficient('posts:own');
+        $checks  = self::checks([]);
+        $none    = static fn (): null => null;
 
-        $plain = $checks();
-        $plain->decide('posts:read');
+        self::assertSame([TraceOutcome::SATISFIED], \array_map(static fn (TraceEntry $step): TraceOutcome => $step->outcome, $checks->concluded($allowed, $none)->trace));
+        self::assertSame($stepUp, $checks->concluded($stepUp, $none));
+    }
 
-        $denied = $plain->refused($allowed, DecisionReason::ADMINISTRATION_UNPROVABLE);
-
-        self::assertSame(DecisionReason::ADMINISTRATION_UNPROVABLE, $denied->reason);
-        self::assertSame(DecisionStage::ADMINISTRATION, $denied->stage);
-        $outcomes = \array_map(static fn (TraceEntry $step): TraceOutcome => $step->outcome, $denied->trace);
-
-        self::assertSame([TraceOutcome::UNCAPPED, TraceOutcome::HELD, TraceOutcome::REFUSED], $outcomes);
-        self::assertSame(DecisionReason::ADMINISTRATION_UNPROVABLE->value, $denied->trace[2]->cap);
-
-        $stepUp = $checks();
-        $stepUp->decide('posts:edit');
-        $stepUp->decide('posts:own');
-
-        $refused = $stepUp->refused($allowed, DecisionReason::ADMINISTRATION_UNPROVABLE);
+    /**
+     * A refusal only further checks denied for an unmet requirement make, and
+     * that holds no longer once they are met, asks for a step-up naming every
+     * requirement, the decision's own included.
+     *
+     * @return void
+     */
+    public function testARefusalAStepUpAnswersAsksForOne(): void
+    {
+        $checks  = self::checks(['posts:edit' => self::insufficient(), 'posts:own' => self::insufficient('posts:own')]);
+        $refused = $checks->concluded(self::insufficient('posts:mine'), self::needing(['posts:edit', 'posts:own']));
+        $actions = \array_map(static fn (UnmetRequirement $requirement): ?string => $requirement->action, $refused->requirements);
 
         self::assertSame(DecisionReason::INSUFFICIENT_AUTHENTICATION, $refused->reason);
         self::assertSame(DecisionStage::ADMINISTRATION, $refused->stage);
-        $actions = \array_map(static fn (UnmetRequirement $requirement): ?string => $requirement->action, $refused->requirements);
+        self::assertSame(['posts:mine', 'posts:edit', 'posts:own'], $actions);
+        self::assertSame(DecisionReason::ADMINISTRATION_UNPROVABLE->value, $refused->trace[\count($refused->trace) - 1]->cap);
+    }
 
-        self::assertSame(['posts:edit', 'posts:own', 'posts:own', 'posts:own'], $actions);
+    /**
+     * A refusal a further check denied for another reason takes part in is a
+     * denial for its reason, after the decision's trace, whatever other checks
+     * needed a step-up.
+     *
+     * @return void
+     */
+    public function testARefusalAnotherDenialTakesPartInIsReported(): void
+    {
+        $trace   = [new TraceEntry(DecisionStage::DENY, TraceOutcome::UNCAPPED), new TraceEntry(DecisionStage::ALLOW, TraceOutcome::HELD)];
+        $checks  = self::checks(['posts:edit' => self::insufficient(), 'posts:read' => Decision::deny(DecisionReason::NO_MATCH, DecisionStage::IMPLICIT)]);
+        $refused = $checks->concluded(Decision::allow(DecisionStage::ALLOW, [], $trace), self::needing(['posts:edit', 'posts:read']));
+
+        self::assertSame(DecisionReason::ADMINISTRATION_UNPROVABLE, $refused->reason);
+        self::assertSame([TraceOutcome::UNCAPPED, TraceOutcome::HELD, TraceOutcome::REFUSED], \array_map(static fn (TraceEntry $step): TraceOutcome => $step->outcome, $refused->trace));
+    }
+
+    /**
+     * A refusal that still holds once every unmet requirement is met is a
+     * denial for the reason that still refuses.
+     *
+     * @return void
+     */
+    public function testARefusalAStepUpCannotAnswerIsReportedForWhatStillRefuses(): void
+    {
+        $checks = self::checks(['posts:edit' => self::insufficient()]);
+        $rank   = static fn (FurtherChecks $checks): DecisionReason => $checks->decide('posts:edit')->isAllowed() ? DecisionReason::ADMINISTRATION_RANK : DecisionReason::ADMINISTRATION_SCOPE;
+
+        self::assertSame(DecisionReason::ADMINISTRATION_RANK, $checks->concluded(Decision::allow(DecisionStage::ALLOW), $rank)->reason);
+        self::assertSame(DecisionReason::ADMINISTRATION_RANK, self::checks([])->concluded(Decision::allow(DecisionStage::ALLOW), static fn (): DecisionReason => DecisionReason::ADMINISTRATION_RANK)->reason);
+    }
+
+    /**
+     * Return further checks answering each action with its decision.
+     *
+     * @param  array<string, \SineMacula\Laravel\Authorization\Evaluation\Decision>  $answers
+     * @return \SineMacula\Laravel\Authorization\Administration\FurtherChecks
+     */
+    private static function checks(array $answers): FurtherChecks
+    {
+        return new FurtherChecks(new Subject(new \stdClass), static fn (string $action): Decision => $answers[$action], static fn (): null => null);
+    }
+
+    /**
+     * Return a refusal that refuses as unprovable unless every action is
+     * allowed.
+     *
+     * @param  list<string>  $actions
+     * @return \Closure(\SineMacula\Laravel\Authorization\Administration\FurtherChecks): (\SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason|null)
+     */
+    private static function needing(array $actions): \Closure
+    {
+        return static function (FurtherChecks $checks) use ($actions): ?DecisionReason {
+            $allowed = \array_map(static fn (string $action): bool => $checks->decide($action)->isAllowed(), $actions);
+
+            return \in_array(false, $allowed, true) ? DecisionReason::ADMINISTRATION_UNPROVABLE : null;
+        };
+    }
+
+    /**
+     * Return a denial for an unmet multifactor requirement, naming the action
+     * when one is given.
+     *
+     * @param  string|null  $action
+     * @return \SineMacula\Laravel\Authorization\Evaluation\Decision
+     */
+    private static function insufficient(?string $action = null): Decision
+    {
+        $unmet = new UnmetRequirement(new AuthenticationRequirement(['multifactor' => null]), ['multifactor'], $action);
+
+        return Decision::insufficientAuthentication(DecisionStage::AUTHENTICATION, [], [$unmet]);
     }
 }

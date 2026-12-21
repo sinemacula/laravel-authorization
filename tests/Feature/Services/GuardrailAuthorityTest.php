@@ -18,6 +18,7 @@ use SineMacula\Laravel\Authorization\Evaluation\Enums\TraceOutcome;
 use SineMacula\Laravel\Authorization\Evaluation\MandatoryRequirements;
 use SineMacula\Laravel\Authorization\Evaluation\PolicyEvaluator;
 use SineMacula\Laravel\Authorization\Evaluation\TraceEntry;
+use SineMacula\Laravel\Authorization\Evaluation\UnmetRequirement;
 use SineMacula\Laravel\Authorization\Events\DecisionEvaluated;
 use SineMacula\Laravel\Authorization\Exceptions\AuthorizationException;
 use SineMacula\Laravel\Authorization\Exceptions\GuardrailException;
@@ -463,6 +464,58 @@ final class GuardrailAuthorityTest extends TestCase
         } finally {
             Container::setInstance($container);
         }
+    }
+
+    /**
+     * A change the right needs a step-up for, but the impersonated right
+     * refuses for another reason, is refused as impersonating; one both need a
+     * step-up for names both requirements.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAStepUpIsAskedForOnlyWhenNothingElseRefuses(): void
+    {
+        $actor = self::actor('org-admin');
+
+        $actor->givePermission(self::right(), tenant: $this->org);
+        $this->requireAuthenticationFor('authorization:*');
+
+        $impersonated = self::acting($actor)->impersonatedBy(new Reference('support', '9'));
+
+        self::assertNotNull(self::impersonationRefusal($impersonated, $this->account));
+
+        $actor->givePermission(Permission::create(['name' => PackagePermissions::ADMINISTRATION_IMPERSONATED]), tenant: $this->org);
+
+        try {
+            GuardrailAuthority::assertPermitted($impersonated, Reference::of($this->account));
+            self::fail('The change was not refused.');
+        } catch (InsufficientAuthenticationException $exception) {
+            $actions = \array_map(static fn (UnmetRequirement $unmet): ?string => $unmet->action, $exception->requirements());
+
+            self::assertSame([PackagePermissions::GUARDRAIL_MANAGE, PackagePermissions::ADMINISTRATION_IMPERSONATED], $actions);
+        }
+    }
+
+    /**
+     * A change the right needs a step-up for, but which something capping the
+     * actor in the guardrail's reach would refuse anyway, is refused as not
+     * permitted.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAStepUpIsNotAskedForWhenTheReachRefusesAnyway(): void
+    {
+        $actor = self::actor('org-admin');
+
+        $actor->givePermission(self::right(), tenant: $this->org);
+        self::restrictIn($actor, $this->team, PackagePermissions::GUARDRAIL_MANAGE);
+        $this->requireAuthenticationFor(PackagePermissions::GUARDRAIL_MANAGE);
+
+        self::assertRefused($actor, $this->account);
     }
 
     /**

@@ -19,6 +19,8 @@ use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
 use SineMacula\Laravel\Authorization\Evaluation\MandatoryRequirements;
 use SineMacula\Laravel\Authorization\Evaluation\PolicyEvaluator;
 use SineMacula\Laravel\Authorization\Evaluation\RequirementResult;
+use SineMacula\Laravel\Authorization\Evaluation\UnmetRequirement;
+use SineMacula\Laravel\Authorization\Exceptions\AuthorizationException;
 use SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException;
 use SineMacula\Laravel\Authorization\Exceptions\QueryScopeRefusedException;
 use SineMacula\Laravel\Authorization\Facades\Authorization;
@@ -185,26 +187,90 @@ final class MandatoryRequirementsTest extends TestCase
     }
 
     /**
-     * A grant refused because a further check it needs has an unmet requirement
-     * is refused as insufficient authentication, naming the action of the
-     * further check.
+     * A grant every failing further check of which failed only for an unmet
+     * requirement, and that would pass with those met, is refused as
+     * insufficient authentication, naming the action of each.
      *
      * @return void
      *
      * @throws \Throwable
      */
-    public function testAFurtherChecksUnmetRequirementIsCarriedIntoTheRefusal(): void
+    public function testAStepUpIsAskedForWhenMeetingTheRequirementsLetsTheGrantThrough(): void
+    {
+        $this->signIn(RequirementResult::unmet(['multifactor']), ['authorization:permission.grant' => null, '*' => ['multifactor' => []]]);
+
+        $actor   = self::actor(['authorization:permission.grant', 'authorization:permission.grantable', 'posts:edit']);
+        $user    = StubGrantee::query()->create(['id' => 'user']);
+        $refusal = self::refusalOf(static fn (): mixed => self::grants()->grantPermission($user, self::permission('posts:edit'), null, $actor));
+        $actions = \array_map(static fn (UnmetRequirement $unmet): ?string => $unmet->action, $refusal->requirements());
+
+        self::assertSame(DecisionReason::INSUFFICIENT_AUTHENTICATION, $refusal->getReason());
+        self::assertContains('posts:edit', $actions);
+        self::assertContains('authorization:permission.grantable', $actions);
+    }
+
+    /**
+     * A grant a further check of which failed for another reason is refused
+     * for the constraint that failed, never as insufficient authentication,
+     * since a step-up would not let it through.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAnotherFailureIsReportedRatherThanAStepUp(): void
     {
         $this->signIn(RequirementResult::unmet(['multifactor']), ['posts:*' => ['multifactor' => []]]);
 
         $actor = self::actor(['authorization:permission.grant', 'posts:edit']);
         $user  = StubGrantee::query()->create(['id' => 'user']);
 
-        $refusal  = self::refusalOf(static fn (): mixed => self::grants()->grantPermission($user, self::permission('posts:edit'), null, $actor));
-        $decision = $refusal->getDecision();
+        self::assertSame(DecisionReason::ADMINISTRATION_UNPROVABLE, self::denialOf(static fn (): mixed => self::grants()->grantPermission($user, self::permission('posts:edit'), null, $actor)));
+    }
 
-        self::assertSame(DecisionReason::INSUFFICIENT_AUTHENTICATION, $refusal->getReason());
-        self::assertSame(['posts:edit'], \array_values(\array_unique(\array_map(static fn ($unmet): ?string => $unmet->action, $decision->requirements ?? []))));
+    /**
+     * A grant one route of which needs a step-up while another holds is made.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAnAlternativeRouteThatHoldsLetsTheGrantThrough(): void
+    {
+        $this->signIn(RequirementResult::unmet(['multifactor']), ['posts:*' => ['multifactor' => []]]);
+
+        $actor = self::actor(['authorization:permission.grant', 'authorization:permission.grantable', 'posts:edit']);
+        $user  = StubGrantee::query()->create(['id' => 'user']);
+
+        self::grants()->grantPermission($user, self::permission('posts:edit'), null, $actor);
+
+        self::assertTrue($user->refresh()->hasPermission('posts:edit'));
+    }
+
+    /**
+     * A change whose own action needs a step-up, but which a constraint would
+     * refuse anyway, is refused for that constraint.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAConstraintThatRefusesAnywayIsReportedRatherThanAStepUp(): void
+    {
+        $this->signIn(RequirementResult::unmet(['multifactor']), []);
+
+        $actor = self::actor(['authorization:*', 'posts:edit'], null);
+        $user  = StubGrantee::query()->create(['id' => 'user']);
+        $grant = static fn (): mixed => self::grants()->grantPermission($user, self::permission('posts:edit'), null, $actor);
+
+        self::grants()->grantRole($user, Role::query()->create(['name' => 'junior', 'rank' => 5]));
+
+        $unrequired = self::denialOf($grant);
+
+        $this->signIn(RequirementResult::unmet(['multifactor']));
+
+        self::assertNotSame(DecisionReason::INSUFFICIENT_AUTHENTICATION, $unrequired);
+        self::assertSame($unrequired, self::denialOf($grant));
     }
 
     /**
@@ -370,19 +436,39 @@ final class MandatoryRequirementsTest extends TestCase
     }
 
     /**
-     * Return an acting administrator of the highest rank, holding the
+     * Return the reason the call is refused for with the package's denial.
+     *
+     * @param  \Closure(): mixed  $call
+     * @return \SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason
+     */
+    private static function denialOf(\Closure $call): DecisionReason
+    {
+        try {
+            $call();
+        } catch (AuthorizationException $exception) {
+            return $exception->getReason();
+        }
+
+        self::fail('The call was not refused.');
+    }
+
+    /**
+     * Return an acting administrator of the rank, or of none, holding the
      * permissions platform-wide.
      *
      * @param  list<string>  $permissions
+     * @param  int|null  $rank
      * @return \SineMacula\Laravel\Authorization\Administration\ActingContext
      *
      * @throws \Throwable
      */
-    private static function actor(array $permissions): ActingContext
+    private static function actor(array $permissions, ?int $rank = 1): ActingContext
     {
         $actor = StubGrantee::query()->create(['id' => 'admin']);
 
-        self::grants()->grantRole($actor, Role::query()->create(['name' => 'senior', 'rank' => 1]));
+        if ($rank !== null) {
+            self::grants()->grantRole($actor, Role::query()->create(['name' => 'senior', 'rank' => $rank]));
+        }
 
         foreach ($permissions as $name) {
             self::grants()->grantPermission($actor, self::permission($name));

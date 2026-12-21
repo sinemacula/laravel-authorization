@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Administration\ActingContext;
 use SineMacula\Laravel\Authorization\Administration\FurtherChecks;
+use SineMacula\Laravel\Authorization\Evaluation\AuthenticationRequirement;
 use SineMacula\Laravel\Authorization\Evaluation\Decision;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionStage;
@@ -17,6 +18,7 @@ use SineMacula\Laravel\Authorization\Evaluation\HeldPermission;
 use SineMacula\Laravel\Authorization\Evaluation\RequirementFreshness;
 use SineMacula\Laravel\Authorization\Evaluation\RequirementResult;
 use SineMacula\Laravel\Authorization\Evaluation\TraceEntry;
+use SineMacula\Laravel\Authorization\Evaluation\UnmetRequirement;
 use SineMacula\Laravel\Authorization\Events\AuthorizationFailed;
 use SineMacula\Laravel\Authorization\Exceptions\AuthorizationException;
 use SineMacula\Laravel\Authorization\Models\Permission;
@@ -631,9 +633,11 @@ final class ReviewAdmissionTest extends TestCase
     }
 
     /**
-     * Only an allowed review right on a review resource is weighed: any other
-     * resource, or none, leaves the decision as it is, and a refusal keeps the
-     * freshness of the decision it refuses and the requirements it read.
+     * Only an allowed review right, or one that needs a step-up, on a review
+     * resource is weighed: any other resource, or none, leaves the decision as
+     * it is, a refusal keeps the freshness of the decision it refuses and the
+     * requirements it read, and a step-up the reach refuses anyway is refused
+     * for the reach.
      *
      * @return void
      */
@@ -654,6 +658,10 @@ final class ReviewAdmissionTest extends TestCase
         self::assertSame(DecisionReason::ADMINISTRATION_SCOPE, $weighed->reason);
         self::assertSame($fresh, $weighed->freshness);
         self::assertSame(['multifactor'], $weighed->requirementsRead);
+        $unmet  = new UnmetRequirement(new AuthenticationRequirement(['multifactor' => null]), ['multifactor'], PackagePermissions::REVIEW_READ);
+        $stepUp = Decision::insufficientAuthentication(DecisionStage::AUTHENTICATION, [], [$unmet]);
+
+        self::assertSame(DecisionReason::ADMINISTRATION_SCOPE, ReviewAdmission::weigh($stepUp, PackagePermissions::REVIEW_READ, $review, $checks)->reason);
     }
 
     /**

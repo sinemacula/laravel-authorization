@@ -6,9 +6,6 @@ namespace SineMacula\Laravel\Authorization\Administration;
 
 use SineMacula\Laravel\Authorization\Evaluation\Decision;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
-use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionStage;
-use SineMacula\Laravel\Authorization\Evaluation\Enums\TraceOutcome;
-use SineMacula\Laravel\Authorization\Evaluation\TraceEntry;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Policy;
 use SineMacula\Laravel\Authorization\Models\Role;
@@ -143,19 +140,16 @@ final class OperationConstraints
             return $decision;
         }
 
-        $reason = self::refusal($resource->source, $resource, $checks);
+        $operation = $resource->source;
 
-        if ($reason === null) {
-            return $checks->carriedInto($decision->withStep(new TraceEntry(DecisionStage::ADMINISTRATION, TraceOutcome::SATISFIED)));
-        }
-
-        return $checks->refused($decision, $reason);
+        return $checks->concluded($decision, static fn (FurtherChecks $checks): ?DecisionReason => self::refusal($operation, $resource, $checks));
     }
 
     /**
-     * Determine whether the stage weighs the decision: it allowed an
-     * administration action on an operation resource of that action, other than
-     * a grantable descriptor.
+     * Determine whether the stage weighs the decision: it allowed, or would
+     * allow once an authentication requirement is met, an administration action
+     * on an operation resource of that action, other than a grantable
+     * descriptor.
      *
      * @param  \SineMacula\Laravel\Authorization\Evaluation\Decision  $decision
      * @param  string  $action
@@ -170,7 +164,7 @@ final class OperationConstraints
         $operation = $resource?->source;
         $applies   = $operation instanceof OperationResource && $operation->action === $action && !$operation->isDescriptor();
 
-        return $applies && $decision->isAllowed();
+        return $applies && ($decision->isAllowed() || $decision->reason === DecisionReason::INSUFFICIENT_AUTHENTICATION);
     }
 
     /**

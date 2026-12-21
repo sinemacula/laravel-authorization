@@ -463,10 +463,11 @@ with `for()` or a preview's target, never meets one. Trusted calls of the manage
 decide nothing and are never checked.
 
 Every administration action is a checked action, so `authorization:*` covers every delegated change, break-glass
-activation included. A change refused because a further check it needs, such as the impersonated right or a right the
-actor must hold, was denied for an unmet requirement is refused as `insufficient_authentication` too, naming the action
-that needed it, and a guardrail change by an actor that does not meet one throws `InsufficientAuthenticationException`
-rather than `GuardrailException`, so the caller can step up either way.
+activation included. A delegated change or a guardrail change is refused as `insufficient_authentication` (with
+`InsufficientAuthenticationException`) only when a step-up would let it through: every check it needs that is refused,
+its own and each further check, such as the impersonated right or a right the actor must hold, is refused for an unmet
+requirement alone, and nothing else refuses it once those are met. The refusal then names each requirement and the
+action that needed it. Anything else refuses the change for its own reason, so a step-up asked for always helps.
 
 `permissionsFor()` leaves out an action whose requirement is unmet, and `whereAuthorized()` judges the action's
 requirement once when the query is built, never when it runs, keeping no row while it is unmet; the checker must then be

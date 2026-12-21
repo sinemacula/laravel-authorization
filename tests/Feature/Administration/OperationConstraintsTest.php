@@ -14,6 +14,7 @@ use SineMacula\Laravel\Authorization\Administration\OperationResource;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
 use SineMacula\Laravel\Authorization\Enums\GranteeKind;
 use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
+use SineMacula\Laravel\Authorization\Evaluation\AuthenticationRequirement;
 use SineMacula\Laravel\Authorization\Evaluation\CheckContext;
 use SineMacula\Laravel\Authorization\Evaluation\CheckSources;
 use SineMacula\Laravel\Authorization\Evaluation\Decision;
@@ -25,6 +26,7 @@ use SineMacula\Laravel\Authorization\Evaluation\RequirementFreshness;
 use SineMacula\Laravel\Authorization\Evaluation\RequirementResult;
 use SineMacula\Laravel\Authorization\Evaluation\SessionCaps;
 use SineMacula\Laravel\Authorization\Evaluation\TraceEntry;
+use SineMacula\Laravel\Authorization\Evaluation\UnmetRequirement;
 use SineMacula\Laravel\Authorization\Facades\Authorization;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Policy;
@@ -369,6 +371,28 @@ final class OperationConstraintsTest extends TestCase
         config(['authorization.rank.enabled' => false]);
 
         self::assertTrue(OperationConstraints::weigh($allowed, PackagePermissions::PERMISSION_REVOKE, $external, $unranked)->isAllowed());
+    }
+
+    /**
+     * A decision that needs a step-up is weighed too, so a step-up is asked
+     * for only when it lets the operation through: one a constraint refuses
+     * anyway is refused for that constraint, and one every constraint lets
+     * through stands.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testADecisionThatNeedsAStepUpIsWeighed(): void
+    {
+        $unmet  = new UnmetRequirement(new AuthenticationRequirement(['multifactor' => null]), ['multifactor'], PackagePermissions::PERMISSION_REVOKE);
+        $stepUp = Decision::insufficientAuthentication(DecisionStage::AUTHENTICATION, [], [$unmet]);
+        $peer   = self::revoke(self::senior('peer'))->toResourceReference();
+        $junior = self::revoke(self::user('junior'))->toResourceReference();
+        $checks = $this->checks(self::senior('admin'), self::unexpected(...));
+
+        self::assertSame(DecisionReason::ADMINISTRATION_RANK, OperationConstraints::weigh($stepUp, PackagePermissions::PERMISSION_REVOKE, $peer, $checks)->reason);
+        self::assertSame($stepUp, OperationConstraints::weigh($stepUp, PackagePermissions::PERMISSION_REVOKE, $junior, $checks));
     }
 
     /**

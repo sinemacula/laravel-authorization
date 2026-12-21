@@ -379,21 +379,24 @@ refuses never reads the permissions, since the session stage runs before the all
       mapped to null exempting it) must be met, or the check is denied as `insufficient_authentication` with that
       requirement, its unmet parts and the action; one the checker cannot judge leaves every part unmet. Met, it adds a
       `satisfied` step and the allow stands. An action with no requirement passes untouched and records nothing.
-   8. *Administration*: runs only once the allow and authentication stages allowed, for a check of an administration
-      action whose resource is that action's own operation resource (`authorization:operation:*`, see [Delegated
-      administration](delegated-administration.md)), other than a grantable descriptor, and for a check of a review
-      right on a review resource (see [Access reviews](access-reviews.md)). It weighs the operation's constraints, or
-      the review's reach, and can only refuse, never allow: the first that fails denies with its `administration.*`
-      reason (`administration.impersonating`, then, for a change to a subject, `administration.scope`, then
-      `administration.rank_uncomparable` or `administration.rank`, or `administration.self` for a change to the actor
-      itself, then `administration.not_grantable` or `administration.unprovable`; for
-      `authorization:break-glass.activate`, `.grant` and `.revoke`, `administration.scope` alone; for a change to a
-      definition, `administration.owner` and the impact check's reasons; for a review, `administration.scope`) and adds
-      a `refused` step naming it; when every one holds, it adds one `satisfied` step and the allow stands. A further
-      check a constraint needs, such as `authorization:administration.impersonated`, is decided as the subject through
-      every stage up to the allow, in the scope in place, never through the administration stage again. A refusal made
-      while such a check was denied for an unmet requirement is `insufficient_authentication`, naming the requirement
-      and the action that needed it. Any other check passes the stage untouched and records nothing.
+   8. *Administration*: runs only once the allow and authentication stages allowed, or would allow but for an unmet
+      authentication requirement, for a check of an administration action whose resource is that action's own operation
+      resource (`authorization:operation:*`, see [Delegated administration](delegated-administration.md)), other than a
+      grantable descriptor, and for a check of a review right on a review resource (see [Access
+      reviews](access-reviews.md)). It weighs the operation's constraints, or the review's reach, and can only refuse,
+      never allow: the first that fails denies with its `administration.*` reason (`administration.impersonating`, then,
+      for a change to a subject, `administration.scope`, then `administration.rank_uncomparable` or
+      `administration.rank`, or `administration.self` for a change to the actor itself, then
+      `administration.not_grantable` or `administration.unprovable`; for `authorization:break-glass.activate`, `.grant`
+      and `.revoke`, `administration.scope` alone; for a change to a definition, `administration.owner` and the impact
+      check's reasons; for a review, `administration.scope`) and adds a `refused` step naming it; when every one holds,
+      it adds one `satisfied` step and the allow stands. A further check a constraint needs, such as
+      `authorization:administration.impersonated`, is decided as the subject through every stage up to the allow, in the
+      scope in place, never through the administration stage again. A refusal is `insufficient_authentication` only when
+      a step-up would let the operation through: every further check refused was refused for an unmet requirement alone
+      and every constraint holds once those are met; it then names each requirement and the action that needed it, and
+      any other refusal keeps the reason that still refuses. A decision that needs a step-up itself is weighed too, so a
+      constraint that would refuse anyway refuses it. Any other check passes the stage untouched and records nothing.
    9. *Implicit*: nothing allowed. The denial is `insufficient_authentication` when an allow statement names the action
       and the resource and only its authentication requirement is unmet (invariant 7); `condition_failed` when an allow
       statement names them but its conditions do not hold or cannot be decided; and `no_match` otherwise.
