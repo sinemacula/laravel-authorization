@@ -82,6 +82,7 @@ final class ReportText
             ...self::section('Seams', \array_map(SeamText::line(...), $report->seams)),
             ...self::section('Grant ' . self::HOOKS, \array_map(static fn (array $hook): string => self::hook(HookSeam::GRANT, $hook), $report->grantHooks)),
             ...self::section('Removal ' . self::HOOKS, \array_map(static fn (array $hook): string => self::hook(HookSeam::REMOVAL, $hook), $report->removalHooks)),
+            ...self::section('Mandatory authentication requirements', \array_map(self::mandatory(...), $report->mandatoryRequirements)),
             ...self::section('Connection', self::connection($report->connection)),
             ...self::section('Integrations', \array_map(self::integration(...), $report->integrations)),
             '',
@@ -253,6 +254,34 @@ final class ReportText
         $label = $seam                     === HookSeam::GRANT ? 'grant hook ' : 'removal hook ';
 
         return self::line($label . self::scalar($hook['position'] ?? null), $state);
+    }
+
+    /**
+     * Return the line of a mandatory requirement entry: the parts it requires,
+     * each with its maximum age, or none, and the earlier pattern it never
+     * applies past.
+     *
+     * @param  array{action: string, requirement: array<string, array{max_age: int|null, min?: string}>|null, shadowed_by: string|null}  $entry
+     * @return string
+     */
+    private static function mandatory(array $entry): string
+    {
+        $parts = [];
+
+        foreach ($entry['requirement'] ?? [] as $part => $options) {
+            $level   = isset($options['min']) ? ' ' . self::escape($options['min']) : '';
+            $age     = $options['max_age'] === null ? '' : " within {$options['max_age']}s";
+            $parts[] = self::escape($part) . $level . $age;
+        }
+
+        $state  = $parts === [] ? 'none required' : 'requires ' . \implode(', ', $parts);
+        $shadow = $entry['shadowed_by'];
+
+        if ($shadow === null) {
+            return self::line('action ' . $entry['action'], $state);
+        }
+
+        return self::line('action ' . $entry['action'], $state . '; never applies, as ' . self::escape($shadow) . ' matches first', 'comment');
     }
 
     /**

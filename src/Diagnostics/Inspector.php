@@ -7,6 +7,7 @@ namespace SineMacula\Laravel\Authorization\Diagnostics;
 use Illuminate\Contracts\Config\Repository;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Foundation\Application;
+use SineMacula\Laravel\Authorization\Config\ConfigBlock;
 use SineMacula\Laravel\Authorization\Config\ConfigValidator;
 use SineMacula\Laravel\Authorization\Contracts\ActionCatalogue;
 use SineMacula\Laravel\Authorization\Contracts\AuthenticationContext;
@@ -28,6 +29,8 @@ use SineMacula\Laravel\Authorization\Contracts\SubjectResolver;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
 use SineMacula\Laravel\Authorization\Diagnostics\Settings\SettingsReader;
 use SineMacula\Laravel\Authorization\Enums\HookSeam;
+use SineMacula\Laravel\Authorization\Evaluation\MandatoryRequirements;
+use SineMacula\Laravel\Authorization\Exceptions\InvalidAuthorizationConfigException;
 
 /**
  * Build the configuration report from the container, the live configuration and
@@ -116,7 +119,24 @@ final readonly class Inspector
             integrations: $parts->read('integrations', fn (): array => (new IntegrationReader($this->container, $this->config))->read(), []),
             issues: [...$findings->issues, ...$parts->failures()],
             tables: $tables,
+            mandatoryRequirements: $parts->read('mandatory_requirements', static fn (): array => self::mandatoryRequirements($root), []),
         );
+    }
+
+    /**
+     * Describe each mandatory authentication requirement entry, or none when
+     * the setting is refused, as its issue already says.
+     *
+     * @param  mixed  $root
+     * @return list<array{action: string, requirement: array<string, array{max_age: int|null, min?: string}>|null, shadowed_by: string|null}>
+     */
+    private static function mandatoryRequirements(mixed $root): array
+    {
+        try {
+            return MandatoryRequirements::fromConfig(\is_array($root) ? ConfigBlock::entry($root, 'mandatory_requirements', []) : [])->describe();
+        } catch (InvalidAuthorizationConfigException) {
+            return [];
+        }
     }
 
     /**

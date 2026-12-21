@@ -7,7 +7,12 @@ namespace SineMacula\Laravel\Authorization\Administration;
 use SineMacula\Laravel\Authorization\Evaluation\CheckSources;
 use SineMacula\Laravel\Authorization\Evaluation\Decision;
 use SineMacula\Laravel\Authorization\Evaluation\DecisionMemory;
+use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
+use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionStage;
+use SineMacula\Laravel\Authorization\Evaluation\Enums\TraceOutcome;
 use SineMacula\Laravel\Authorization\Evaluation\RequirementFreshness;
+use SineMacula\Laravel\Authorization\Evaluation\TraceEntry;
+use SineMacula\Laravel\Authorization\Evaluation\UnmetRequirement;
 use SineMacula\Laravel\Authorization\Subject;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use SineMacula\Laravel\Authorization\Support\ResourceReference;
@@ -31,7 +36,10 @@ use SineMacula\Laravel\Authorization\Support\ResourceReference;
  * decision it is made for: the checks keep the requirements each further
  * decision read, and carry them into the decision that leaves the stage,
  * allowed or refused (see `carriedInto()`), so that decision names every
- * requirement read for it and is reused no longer than any of them stays met.
+ * requirement read for it and is reused no longer than any of them stays met. A
+ * refusal made while a further check was denied for an unmet requirement is
+ * itself `insufficient_authentication`, naming the requirement and the action
+ * that needed it (see `refused()`).
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
@@ -51,6 +59,9 @@ final class FurtherChecks
 
     /** @var list<string> The name of each part of every requirement the further checks decided so far read, any of them repeated. */
     private array $requirementsRead = [];
+
+    /** @var list<\SineMacula\Laravel\Authorization\Evaluation\UnmetRequirement> The unmet requirements of every further check denied as `insufficient_authentication`, each naming its action. */
+    private array $unmet = [];
 
     /**
      * Create the further checks of one decision.
@@ -91,7 +102,31 @@ final class FurtherChecks
         $this->freshness        = RequirementFreshness::stricterOf($this->freshness, $decision->freshness);
         $this->requirementsRead = [...$this->requirementsRead, ...$decision->requirementsRead];
 
+        if ($decision->reason === DecisionReason::INSUFFICIENT_AUTHENTICATION) {
+            $this->unmet = [...$this->unmet, ...\array_map(static fn (UnmetRequirement $unmet): UnmetRequirement => $unmet->neededBy($action), $decision->requirements)];
+        }
+
         return $decision;
+    }
+
+    /**
+     * Return the refusal of the decision for the reason, after its trace and
+     * carrying its requirements and theirs: `insufficient_authentication`, with
+     * the unmet requirements, when a further check was denied for one, so the
+     * caller can step up, and otherwise a denial for the reason.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Evaluation\Decision  $decision
+     * @param  \SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason  $reason
+     * @return \SineMacula\Laravel\Authorization\Evaluation\Decision
+     */
+    public function refused(Decision $decision, DecisionReason $reason): Decision
+    {
+        $trace   = [...$decision->trace, new TraceEntry(DecisionStage::ADMINISTRATION, TraceOutcome::REFUSED, cap: $reason->value)];
+        $refusal = $this->unmet === []
+            ? Decision::deny($reason, DecisionStage::ADMINISTRATION, [], $trace)
+            : Decision::insufficientAuthentication(DecisionStage::ADMINISTRATION, [], $this->unmet, $trace);
+
+        return $this->carriedInto($refusal->withFreshness($decision->freshness, $decision->requirementsRead));
     }
 
     /**

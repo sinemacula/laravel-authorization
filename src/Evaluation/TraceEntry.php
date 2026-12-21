@@ -116,6 +116,7 @@ final readonly class TraceEntry
             DecisionStage::BOUNDARY       => 'boundaries',
             DecisionStage::SESSION        => 'session caps',
             DecisionStage::ADMINISTRATION => 'administration constraints',
+            DecisionStage::AUTHENTICATION => 'mandatory authentication requirement',
             default                       => 'permission',
         };
     }

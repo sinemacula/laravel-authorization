@@ -87,6 +87,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public function testAPlatformGrantChangesEveryScope(): void
     {
@@ -107,6 +108,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public function testAnAncestorsGrantChangesTheTenantsBelowIt(): void
     {
@@ -128,6 +130,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public function testAGrantThatDoesNotReachTheTenantFromAboveIsRefused(): void
     {
@@ -151,6 +154,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public function testARootTenantIsChangedFromThePlatform(): void
     {
@@ -168,6 +172,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public function testAnActorWithoutTheRightIsRefused(): void
     {
@@ -187,6 +192,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public function testTheRightCountsThroughARole(): void
     {
@@ -232,6 +238,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public function testTheGuardrailsNeverCountAgainstTheRight(): void
     {
@@ -277,6 +284,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public function testTheRightIsDecidedThroughCheck(): void
     {
@@ -407,6 +415,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public function testWithoutAManagerEveryActorIsRefused(): void
     {
@@ -433,6 +442,8 @@ final class GuardrailAuthorityTest extends TestCase
      * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext  $actor
      * @param  \Tests\Feature\Stubs\StubTenant  $tenant
      * @return \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException|null
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     private static function impersonationRefusal(ActingContext $actor, StubTenant $tenant): ?AuthorizationException
     {
@@ -456,6 +467,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     private static function assertPermitted(Model $actor, ?StubTenant $tenant): void
     {
@@ -473,6 +485,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     private static function assertRefused(Model $actor, ?StubTenant $tenant): void
     {

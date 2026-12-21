@@ -11,6 +11,7 @@ use SineMacula\Laravel\Authorization\Evaluation\Enums\MatchOutcome;
 use SineMacula\Laravel\Authorization\Evaluation\RequirementCheck;
 use SineMacula\Laravel\Authorization\Evaluation\RequirementFreshness;
 use SineMacula\Laravel\Authorization\Evaluation\RequirementResult;
+use SineMacula\Laravel\Authorization\Evaluation\RequirementResults;
 use SineMacula\Laravel\Authorization\Evaluation\UnmetRequirement;
 use SineMacula\Laravel\Authorization\Subject;
 use Tests\Feature\Stubs\RecordingLogger;
@@ -74,6 +75,32 @@ final class RequirementCheckTest extends TestCase
         self::assertSame(MatchOutcome::MATCHES, $result->outcome);
         self::assertNull($result->unmetRequirement);
         self::assertSame([[$requirement, $subject]], $checker->calls);
+    }
+
+    /**
+     * Given the request's results, checks put a requirement to the checker
+     * once, an undecidable one included, the failure logged that once.
+     *
+     * @return void
+     */
+    public function testChecksSharingTheResultsAskTheCheckerOnce(): void
+    {
+        $results     = new RequirementResults;
+        $subject     = self::subject('session-1');
+        $requirement = new AuthenticationRequirement(['multifactor' => null]);
+        $met         = new StubRequirementChecker(RequirementResult::met());
+        $throwing    = new StubRequirementChecker(new \RuntimeException('down'));
+        $other       = new AuthenticationRequirement(['phishing_resistant' => null]);
+
+        (new RequirementCheck($met, $subject, $results))->assess($requirement);
+
+        self::assertSame(MatchOutcome::MATCHES, (new RequirementCheck($met, $subject, $results))->assess($requirement)->outcome);
+        self::assertCount(1, $met->calls);
+
+        (new RequirementCheck($throwing, $subject, $results))->assess($other);
+
+        self::assertSame(MatchOutcome::UNDECIDABLE, (new RequirementCheck($throwing, $subject, $results))->assess($other)->outcome);
+        self::assertCount(1, $throwing->calls);
     }
 
     /**

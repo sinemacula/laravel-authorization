@@ -149,10 +149,7 @@ final class OperationConstraints
             return $checks->carriedInto($decision->withStep(new TraceEntry(DecisionStage::ADMINISTRATION, TraceOutcome::SATISFIED)));
         }
 
-        $step    = new TraceEntry(DecisionStage::ADMINISTRATION, TraceOutcome::REFUSED, cap: $reason->value);
-        $refusal = Decision::deny($reason, DecisionStage::ADMINISTRATION, [], [...$decision->trace, $step]);
-
-        return $checks->carriedInto($refusal->withFreshness($decision->freshness, $decision->requirementsRead));
+        return $checks->refused($decision, $reason);
     }
 
     /**

@@ -101,7 +101,7 @@ final class ExplanationTextTest extends TestCase
         self::assertSame(
             "DENY (boundary: a permission boundary does not allow it) at the boundary stage by boundary \"cap[9]\".\n"
             . "  [boundary] cap[9]: refused\n"
-            . "  not evaluated: session, allow, administration, implicit\n"
+            . "  not evaluated: session, allow, authentication, administration, implicit\n"
             . '  evidence: not recorded (explain mode off)',
             ExplanationText::render($capped->explain()),
         );

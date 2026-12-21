@@ -591,7 +591,8 @@ final class ReviewAdmissionTest extends TestCase
      * review's admission, so it is part of the review right's decision: while
      * it is met, the right is listed as conditional on it, and its check may be
      * reused no longer than the requirement stays met; while it is not, the
-     * right is not listed, and its check is refused as impersonating.
+     * right is not listed, and its check is refused as insufficient
+     * authentication, naming the impersonated right.
      *
      * @return void
      *
@@ -624,7 +625,8 @@ final class ReviewAdmissionTest extends TestCase
         $check = $unmet->check(PackagePermissions::REVIEW_READ, $review);
 
         self::assertNotContains(PackagePermissions::REVIEW_READ, $unmet->permissionsFor(null, $scope));
-        self::assertSame(DecisionReason::ADMINISTRATION_IMPERSONATING, $check->reason);
+        self::assertSame(DecisionReason::INSUFFICIENT_AUTHENTICATION, $check->reason);
+        self::assertSame(PackagePermissions::ADMINISTRATION_IMPERSONATED, ($check->requirements[0] ?? null)?->action);
         self::assertSame(['multifactor'], $check->requirementsRead);
     }
 

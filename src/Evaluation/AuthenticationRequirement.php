@@ -16,7 +16,9 @@ namespace SineMacula\Laravel\Authorization\Evaluation;
  * - `additional_verification`: a verification beyond the sign-in;
  * - `multifactor`: authentication with more than one factor;
  * - `phishing_resistant`: a phishing-resistant authenticator;
- * - `assurance_level`: an assurance level of at least `min`, which it requires.
+ * - `assurance_level`: an assurance level of at least `min`, which it requires;
+ * - `unrestricted`: an accepted authentication that relies on no authenticator
+ *   the checker treats as restricted, such as an SMS code.
  *
  * The requirement is one test, judged whole by the bound requirement checker,
  * which fetches the proofs itself. Its parts are kept in the order above,
@@ -37,7 +39,7 @@ final readonly class AuthenticationRequirement
     public const string ASSURANCE_LEVEL = 'assurance_level';
 
     /** @var list<string> Every part a requirement may name, in order. */
-    public const array PARTS = ['additional_verification', 'multifactor', 'phishing_resistant', self::ASSURANCE_LEVEL];
+    public const array PARTS = ['additional_verification', 'multifactor', 'phishing_resistant', self::ASSURANCE_LEVEL, 'unrestricted'];
 
     /** @var string The option giving a part's maximum age, in seconds. */
     private const string MAX_AGE = 'max_age';

@@ -30,7 +30,8 @@ final class AuthenticationRequirementTest extends TestCase
     private const string NO_MIN = 'requires min, a string that is not empty or blank';
 
     /** @var string The reason an operand maps no parts. */
-    private const string NO_PARTS = 'requirement must map one or more parts (additional_verification, multifactor, phishing_resistant, assurance_level) to their options';
+    private const string NO_PARTS = 'requirement must map one or more parts '
+        . '(additional_verification, multifactor, phishing_resistant, assurance_level, unrestricted) to their options';
 
     /**
      * Provide operands that state a requirement.
@@ -43,12 +44,14 @@ final class AuthenticationRequirementTest extends TestCase
         yield 'multifactor' => [['multifactor' => []]];
         yield 'phishing resistant' => [['phishing_resistant' => []]];
         yield 'an assurance level' => [['assurance_level' => ['min' => 'aal2']]];
+        yield 'unrestricted' => [['unrestricted' => ['max_age' => 300]]];
         yield 'a max age of one second' => [['multifactor' => ['max_age' => 1]]];
         yield 'a max age on every part' => [[
             'additional_verification' => ['max_age' => 60],
             'multifactor'             => ['max_age' => 900],
             'phishing_resistant'      => ['max_age' => 3600],
             'assurance_level'         => ['min' => 'aal3', 'max_age' => 86400],
+            'unrestricted'            => ['max_age' => 300],
         ]];
     }
 
@@ -229,6 +232,6 @@ final class AuthenticationRequirementTest extends TestCase
         self::assertSame('authentication_requirement', AuthenticationRequirement::OPERATOR);
         self::assertSame('authentication', AuthenticationRequirement::KEY);
         self::assertSame('assurance_level', AuthenticationRequirement::ASSURANCE_LEVEL);
-        self::assertSame(['additional_verification', 'multifactor', 'phishing_resistant', 'assurance_level'], AuthenticationRequirement::PARTS);
+        self::assertSame(['additional_verification', 'multifactor', 'phishing_resistant', 'assurance_level', 'unrestricted'], AuthenticationRequirement::PARTS);
     }
 }

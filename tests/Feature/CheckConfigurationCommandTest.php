@@ -157,6 +157,7 @@ final class CheckConfigurationCommandTest extends TestCase
                 'Seams',
                 'Grant hooks, in the order they run; the chain stops at the first refusal',
                 'Removal hooks, in the order they run; the chain stops at the first refusal',
+                'Mandatory authentication requirements',
                 'Connection',
                 'Integrations',
                 self::PASSED,
@@ -311,7 +312,9 @@ final class CheckConfigurationCommandTest extends TestCase
 
         $json = self::decoded($tester->getDisplay());
 
-        self::assertSame(['version', 'status', 'settings', 'tables', 'seams', 'grant_hooks', 'removal_hooks', 'connection', 'integrations', 'issues'], \array_keys($json));
+        self::assertSame([
+            'version', 'status', 'settings', 'tables', 'seams', 'grant_hooks', 'removal_hooks', 'mandatory_requirements', 'connection', 'integrations', 'issues',
+        ], \array_keys($json));
         self::assertSame(1, $json['version']);
         self::assertSame('passed', $json['status']);
         self::assertSame(['path', 'known', 'set', 'value', 'redacted', 'type', 'source', 'status'], \array_keys(self::listed($json, 'settings')[0]));

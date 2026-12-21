@@ -4,6 +4,7 @@ declare(strict_types = 1);
 
 namespace SineMacula\Laravel\Authorization\Support;
 
+use Illuminate\Container\Container;
 use Illuminate\Contracts\Translation\Translator;
 
 /**
@@ -43,5 +44,18 @@ final class Messages
         $line = $translator?->get($key);
 
         return \is_string($line) && $line !== $key ? $line : null;
+    }
+
+    /**
+     * Return the container's translator, or null when none is bound.
+     *
+     * @return \Illuminate\Contracts\Translation\Translator|null
+     */
+    public static function translator(): ?Translator
+    {
+        $container  = Container::getInstance();
+        $translator = $container->bound('translator') ? $container->make('translator') : null;
+
+        return $translator instanceof Translator ? $translator : null;
     }
 }

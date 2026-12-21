@@ -291,7 +291,7 @@ DENY (session_policy: a session cap does not allow it) at the session stage by s
   [boundary] boundaries: uncapped
   [session] credential: covered
   [session] capped[1]: refused
-  not evaluated: allow, administration, implicit
+  not evaluated: allow, authentication, administration, implicit
   request "posts:read" about user:1 (identity user:1); asked in platform, decided in platform
 ```
 

@@ -53,7 +53,12 @@ use SineMacula\Laravel\Authorization\Evaluation\Enums\TraceOutcome;
  *    only place a permission held is weighed, so it never allows before every
  *    deny and cap has let the check through, and its step names the permission
  *    that allowed.
- * 6. *Implicit*: nothing allowed. The denial is `insufficient_authentication`
+ * 6. *Authentication*: an allow, whatever gave it, must meet the authentication
+ *    requirement `authorization.mandatory_requirements` gives the action, if
+ *    any (see `MandatoryRequirements`). Unmet, or undecidable with every part
+ *    unmet, it denies the check as `insufficient_authentication`, with the
+ *    requirement and its unmet parts; met, it adds a step and the allow stands.
+ * 7. *Implicit*: nothing allowed. The denial is `insufficient_authentication`
  *    when an allow statement names the action and the resource and only its
  *    authentication requirement is unmet, with each such requirement and its
  *    unmet parts as alternatives; `condition_failed` when an allow statement
@@ -129,6 +134,17 @@ final class PolicyEvaluator
 
     /** @var array<string, \SineMacula\Laravel\Authorization\Evaluation\TraceEntry> The step each cap stage adds when it caps nothing, or the check is exempt from it, made once. */
     private array $passed = [];
+
+    /**
+     * Create a new policy evaluator.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Evaluation\MandatoryRequirements|null  $mandatory
+     */
+    public function __construct(
+
+        /** The authentication requirement each action must meet once allowed; null requires none. */
+        private readonly ?MandatoryRequirements $mandatory = null,
+    ) {}
 
     /**
      * Decide the check from the statements of the policies, the boundaries and
@@ -235,7 +251,44 @@ final class PolicyEvaluator
 
         $capped = $this->cap($statements, $action, $resource, $context, $trace);
 
-        return $capped ?? $this->allow($statements[self::ALLOW], $action, $resource, $context, $permission, $trace);
+        if ($capped !== null) {
+            return $capped;
+        }
+
+        $decision = $this->allow($statements[self::ALLOW], $action, $resource, $context, $permission, $trace);
+
+        return $decision->isAllowed() ? $this->authenticate($decision, $action, $context) : $decision;
+    }
+
+    /**
+     * Run the authentication stage on an allow: the action's mandatory
+     * requirement, if any, must be met, or the allow is denied as
+     * `insufficient_authentication`, every part unmet when it is undecidable.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Evaluation\Decision  $allowed
+     * @param  string  $action
+     * @param  \SineMacula\Laravel\Authorization\Evaluation\CheckContext  $context
+     * @return \SineMacula\Laravel\Authorization\Evaluation\Decision
+     */
+    private function authenticate(Decision $allowed, string $action, CheckContext $context): Decision
+    {
+        $requirement = $this->mandatory?->for($action);
+
+        if ($requirement === null) {
+            return $allowed;
+        }
+
+        $assessment = $context->assessRequirement($requirement);
+
+        if ($assessment->outcome === MatchOutcome::MATCHES) {
+            return $allowed->withStep(new TraceEntry(DecisionStage::AUTHENTICATION, TraceOutcome::SATISFIED));
+        }
+
+        $isUndecidable = $assessment->outcome === MatchOutcome::UNDECIDABLE;
+        $unmet         = new UnmetRequirement($requirement, $assessment->unmetRequirement->unmet ?? $requirement->names(), $action);
+        $trace         = [...$allowed->trace, new TraceEntry(DecisionStage::AUTHENTICATION, $isUndecidable ? TraceOutcome::UNDECIDABLE : TraceOutcome::REFUSED)];
+
+        return Decision::insufficientAuthentication(DecisionStage::AUTHENTICATION, [], [$unmet], $trace);
     }
 
     /**

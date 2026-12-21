@@ -77,7 +77,9 @@ final class InspectorTest extends TestCase
         $shape  = $report->toArray();
 
         self::assertSame(ReportStatus::PASSED, $report->status);
-        self::assertSame(['version', 'status', 'settings', 'tables', 'seams', 'grant_hooks', 'removal_hooks', 'connection', 'integrations', 'issues'], \array_keys($shape));
+        self::assertSame([
+            'version', 'status', 'settings', 'tables', 'seams', 'grant_hooks', 'removal_hooks', 'mandatory_requirements', 'connection', 'integrations', 'issues',
+        ], \array_keys($shape));
         self::assertSame(1, $shape['version']);
         self::assertSame('passed', $shape['status']);
         self::assertSame([], $shape['issues']);
@@ -339,6 +341,30 @@ final class InspectorTest extends TestCase
     public static function secret(): string
     {
         return self::SECRET;
+    }
+
+    /**
+     * The mandatory authentication requirements are described in the order
+     * given, and none are when the setting is refused, its issue alone naming
+     * it.
+     *
+     * @return void
+     */
+    public function testTheMandatoryRequirementsAreDescribed(): void
+    {
+        \config(['authorization.mandatory_requirements' => ['authorization:role.read' => null, 'authorization:*' => ['multifactor' => []]]]);
+
+        self::assertSame([
+            ['action' => 'authorization:role.read', 'requirement' => null, 'shadowed_by' => null],
+            ['action' => 'authorization:*', 'requirement' => ['multifactor' => ['max_age' => null]], 'shadowed_by' => null],
+        ], $this->inspect()->mandatoryRequirements);
+
+        \config(['authorization.mandatory_requirements' => ['posts:read' => ['sms' => []]]]);
+
+        $refused = $this->inspect();
+
+        self::assertSame([], $refused->mandatoryRequirements);
+        self::assertSame(['authorization.mandatory_requirements.posts:read'], \array_map(static fn ($issue): string => $issue->path, $refused->issues));
     }
 
     /**

@@ -138,6 +138,7 @@ final class SettingCatalogue
         'authorization.events.decisions.sensitive_actions'           => self::NAME_LIST,
         'authorization.grant_hooks'                                  => self::CLASS_LIST,
         'authorization.removal_hooks'                                => self::CLASS_LIST,
+        'authorization.mandatory_requirements'                       => self::OPAQUE,
     ];
 
     /**

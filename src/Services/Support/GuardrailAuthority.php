@@ -14,8 +14,10 @@ use SineMacula\Laravel\Authorization\Evaluation\Enums\TraceOutcome;
 use SineMacula\Laravel\Authorization\Evaluation\TraceEntry;
 use SineMacula\Laravel\Authorization\Exceptions\AuthorizationException;
 use SineMacula\Laravel\Authorization\Exceptions\GuardrailException;
+use SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException;
 use SineMacula\Laravel\Authorization\Scopes\TenantScope;
 use SineMacula\Laravel\Authorization\Support\GrantScope;
+use SineMacula\Laravel\Authorization\Support\Messages;
 use SineMacula\Laravel\Authorization\Support\PackagePermissions;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use SineMacula\Laravel\Authorization\Support\TenantChain;
@@ -72,7 +74,9 @@ final class GuardrailAuthority
     /**
      * Refuse the actor unless it may change the guardrails of the tenant, or of
      * the platform when the tenant is null: from above the scope, and, for a
-     * change that is not narrowing, across the scope's whole reach.
+     * change that is not narrowing, across the scope's whole reach. A refusal
+     * for an unmet authentication requirement is thrown as
+     * `InsufficientAuthenticationException`, so the caller can step up.
      *
      * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext  $actor
      * @param  \SineMacula\Laravel\Authorization\Support\Reference|null  $tenant
@@ -81,20 +85,40 @@ final class GuardrailAuthority
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
      * @throws \SineMacula\Laravel\Authorization\Exceptions\GuardrailException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public static function assertPermitted(ActingContext $actor, ?Reference $tenant, bool $isNarrowing = false): void
     {
         $reach = $isNarrowing ? null : new GrantScope($tenant);
 
-        if (AuthorizationManager::instance() === null || !self::decide($actor, $tenant, PackagePermissions::GUARDRAIL_MANAGE, $reach)->isAllowed()) {
-            throw GuardrailException::notPermitted($actor->principal(), $tenant);
+        $managed = AuthorizationManager::instance() === null ? null : self::decide($actor, $tenant, PackagePermissions::GUARDRAIL_MANAGE, $reach);
+
+        if ($managed === null || !$managed->isAllowed()) {
+            throw self::stepUp($managed) ?? GuardrailException::notPermitted($actor->principal(), $tenant);
         }
 
         $impersonated = $actor->isImpersonating() ? self::decide($actor, $tenant, PackagePermissions::ADMINISTRATION_IMPERSONATED, $reach) : null;
 
         if ($impersonated !== null && !$impersonated->isAllowed()) {
-            throw self::impersonating($impersonated);
+            throw self::stepUp($impersonated) ?? self::impersonating($impersonated);
         }
+    }
+
+    /**
+     * Return the step-up refusal of a decision denied for an unmet
+     * authentication requirement, as `authorize()` throws it, or null for any
+     * other decision.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Evaluation\Decision|null  $decision
+     * @return \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException|null
+     */
+    private static function stepUp(?Decision $decision): ?InsufficientAuthenticationException
+    {
+        if ($decision?->reason !== DecisionReason::INSUFFICIENT_AUTHENTICATION) {
+            return null;
+        }
+
+        return InsufficientAuthenticationException::translated($decision->requirements, Messages::translator(), $decision);
     }
 
     /**

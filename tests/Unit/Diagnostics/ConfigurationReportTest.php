@@ -49,20 +49,22 @@ final class ConfigurationReportTest extends TestCase
     public function testTheShapeIsVersioned(): void
     {
         $tables = ['prefix' => 'app_', 'names' => [['key' => 'roles', 'name' => 'app_roles', 'explicit' => false]]];
-        $report = new ConfigurationReport([], [], [], [], ['database' => []], [], [new ConfigIssue('authorization.a', IssueCode::DUPLICATE)], $tables);
+        $entry  = ['action' => 'authorization:*', 'requirement' => ['multifactor' => ['max_age' => 900]], 'shadowed_by' => null];
+        $report = new ConfigurationReport([], [], [], [], ['database' => []], [], [new ConfigIssue('authorization.a', IssueCode::DUPLICATE)], $tables, [$entry]);
 
         self::assertSame(TableReader::UNREAD, (new ConfigurationReport([], [], [], [], [], [], []))->tables);
         self::assertSame([
-            'version'       => 1,
-            'status'        => 'refused',
-            'settings'      => [],
-            'tables'        => $tables,
-            'seams'         => [],
-            'grant_hooks'   => [],
-            'removal_hooks' => [],
-            'connection'    => ['database' => []],
-            'integrations'  => [],
-            'issues'        => [[
+            'version'                => 1,
+            'status'                 => 'refused',
+            'settings'               => [],
+            'tables'                 => $tables,
+            'seams'                  => [],
+            'grant_hooks'            => [],
+            'removal_hooks'          => [],
+            'mandatory_requirements' => [$entry],
+            'connection'             => ['database' => []],
+            'integrations'           => [],
+            'issues'                 => [[
                 'path'       => 'authorization.a',
                 'code'       => 'duplicate',
                 'kind'       => 'refusal',

@@ -195,7 +195,9 @@ final class OperationConstraintsTest extends TestCase
      * stage, so it is part of the operation's decision: while it is met, the
      * operation's action is listed as conditional on it, and its check may be
      * reused no longer than the requirement stays met; while it is not, the
-     * action is not listed, and its check is refused as impersonating.
+     * action is not listed, and its check is refused as insufficient
+     * authentication, naming the impersonated right as the action that needs
+     * it.
      *
      * @return void
      *
@@ -224,7 +226,8 @@ final class OperationConstraintsTest extends TestCase
         $check = $unmet->check(PackagePermissions::PERMISSION_REVOKE, $operation);
 
         self::assertNotContains(PackagePermissions::PERMISSION_REVOKE, $unmet->permissionsFor(null, $scope));
-        self::assertSame(DecisionReason::ADMINISTRATION_IMPERSONATING, $check->reason);
+        self::assertSame(DecisionReason::INSUFFICIENT_AUTHENTICATION, $check->reason);
+        self::assertSame(PackagePermissions::ADMINISTRATION_IMPERSONATED, ($check->requirements[0] ?? null)?->action);
         self::assertSame(['multifactor'], $check->requirementsRead);
     }
 

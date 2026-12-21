@@ -337,6 +337,8 @@ final class CheckContextFactoryTest extends TestCase
         self::assertSame([[$requirement, $subject]], $checker->calls);
         self::assertEquals(new RequirementFreshness('session-1'), $context->requirementFreshness());
         self::assertSame([], $this->calls);
+        self::assertSame(MatchOutcome::MATCHES, $factory->make([], $subject)->assessRequirement($requirement)->outcome);
+        self::assertCount(1, $checker->calls, 'A second context of the factory asked the checker again.');
     }
 
     /**

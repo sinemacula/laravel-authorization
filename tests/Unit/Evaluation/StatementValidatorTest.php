@@ -455,7 +455,7 @@ final class StatementValidatorTest extends TestCase
         ];
         yield 'requirement with no parts' => [
             ['authentication_requirement' => ['authentication' => []]],
-            'authentication requirement must map one or more parts (additional_verification, multifactor, phishing_resistant, assurance_level) to their options',
+            'authentication requirement must map one or more parts (additional_verification, multifactor, phishing_resistant, assurance_level, unrestricted) to their options',
         ];
         yield 'requirement with a bad max age' => [
             ['authentication_requirement' => ['authentication' => ['multifactor' => ['max_age' => 0]]]],

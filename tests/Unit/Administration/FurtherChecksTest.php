@@ -7,13 +7,17 @@ namespace Tests\Unit\Administration;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SineMacula\Laravel\Authorization\Administration\FurtherChecks;
+use SineMacula\Laravel\Authorization\Evaluation\AuthenticationRequirement;
 use SineMacula\Laravel\Authorization\Evaluation\CheckContext;
 use SineMacula\Laravel\Authorization\Evaluation\CheckSources;
 use SineMacula\Laravel\Authorization\Evaluation\Decision;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionStage;
+use SineMacula\Laravel\Authorization\Evaluation\Enums\TraceOutcome;
 use SineMacula\Laravel\Authorization\Evaluation\RequirementFreshness;
 use SineMacula\Laravel\Authorization\Evaluation\SessionCaps;
+use SineMacula\Laravel\Authorization\Evaluation\TraceEntry;
+use SineMacula\Laravel\Authorization\Evaluation\UnmetRequirement;
 use SineMacula\Laravel\Authorization\Subject;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use SineMacula\Laravel\Authorization\Support\ResourceReference;
@@ -130,5 +134,43 @@ final class FurtherChecksTest extends TestCase
         self::assertFalse($own->isAllowed());
         self::assertSame(['biometric', 'multifactor', 'phishing_resistant'], $own->requirementsRead);
         self::assertSame($early, $own->freshness);
+    }
+
+    /**
+     * A refusal is a denial for its reason after the decision's trace, unless a
+     * further check was denied for an unmet requirement: then it is
+     * insufficient authentication, each requirement naming the action that
+     * needed it, one naming its own action kept as it is.
+     *
+     * @return void
+     */
+    public function testARefusalCarriesTheRequirementsFurtherChecksLeftUnmet(): void
+    {
+        $requirement = new AuthenticationRequirement(['multifactor' => null]);
+        $needs       = [new UnmetRequirement($requirement, ['multifactor']), new UnmetRequirement($requirement, ['multifactor'], 'posts:own')];
+        $unmet       = Decision::insufficientAuthentication(DecisionStage::AUTHENTICATION, [], $needs);
+        $allowed     = Decision::allow(DecisionStage::ALLOW, [], [new TraceEntry(DecisionStage::ALLOW, TraceOutcome::HELD)]);
+        $answers     = ['posts:edit' => $unmet, 'posts:read' => Decision::deny(DecisionReason::NO_MATCH, DecisionStage::IMPLICIT)];
+        $decide      = static fn (string $action): Decision => $answers[$action];
+        $checks      = static fn (): FurtherChecks => new FurtherChecks(new Subject(new \stdClass), $decide, static fn (): null => null);
+
+        $plain = $checks();
+        $plain->decide('posts:read');
+
+        $denied = $plain->refused($allowed, DecisionReason::ADMINISTRATION_UNPROVABLE);
+
+        self::assertSame(DecisionReason::ADMINISTRATION_UNPROVABLE, $denied->reason);
+        self::assertSame(DecisionStage::ADMINISTRATION, $denied->stage);
+        self::assertSame([TraceOutcome::HELD, TraceOutcome::REFUSED], \array_map(static fn (TraceEntry $step): TraceOutcome => $step->outcome, $denied->trace));
+        self::assertSame(DecisionReason::ADMINISTRATION_UNPROVABLE->value, $denied->trace[1]->cap);
+
+        $stepUp = $checks();
+        $stepUp->decide('posts:edit');
+
+        $refused = $stepUp->refused($allowed, DecisionReason::ADMINISTRATION_UNPROVABLE);
+
+        self::assertSame(DecisionReason::INSUFFICIENT_AUTHENTICATION, $refused->reason);
+        self::assertSame(DecisionStage::ADMINISTRATION, $refused->stage);
+        self::assertSame(['posts:edit', 'posts:own'], \array_map(static fn (UnmetRequirement $requirement): ?string => $requirement->action, $refused->requirements));
     }
 }
