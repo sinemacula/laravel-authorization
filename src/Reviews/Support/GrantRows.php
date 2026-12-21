@@ -155,8 +155,10 @@ final class GrantRows
             $types = [];
 
             foreach ($grantees as $grantee) {
-                $types[ReviewOrder::key([$grantee->type])]['type']              = $grantee->type;
-                $types[ReviewOrder::key([$grantee->type])]['ids'][$grantee->id] = $grantee->id;
+                $key = ReviewOrder::key([$grantee->type]);
+
+                $types[$key] ??= ['type' => $grantee->type, 'ids' => []];
+                $types[$key]['ids'][$grantee->id] = $grantee->id;
             }
 
             foreach ($types as ['type' => $type, 'ids' => $ids]) {

@@ -162,7 +162,7 @@ final class ReferenceSubjectResolverTest extends TestCase
 
         self::assertTrue($person->is(self::model($resolver->resolve(StubSecondGrantee::class . ':person-2')->subject)));
 
-        $this->app?->instance(SubjectResolver::class, new PrincipalSubjectResolver($principal, $person));
+        $this->app->instance(SubjectResolver::class, new PrincipalSubjectResolver($principal, $person));
 
         self::assertSame($principal, $resolver->resolve(StubSecondGrantee::class . ':person-2')->subject);
     }
@@ -232,14 +232,14 @@ final class ReferenceSubjectResolverTest extends TestCase
 
         $person = StubSecondGrantee::create(['id' => 'person-3']);
 
-        $this->app?->instance(SubjectResolver::class, new PrincipalSubjectResolver(new StubGrantee(['id' => 'unsaved']), $person));
+        $this->app->instance(SubjectResolver::class, new PrincipalSubjectResolver(new StubGrantee(['id' => 'unsaved']), $person));
 
         $reference = StubSecondGrantee::class . ':person-3';
 
         $this->assertRefused($reference, "The subject '{$reference}' cannot be checked: its principal is not a saved authorizable grantee.");
 
         foreach ([new PlainGrantee, new \stdClass] as $principal) {
-            $this->app?->instance(SubjectResolver::class, new PrincipalSubjectResolver($principal, $person));
+            $this->app->instance(SubjectResolver::class, new PrincipalSubjectResolver($principal, $person));
 
             $this->assertRefused($reference, "The subject '{$reference}' cannot be checked: its principal is not a saved authorizable grantee.");
         }
