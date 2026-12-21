@@ -147,6 +147,17 @@ final readonly class AuthenticationRequirement
     }
 
     /**
+     * Determine whether any part has a maximum age, so a met requirement stays
+     * met only for a while.
+     *
+     * @return bool
+     */
+    public function isAgeLimited(): bool
+    {
+        return \array_filter($this->parts, static fn (?int $age): bool => $age !== null) !== [];
+    }
+
+    /**
      * Return the requirement as a map of each part to its options: its maximum
      * age (null for any) and, for `assurance_level`, its minimum level.
      *

@@ -5,6 +5,7 @@ declare(strict_types = 1);
 namespace SineMacula\Laravel\Authorization\Evaluation;
 
 use Illuminate\Support\Carbon;
+use SineMacula\Laravel\Authorization\Scopes\TenantScope;
 use SineMacula\Laravel\Authorization\Subject;
 
 /**
@@ -17,8 +18,11 @@ use SineMacula\Laravel\Authorization\Subject;
  * An unmet or undecidable result is kept for the request or job; a met one
  * until the instant it stays met until, or for the request or job when the
  * requirement has no maximum age. A met result for a requirement with a maximum
- * age that gives no instant is never kept. Everything is forgotten when the
- * decisions are (see `DecisionMemory`), so a proof recorded is judged afresh.
+ * age that gives no instant is never kept. A subject is told apart by its
+ * models' keys, not their attributes, and the scope by its tenant and
+ * application. Everything is forgotten when the decisions are (see
+ * `DecisionMemory`), so a proof recorded, or anything else the checker reads
+ * changed, is judged afresh only once they are.
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
@@ -92,7 +96,7 @@ final class RequirementResults
      */
     private static function isKept(AuthenticationRequirement $requirement, ?RequirementResult $result): bool
     {
-        return $result === null || !$result->isMet || $result->metUntil !== null || \array_filter($requirement->parts, static fn (?int $age): bool => $age !== null) === [];
+        return $result === null || !$result->isMet || $result->metUntil !== null || !$requirement->isAgeLimited();
     }
 
     /**
@@ -109,7 +113,7 @@ final class RequirementResults
 
     /**
      * Return the key a result is kept by: the requirement, every part with its
-     * options, and every field of the subject.
+     * options, every field of the subject and the scope the check is made in.
      *
      * @param  \SineMacula\Laravel\Authorization\Evaluation\AuthenticationRequirement  $requirement
      * @param  \SineMacula\Laravel\Authorization\Subject  $subject
@@ -128,12 +132,14 @@ final class RequirementResults
             $subject->scopes?->scopes(),
             $subject->scopes?->isCapped(),
             $subject->platform,
+            TenantScope::currentTenant(),
+            TenantScope::currentApplication(),
         ]);
     }
 
     /**
-     * Return what tells the object apart: a model's type and key, or else a
-     * number given to that object alone.
+     * Return what tells the object apart: a model's class, connection and key,
+     * or else a number given to that object alone.
      *
      * @param  object|null  $object
      * @return string|null
@@ -147,7 +153,9 @@ final class RequirementResults
         $key = \method_exists($object, 'getKey') ? $object->getKey() : null;
 
         if ((\is_int($key) || \is_string($key)) && $key !== '') {
-            return $object::class . ':' . $key;
+            $connection = \method_exists($object, 'getConnectionName') ? $object->getConnectionName() : null;
+
+            return $object::class . ':' . (\is_string($connection) ? $connection : '') . ':' . $key;
         }
 
         return '#' . ($this->numbers[$object] ??= ++$this->numbered);

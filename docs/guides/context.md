@@ -346,13 +346,14 @@ yourself:
 
 The default, `RefusingRequirementChecker`, finds every part of every requirement unmet, so until you bind a checker an
 allow that states a requirement never applies. The checker is asked once per distinct requirement (its parts, maximum
-ages and minimum level) and subject state (subject, identity, tenant, application, guard, session and credential
-scopes) in a request or job, however many checks, bulk checks or listings read it. An unmet or undecidable answer is
-reused for the rest of the request or job, and a met one until the instant it stays met until; a met answer for a
-requirement with a `max_age` that gives no instant counts for that check alone. Every answer is forgotten with the
-decisions (see [Forgetting decisions](#forgetting-decisions)), so a step-up is judged afresh. A checker must never
-report a part it does not know as met, and should give a met requirement with a `max_age` the instant it stays met
-until. A met result whose instant has already passed counts as unmet, every part with it. An
+ages and minimum level) and subject state (subject, identity, tenant, application, guard, session and credential scopes,
+models told apart by key) and tenant scope in a request or job, however many checks, bulk checks or listings read it. An
+unmet or undecidable answer is reused for the rest of the request or job, and a met one until the instant it stays met
+until; a met answer for a requirement with a `max_age` that gives no instant counts for that check alone, and the
+decision is not reused. Every answer is forgotten with the decisions (see [Forgetting
+decisions](#forgetting-decisions)), so call `forgetDecisionsFor()` once a proof, or anything else the checker reads,
+changes. A checker must never report a part it does not know as met, and should give a met requirement with a `max_age`
+the instant it stays met until. A met result whose instant has already passed counts as unmet, every part with it. An
 unmet result keeps only the parts the requirement names, and one that names none of them leaves every part unmet. A
 checker that throws makes the test undecidable, so an allow it guards does not apply and a deny it guards does; the
 failure is logged at debug level by the checker's class and the exception's class alone, never with the exception's

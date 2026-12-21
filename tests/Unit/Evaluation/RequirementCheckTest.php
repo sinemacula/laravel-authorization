@@ -78,6 +78,26 @@ final class RequirementCheckTest extends TestCase
     }
 
     /**
+     * A met result with no instant leaves the check reusable no longer than now
+     * for a requirement with a maximum age, and for the session for one
+     * without.
+     *
+     * @return void
+     */
+    public function testAMetResultWithNoInstantIsReusableOnlyWithoutAMaximumAge(): void
+    {
+        $checker = new StubRequirementChecker(RequirementResult::met());
+        $aged    = new RequirementCheck($checker, self::subject('session-1'));
+        $ageless = new RequirementCheck($checker, self::subject('session-1'));
+
+        $aged->assess(self::requirement());
+        $ageless->assess(new AuthenticationRequirement(['multifactor' => null]));
+
+        self::assertTrue($aged->freshness()?->hasLapsed());
+        self::assertNull($ageless->freshness()?->metUntil);
+    }
+
+    /**
      * Given the request's results, checks put a requirement to the checker
      * once, an undecidable one included, the failure logged that once.
      *

@@ -96,7 +96,7 @@ final class ForgetsDecisionsTest extends TestCase
 
         self::assertSame(DecisionReason::INSUFFICIENT_AUTHENTICATION, $denial->reason);
 
-        $checker->answer = RequirementResult::met();
+        $checker->answer = RequirementResult::met(new \DateTimeImmutable('+10 minutes'));
 
         self::assertSame($denial, $manager->lastDecision());
 

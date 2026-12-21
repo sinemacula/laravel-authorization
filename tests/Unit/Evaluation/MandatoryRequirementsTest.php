@@ -112,6 +112,10 @@ final class MandatoryRequirementsTest extends TestCase
             'authorization:*'         => ['multifactor' => ['max_age' => 900]],
             'authorization:role.*'    => ['phishing_resistant' => []],
             'posts:*'                 => null,
+            'posts:?'                 => null,
+            'posts:e*'                => ['multifactor' => []],
+            'comments:?'              => null,
+            'comments:*'              => ['multifactor' => []],
         ]);
 
         self::assertSame([
@@ -119,6 +123,10 @@ final class MandatoryRequirementsTest extends TestCase
             ['action' => 'authorization:*', 'requirement' => ['multifactor' => ['max_age' => 900]], 'shadowed_by' => null],
             ['action' => 'authorization:role.*', 'requirement' => ['phishing_resistant' => ['max_age' => null]], 'shadowed_by' => 'authorization:*'],
             ['action' => 'posts:*', 'requirement' => null, 'shadowed_by' => null],
+            ['action' => 'posts:?', 'requirement' => null, 'shadowed_by' => 'posts:*'],
+            ['action' => 'posts:e*', 'requirement' => ['multifactor' => ['max_age' => null]], 'shadowed_by' => 'posts:*'],
+            ['action' => 'comments:?', 'requirement' => null, 'shadowed_by' => null],
+            ['action' => 'comments:*', 'requirement' => ['multifactor' => ['max_age' => null]], 'shadowed_by' => null],
         ], $map->describe());
     }
 

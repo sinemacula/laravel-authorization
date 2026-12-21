@@ -18,9 +18,10 @@ use SineMacula\Laravel\Authorization\Support\AuthorizationLog;
  * unmet and the checker is never asked. A met result whose instant has passed
  * is unmet, every part with it, and so is an unmet one that names none of the
  * requirement's parts; an unmet one keeps only the parts the requirement names.
- * A checker that throws makes the test undecidable; the failure is logged at
- * debug level by the checker's class and the exception's class alone, so no
- * proof reaches the log.
+ * A met result with no instant for a requirement with a maximum age leaves the
+ * decision reusable no longer than now. A checker that throws makes the test
+ * undecidable; the failure is logged at debug level by the checker's class and
+ * the exception's class alone, so no proof reaches the log.
  *
  * Given the request's results (see `RequirementResults`), each distinct
  * requirement is put to the checker once per subject state; without them every
@@ -158,7 +159,9 @@ final class RequirementCheck
     private function unmetOf(AuthenticationRequirement $requirement, RequirementResult $result): array
     {
         if ($result->isMet && ($result->metUntil === null || $result->metUntil > Carbon::now())) {
-            $this->metUntil = self::earliest($this->metUntil, $result->metUntil);
+            // Met with no instant despite a maximum age: met for now alone.
+            $until          = $result->metUntil ?? ($requirement->isAgeLimited() ? Carbon::now()->toDateTimeImmutable() : null);
+            $this->metUntil = self::earliest($this->metUntil, $until);
 
             return [];
         }

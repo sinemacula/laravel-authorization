@@ -190,6 +190,18 @@ final class PolicyEvaluator
     }
 
     /**
+     * Return the authentication requirement every allow of the action must
+     * meet, or null when it has none.
+     *
+     * @param  string  $action
+     * @return \SineMacula\Laravel\Authorization\Evaluation\AuthenticationRequirement|null
+     */
+    public function mandatoryRequirementOf(string $action): ?AuthenticationRequirement
+    {
+        return $this->mandatory?->for($action);
+    }
+
+    /**
      * Return an evaluator deciding every check it evaluates under the session
      * caps, every one of which must cover the action, sharing this evaluator's
      * statements already worked out. No cap at all caps nothing, while an empty
@@ -272,7 +284,7 @@ final class PolicyEvaluator
      */
     private function authenticate(Decision $allowed, string $action, CheckContext $context): Decision
     {
-        $requirement = $this->mandatory?->for($action);
+        $requirement = $this->mandatoryRequirementOf($action);
 
         if ($requirement === null) {
             return $allowed;

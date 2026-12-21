@@ -15,7 +15,7 @@ use SineMacula\Laravel\Authorization\Evaluation\CheckSources;
 use SineMacula\Laravel\Authorization\Evaluation\DecisionPipeline;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\MatchOutcome;
 use SineMacula\Laravel\Authorization\Evaluation\InvalidPolicyDocumentException;
-use SineMacula\Laravel\Authorization\Evaluation\MandatoryRequirements;
+use SineMacula\Laravel\Authorization\Evaluation\PolicyEvaluator;
 use SineMacula\Laravel\Authorization\Exceptions\QueryScopeRefusedException;
 use SineMacula\Laravel\Authorization\Query\Enums\RefusalReason;
 use SineMacula\Laravel\Authorization\Resolvers\DeclaredResourceTenant;
@@ -93,6 +93,7 @@ final readonly class QueryAuthorizer
      * @param  \SineMacula\Laravel\Authorization\Context\CheckContextFactory|null  $contexts
      * @param  \SineMacula\Laravel\Authorization\Resolvers\ResourcePolicyResolver|null  $resourcePolicies
      * @param  \SineMacula\Laravel\Authorization\Resolvers\GuardrailResolver|null  $guardrails
+     * @param  \SineMacula\Laravel\Authorization\Evaluation\PolicyEvaluator|null  $evaluator
      */
     public function __construct(
 
@@ -107,6 +108,9 @@ final readonly class QueryAuthorizer
 
         /** Reads the guardrails of a tenant chain; null when the pipeline reads none. */
         private ?GuardrailResolver $guardrails = null,
+
+        /** Gives the authentication requirement each action must meet; null requires none. */
+        private ?PolicyEvaluator $evaluator = null,
     ) {}
 
     /**
@@ -165,7 +169,7 @@ final readonly class QueryAuthorizer
      */
     private function isAuthenticated(Subject $subject, ResourceShape $shape, string $action): bool
     {
-        $requirement = Container::getInstance()->make(MandatoryRequirements::class)->for($action);
+        $requirement = $this->evaluator?->mandatoryRequirementOf($action);
 
         if ($requirement === null) {
             return true;

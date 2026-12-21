@@ -227,8 +227,8 @@ is a boot for `authorization:check`, which reports every issue while the package
   of entries each setting exactly `name`, a non-empty string, and `guard`, a non-empty string or null.
 - `mandatory_requirements` maps action names or patterns, each a non-blank string, to the operand of an
   `authentication_requirement` condition or to null (see [Mandatory requirements](context.md#mandatory-requirements)).
-  `authorization:check` lists each entry with what it requires, and names a pattern an earlier pattern already matches,
-  which never applies.
+  `authorization:check` lists each entry with what it requires, and names a pattern an earlier `prefix*` pattern
+  already covers, which never applies.
 
 A setting the package reads after boot is read through the same checks, so one changed at run time (by `config()->set()`
 in a test, a queue worker or an Octane request) is refused with the same exception when it is read, never read as its

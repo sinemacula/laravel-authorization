@@ -5,19 +5,20 @@ declare(strict_types = 1);
 namespace Tests\Unit\Evaluation;
 
 use Carbon\CarbonImmutable;
-use Illuminate\Container\Container;
 use Illuminate\Support\Carbon;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
-use PHPUnit\Framework\TestCase;
 use SineMacula\Laravel\Authorization\Evaluation\AuthenticationRequirement;
 use SineMacula\Laravel\Authorization\Evaluation\DecisionMemory;
 use SineMacula\Laravel\Authorization\Evaluation\LastDecisionStore;
 use SineMacula\Laravel\Authorization\Evaluation\RequirementResult;
 use SineMacula\Laravel\Authorization\Evaluation\RequirementResults;
+use SineMacula\Laravel\Authorization\Scopes\TenantScope;
 use SineMacula\Laravel\Authorization\Subject;
 use SineMacula\Laravel\Authorization\Support\CredentialScopes;
+use SineMacula\Laravel\Authorization\Support\Reference;
 use Tests\Fixtures\BenchmarkGrantee;
+use Tests\TestCase;
 
 /**
  * Unit tests for what the requirement checker found in a request or job.
@@ -34,7 +35,7 @@ final class RequirementResultsTest extends TestCase
     private int $asked = 0;
 
     /**
-     * Start each test with a fresh container and the clock fixed.
+     * Fix the clock.
      *
      * @return void
      */
@@ -43,12 +44,11 @@ final class RequirementResultsTest extends TestCase
     {
         parent::setUp();
 
-        Container::setInstance(new Container);
         Carbon::setTestNow('2026-12-21 12:00:00');
     }
 
     /**
-     * Release the clock and the container.
+     * Release the clock.
      *
      * @return void
      */
@@ -56,7 +56,6 @@ final class RequirementResultsTest extends TestCase
     protected function tearDown(): void
     {
         Carbon::setTestNow();
-        Container::setInstance();
 
         parent::tearDown();
     }
@@ -164,6 +163,25 @@ final class RequirementResultsTest extends TestCase
         }
 
         self::assertSame(8, $this->asked);
+    }
+
+    /**
+     * A check made in another tenant's scope is asked for afresh.
+     *
+     * @return void
+     */
+    public function testAnotherScopeIsAskedForAfresh(): void
+    {
+        $results     = new RequirementResults;
+        $subject     = self::subject();
+        $requirement = self::requirement(['multifactor' => null]);
+        $tenant      = new Reference('tenant', 'a');
+
+        $results->remember($requirement, $subject, $this->answering(null));
+        TenantScope::within($tenant, null, fn (): ?RequirementResult => $results->remember($requirement, $subject, $this->answering(null)));
+        $results->remember($requirement, $subject, $this->answering(null));
+
+        self::assertSame(2, $this->asked);
     }
 
     /**

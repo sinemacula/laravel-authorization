@@ -90,8 +90,8 @@ final class MandatoryRequirements
     /**
      * Describe each entry, in the order given: its action name or pattern, its
      * requirement (null exempting the actions it names), and the earlier
-     * pattern that matches every action a pattern names, when one does, so the
-     * entry never applies.
+     * pattern that matches every action a pattern names, when that can be
+     * shown, so the entry never applies.
      *
      * @return list<array{action: string, requirement: array<string, array{max_age: int|null, min?: string}>|null, shadowed_by: string|null}>
      */
@@ -102,11 +102,13 @@ final class MandatoryRequirements
 
         foreach ($this->entries as $entry => $requirement) {
             $isPattern   = self::isPattern($entry);
-            $described[] = ['action' => $entry, 'requirement' => $requirement?->toArray(), 'shadowed_by' => $isPattern ? self::firstMatching($earlier, $entry) : null];
+            $described[] = ['action' => $entry, 'requirement' => $requirement?->toArray(), 'shadowed_by' => $isPattern ? self::coveringOf($earlier, $entry) : null];
 
-            if ($isPattern) {
-                $earlier[] = $entry;
+            if (!$isPattern) {
+                continue;
             }
+
+            $earlier[] = $entry;
         }
 
         return $described;
@@ -142,6 +144,30 @@ final class MandatoryRequirements
         foreach ($patterns as $pattern) {
             if (\fnmatch($pattern, $name, \FNM_NOESCAPE)) {
                 return $pattern;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Return the first of the earlier patterns shown to match every action the
+     * pattern names: one ending in `*` and holding no other wildcard, whose
+     * text before the `*` begins the pattern's text before its first wildcard.
+     *
+     * @param  list<string>  $earlier
+     * @param  string  $pattern
+     * @return string|null
+     */
+    private static function coveringOf(array $earlier, string $pattern): ?string
+    {
+        $literal = \substr($pattern, 0, \strcspn($pattern, '*?['));
+
+        foreach ($earlier as $candidate) {
+            $prefix = \substr($candidate, 0, -1);
+
+            if (\str_ends_with($candidate, '*') && !self::isPattern($prefix) && \str_starts_with($literal, $prefix)) {
+                return $candidate;
             }
         }
 
