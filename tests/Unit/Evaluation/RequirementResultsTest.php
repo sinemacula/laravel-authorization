@@ -166,7 +166,8 @@ final class RequirementResultsTest extends TestCase
     }
 
     /**
-     * A check made in another tenant's scope is asked for afresh.
+     * A check made in another tenant's scope, or just below it, is asked for
+     * afresh.
      *
      * @return void
      */
@@ -179,9 +180,10 @@ final class RequirementResultsTest extends TestCase
 
         $results->remember($requirement, $subject, $this->answering(null));
         TenantScope::within($tenant, null, fn (): ?RequirementResult => $results->remember($requirement, $subject, $this->answering(null)));
+        TenantScope::within($tenant, null, fn (): ?RequirementResult => $results->remember($requirement, $subject, $this->answering(null)), true);
         $results->remember($requirement, $subject, $this->answering(null));
 
-        self::assertSame(2, $this->asked);
+        self::assertSame(3, $this->asked);
     }
 
     /**
@@ -200,6 +202,26 @@ final class RequirementResultsTest extends TestCase
         $results->remember($requirement, new Subject($second, $second, session: 's1'), $this->answering(null));
 
         self::assertSame(1, $this->asked);
+    }
+
+    /**
+     * Instances of one model on different connections are different subjects.
+     *
+     * @return void
+     */
+    public function testOneModelOnTwoConnectionsIsTwoSubjects(): void
+    {
+        $results     = new RequirementResults;
+        $requirement = self::requirement(['multifactor' => null]);
+        $first       = new BenchmarkGrantee(['id' => 'b:c']);
+        $second      = (new BenchmarkGrantee(['id' => 'c']))->setConnection('a:b');
+
+        $first->setConnection('a');
+
+        $results->remember($requirement, new Subject($first, $first, session: 's1'), $this->answering(null));
+        $results->remember($requirement, new Subject($second, $second, session: 's1'), $this->answering(null));
+
+        self::assertSame(2, $this->asked);
     }
 
     /**

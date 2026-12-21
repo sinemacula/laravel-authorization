@@ -133,6 +133,7 @@ final class RequirementResults
             $subject->scopes?->isCapped(),
             $subject->platform,
             TenantScope::currentTenant(),
+            TenantScope::isBelowTenant(),
             TenantScope::currentApplication(),
         ]);
     }
@@ -142,9 +143,9 @@ final class RequirementResults
      * or else a number given to that object alone.
      *
      * @param  object|null  $object
-     * @return string|null
+     * @return array{string, string|null, int|string}|string|null
      */
-    private function referenceOf(?object $object): ?string
+    private function referenceOf(?object $object): array|string|null
     {
         if ($object === null) {
             return null;
@@ -155,7 +156,7 @@ final class RequirementResults
         if ((\is_int($key) || \is_string($key)) && $key !== '') {
             $connection = \method_exists($object, 'getConnectionName') ? $object->getConnectionName() : null;
 
-            return $object::class . ':' . (\is_string($connection) ? $connection : '') . ':' . $key;
+            return [$object::class, \is_string($connection) ? $connection : null, $key];
         }
 
         return '#' . ($this->numbers[$object] ??= ++$this->numbered);
