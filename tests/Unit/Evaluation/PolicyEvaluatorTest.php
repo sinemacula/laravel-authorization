@@ -2418,8 +2418,8 @@ final class PolicyEvaluatorTest extends TestCase
     }
 
     /**
-     * A statement's allow refused for the requirement names the statements
-     * that allowed.
+     * A statement's allow refused for the requirement names the statements that
+     * allowed.
      *
      * @return void
      */

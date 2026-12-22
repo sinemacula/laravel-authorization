@@ -186,7 +186,9 @@ final class FurtherChecksTest extends TestCase
         $refused = $checks->concluded(Decision::allow(DecisionStage::ALLOW, [], $trace), self::needing(['posts:edit', 'posts:read']));
 
         self::assertSame(DecisionReason::ADMINISTRATION_UNPROVABLE, $refused->reason);
-        self::assertSame([TraceOutcome::UNCAPPED, TraceOutcome::HELD, TraceOutcome::REFUSED], \array_map(static fn (TraceEntry $step): TraceOutcome => $step->outcome, $refused->trace));
+        $outcomes = \array_map(static fn (TraceEntry $step): TraceOutcome => $step->outcome, $refused->trace);
+
+        self::assertSame([TraceOutcome::UNCAPPED, TraceOutcome::HELD, TraceOutcome::REFUSED], $outcomes);
     }
 
     /**
@@ -198,10 +200,14 @@ final class FurtherChecksTest extends TestCase
     public function testARefusalAStepUpCannotAnswerIsReportedForWhatStillRefuses(): void
     {
         $checks = self::checks(['posts:edit' => self::insufficient()]);
-        $rank   = static fn (FurtherChecks $checks): DecisionReason => $checks->decide('posts:edit')->isAllowed() ? DecisionReason::ADMINISTRATION_RANK : DecisionReason::ADMINISTRATION_SCOPE;
+        $rank   = static fn (FurtherChecks $checks): DecisionReason => $checks->decide('posts:edit')->isAllowed()
+            ? DecisionReason::ADMINISTRATION_RANK
+            : DecisionReason::ADMINISTRATION_SCOPE;
 
         self::assertSame(DecisionReason::ADMINISTRATION_RANK, $checks->concluded(Decision::allow(DecisionStage::ALLOW), $rank)->reason);
-        self::assertSame(DecisionReason::ADMINISTRATION_RANK, self::checks([])->concluded(Decision::allow(DecisionStage::ALLOW), static fn (): DecisionReason => DecisionReason::ADMINISTRATION_RANK)->reason);
+        $always = static fn (): DecisionReason => DecisionReason::ADMINISTRATION_RANK;
+
+        self::assertSame(DecisionReason::ADMINISTRATION_RANK, self::checks([])->concluded(Decision::allow(DecisionStage::ALLOW), $always)->reason);
     }
 
     /**
@@ -213,7 +219,7 @@ final class FurtherChecksTest extends TestCase
      */
     public function testWhatTheRerunReachesCounts(): void
     {
-        // The first route needs both checks; failing it, the second needs its own alone.
+        // One route needs both checks, the other its own alone.
         $inTurn = static function (FurtherChecks $checks): ?DecisionReason {
             $first = $checks->decide('posts:edit')->isAllowed() && $checks->decide('posts:own')->isAllowed();
 
@@ -222,13 +228,15 @@ final class FurtherChecksTest extends TestCase
 
         $other   = Decision::deny(DecisionReason::NO_MATCH, DecisionStage::IMPLICIT);
         $denied  = self::checks(['posts:edit' => self::insufficient(), 'posts:own' => $other, 'posts:alt' => self::insufficient()]);
-        $stepUp  = self::checks(['posts:edit' => self::insufficient(), 'posts:own' => self::insufficient('posts:own'), 'posts:alt' => self::insufficient()]);
+        $own     = self::insufficient('posts:own')->withFreshness(new RequirementFreshness('session-1'), ['phishing_resistant']);
+        $stepUp  = self::checks(['posts:edit' => self::insufficient(), 'posts:own' => $own, 'posts:alt' => self::insufficient()]);
         $refused = $stepUp->concluded(Decision::allow(DecisionStage::ALLOW), $inTurn);
         $actions = \array_map(static fn (UnmetRequirement $requirement): ?string => $requirement->action, $refused->requirements);
 
         self::assertSame(DecisionReason::ADMINISTRATION_UNPROVABLE, $denied->concluded(Decision::allow(DecisionStage::ALLOW), $inTurn)->reason);
         self::assertSame(DecisionReason::INSUFFICIENT_AUTHENTICATION, $refused->reason);
         self::assertSame(['posts:edit', 'posts:alt', 'posts:own'], $actions);
+        self::assertSame(['phishing_resistant'], $refused->requirementsRead);
     }
 
     /**

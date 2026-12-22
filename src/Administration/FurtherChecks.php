@@ -38,8 +38,8 @@ use SineMacula\Laravel\Authorization\Support\ResourceReference;
  * allowed or refused (see `carriedInto()`), so that decision names every
  * requirement read for it and is reused no longer than any of them stays met. A
  * refusal is `insufficient_authentication` only when a step-up would let the
- * operation through, naming each requirement and the action that needed it
- * (see `concluded()`).
+ * operation through, naming each requirement and the action that needed it (see
+ * `concluded()`).
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
@@ -149,7 +149,7 @@ final class FurtherChecks
             return $this->carriedInto($decision->isAllowed() ? $decision->withStep(new TraceEntry(DecisionStage::ADMINISTRATION, TraceOutcome::SATISFIED)) : $decision);
         }
 
-        // What still refuses once every unmet requirement is taken as met is what a step-up cannot answer.
+        // A step-up cannot answer what refuses with them all met.
         $assumed   = $this->unmet === [] ? null : $this->assumingMet();
         $remaining = $assumed     === null ? $reason : $refusal($assumed);
         $denial    = $remaining ?? $reason;

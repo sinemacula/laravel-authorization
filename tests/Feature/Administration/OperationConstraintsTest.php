@@ -374,10 +374,10 @@ final class OperationConstraintsTest extends TestCase
     }
 
     /**
-     * A decision that needs a step-up is weighed too, so a step-up is asked
-     * for only when it lets the operation through: one a constraint refuses
-     * anyway is refused for that constraint, and one every constraint lets
-     * through stands.
+     * A decision that needs a step-up is weighed too, so a step-up is asked for
+     * only when it lets the operation through: one a constraint refuses anyway
+     * is refused for that constraint, and one every constraint lets through
+     * stands.
      *
      * @return void
      *

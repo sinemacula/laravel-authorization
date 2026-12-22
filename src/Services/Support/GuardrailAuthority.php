@@ -174,7 +174,7 @@ final class GuardrailAuthority
     {
         $decision = $actor->decide($action);
 
-        // One that only needs a step-up is weighed too, so a step-up is asked for only when it lets the change through.
+        // Weighed when it needs a step-up too, so a step-up always helps.
         if ($reach === null || self::isRefusedOtherwise($decision) || !AdministeredScope::isLimited($action, $reach, $actor->furtherChecks())) {
             return $decision;
         }

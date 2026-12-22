@@ -210,9 +210,9 @@ final class MandatoryRequirementsTest extends TestCase
     }
 
     /**
-     * A grant a further check of which failed for another reason is refused
-     * for the constraint that failed, never as insufficient authentication,
-     * since a step-up would not let it through.
+     * A grant a further check of which failed for another reason is refused for
+     * the constraint that failed, never as insufficient authentication, since a
+     * step-up would not let it through.
      *
      * @return void
      *
@@ -225,7 +225,9 @@ final class MandatoryRequirementsTest extends TestCase
         $actor = self::actor(['authorization:permission.grant', 'posts:edit']);
         $user  = StubGrantee::query()->create(['id' => 'user']);
 
-        self::assertSame(DecisionReason::ADMINISTRATION_UNPROVABLE, self::denialOf(static fn (): mixed => self::grants()->grantPermission($user, self::permission('posts:edit'), null, $actor)));
+        $grant = static fn (): mixed => self::grants()->grantPermission($user, self::permission('posts:edit'), null, $actor);
+
+        self::assertSame(DecisionReason::ADMINISTRATION_UNPROVABLE, self::denialOf($grant));
     }
 
     /**
