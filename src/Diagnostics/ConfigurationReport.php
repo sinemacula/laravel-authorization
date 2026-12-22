@@ -26,6 +26,10 @@ use SineMacula\Laravel\Authorization\Diagnostics\Settings\SettingRow;
  *   long it lives, its extenders and history (see `SeamRow`);
  * - `grant_hooks`: the grant hooks in the order they run (see `HookOrder`);
  * - `removal_hooks`: the removal hooks in the order they run;
+ * - `mandatory_requirements`: each entry of
+ *   `authorization.mandatory_requirements`, with its requirement, null
+ *   exempting the actions it names, and the earlier pattern it never applies
+ *   past (see `MandatoryRequirements`);
  * - `connection`: the database connection, cache store and queue connection by
  *   name and driver, never tested (see `ConnectionReader`);
  * - `integrations`: the Gate hook, the Blade directives, the query macros and
@@ -54,6 +58,7 @@ final readonly class ConfigurationReport
      * @param  list<array{name: string, state: string, detail: string|null}>  $integrations
      * @param  list<\SineMacula\Laravel\Authorization\Diagnostics\ConfigIssue>  $issues
      * @param  array{prefix: string|null, names: list<array{key: string, name: string|null, explicit: bool}>}  $tables
+     * @param  list<array{action: string, requirement: array<string, array{max_age: int|null, min?: string}>|null, shadowed_by: string|null}>  $mandatoryRequirements
      */
     public function __construct(
 
@@ -80,6 +85,9 @@ final readonly class ConfigurationReport
 
         /** The prefix of the tables' default names, and the name each table takes. */
         public array $tables = TableReader::UNREAD,
+
+        /** Each mandatory authentication requirement entry, in the order given. */
+        public array $mandatoryRequirements = [],
     ) {
         $this->status = self::statusOf($issues);
     }
@@ -110,16 +118,17 @@ final readonly class ConfigurationReport
     public function toArray(): array
     {
         return [
-            'version'       => self::VERSION,
-            'status'        => $this->status->value,
-            'settings'      => \array_map(static fn (SettingRow $row): array => $row->toArray(), $this->settings),
-            'tables'        => $this->tables,
-            'seams'         => \array_map(static fn (SeamRow $row): array => $row->toArray(), $this->seams),
-            'grant_hooks'   => $this->grantHooks,
-            'removal_hooks' => $this->removalHooks,
-            'connection'    => $this->connection,
-            'integrations'  => $this->integrations,
-            'issues'        => \array_map(static fn (ConfigIssue $issue): array => $issue->toArray(), $this->issues),
+            'version'                => self::VERSION,
+            'status'                 => $this->status->value,
+            'settings'               => \array_map(static fn (SettingRow $row): array => $row->toArray(), $this->settings),
+            'tables'                 => $this->tables,
+            'seams'                  => \array_map(static fn (SeamRow $row): array => $row->toArray(), $this->seams),
+            'grant_hooks'            => $this->grantHooks,
+            'removal_hooks'          => $this->removalHooks,
+            'mandatory_requirements' => $this->mandatoryRequirements,
+            'connection'             => $this->connection,
+            'integrations'           => $this->integrations,
+            'issues'                 => \array_map(static fn (ConfigIssue $issue): array => $issue->toArray(), $this->issues),
         ];
     }
 }

@@ -28,8 +28,9 @@ use SineMacula\Laravel\Authorization\Support\ResolvedTenant;
  * decision compares with the one it was read under: a batch of checks reads
  * ahead again from its next chunk, the request's subject included when it is
  * about it (see `CheckBatch`), a use of a preview admits its previewer again
- * (see `PreviewAdmission`), and a decision works out again whether a right is
- * limited (see `FurtherChecks`).
+ * (see `PreviewAdmission`), a decision works out again whether a right is
+ * limited (see `FurtherChecks`), and the requirement checker is asked again
+ * (see `RequirementResults`).
  *
  * The session caps are not held: the session policy source is asked once per
  * check, so the next check reads the credential's scopes afresh. A decision

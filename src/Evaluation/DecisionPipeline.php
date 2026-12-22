@@ -414,8 +414,9 @@ final class DecisionPipeline
      * Return the compiler that scopes a query to the records this pipeline
      * would allow, with this pipeline's sources: its context factory, its
      * guardrails, which it reads for the tenant chain of a record admitted from
-     * outside the scope, and, unless a `withPolicies()` override replaces them,
-     * its resource policies, whose record attachments it must see.
+     * outside the scope, unless a `withPolicies()` override replaces them, its
+     * resource policies, whose record attachments it must see, and its
+     * evaluator's mandatory authentication requirements.
      *
      * @return \SineMacula\Laravel\Authorization\Query\QueryAuthorizer
      *
@@ -423,7 +424,7 @@ final class DecisionPipeline
      */
     public function queryAuthorizer(): QueryAuthorizer
     {
-        return new QueryAuthorizer($this, $this->contexts, $this->policyOverride === null ? $this->resourcePolicies : null, $this->guardrails);
+        return new QueryAuthorizer($this, $this->contexts, $this->policyOverride === null ? $this->resourcePolicies : null, $this->guardrails, $this->evaluator);
     }
 
     /**

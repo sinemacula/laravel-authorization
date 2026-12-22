@@ -334,7 +334,7 @@ final class AuthorizationManagerTest extends TestCase
 
         self::assertIsArray($stages);
         self::assertSame(['deny'], \array_column($stages, 'stage'));
-        self::assertStringContainsString('not evaluated: guardrail, boundary, session, allow, administration, implicit', $explanation->toText());
+        self::assertStringContainsString('not evaluated: guardrail, boundary, session, allow, authentication, administration, implicit', $explanation->toText());
     }
 
     /**
@@ -359,7 +359,7 @@ final class AuthorizationManagerTest extends TestCase
 
         self::assertSame(DecisionReason::SESSION_POLICY, $capped->reason);
         self::assertSame('session', $capped->cause['kind'] ?? null);
-        self::assertSame([DecisionStage::ALLOW, DecisionStage::ADMINISTRATION, DecisionStage::IMPLICIT], $capped->notEvaluated);
+        self::assertSame([DecisionStage::ALLOW, DecisionStage::AUTHENTICATION, DecisionStage::ADMINISTRATION, DecisionStage::IMPLICIT], $capped->notEvaluated);
         self::assertSame(DecisionReason::BOUNDARY, $bounded->reason);
         self::assertNotNull($bounded->cause);
         self::assertSame('boundary', $bounded->cause['kind']);

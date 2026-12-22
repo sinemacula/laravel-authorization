@@ -9,6 +9,7 @@ use SineMacula\Laravel\Authorization\Config\ConfigBlock;
 use SineMacula\Laravel\Authorization\Config\ConfigValidator;
 use SineMacula\Laravel\Authorization\Config\HookConfigValidator;
 use SineMacula\Laravel\Authorization\Config\ImplementationConfigValidator;
+use SineMacula\Laravel\Authorization\Config\MandatoryRequirementsConfigValidator;
 use SineMacula\Laravel\Authorization\Config\NamedEntryConfigValidator;
 use SineMacula\Laravel\Authorization\Config\RequirementCheckerConfigValidator;
 use SineMacula\Laravel\Authorization\Config\SeamConfigValidator;
@@ -23,7 +24,8 @@ use SineMacula\Laravel\Authorization\Resolvers\RefusingRequirementChecker;
  * The structural checks of the settings at the top of the configuration: the
  * connection, the table prefix and names, the default guard, the log channel,
  * the models, the permission enums and providers, the seams, the application
- * access map and the grant hooks, each setting and each entry on its own.
+ * access map, the grant and removal hooks and the mandatory authentication
+ * requirements, each setting and each entry on its own.
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
@@ -78,6 +80,12 @@ final readonly class RootChecks
         $this->collector->verifyEntries('authorization.application_access', $this->given('application_access', []), ConfigValidator::applicationAccess(...));
         $this->hooks(HookSeam::GRANT);
         $this->hooks(HookSeam::REMOVAL);
+
+        $requirements = $this->given('mandatory_requirements', []);
+
+        $this->collector->verify(MandatoryRequirementsConfigValidator::KEY, static function () use ($requirements): void {
+            MandatoryRequirementsConfigValidator::validate($requirements);
+        });
     }
 
     /**

@@ -22,6 +22,7 @@ final readonly class UnmetRequirement
      *
      * @param  \SineMacula\Laravel\Authorization\Evaluation\AuthenticationRequirement  $requirement
      * @param  list<string>  $unmet
+     * @param  string|null  $action
      */
     public function __construct(
 
@@ -30,16 +31,31 @@ final readonly class UnmetRequirement
 
         /** The name of each part of it that is not met. */
         public array $unmet,
+
+        /** The action that needed it; null for a statement's requirement on the check's own action. */
+        public ?string $action = null,
     ) {}
 
     /**
-     * Return the requirement, as a map of each part to its options, and the
-     * parts unmet.
+     * Return the requirement as needed by the action, unless it already names
+     * one.
      *
-     * @return array{requirement: array<string, array{max_age: int|null, min?: string}>, unmet: list<string>}
+     * @param  string  $action
+     * @return self
+     */
+    public function neededBy(string $action): self
+    {
+        return $this->action === null ? new self($this->requirement, $this->unmet, $action) : $this;
+    }
+
+    /**
+     * Return the requirement, as a map of each part to its options, the parts
+     * unmet and, when it names one, the action that needed it.
+     *
+     * @return array{requirement: array<string, array{max_age: int|null, min?: string}>, unmet: list<string>, action?: string}
      */
     public function toArray(): array
     {
-        return ['requirement' => $this->requirement->toArray(), 'unmet' => $this->unmet];
+        return ['requirement' => $this->requirement->toArray(), 'unmet' => $this->unmet] + ($this->action === null ? [] : ['action' => $this->action]);
     }
 }

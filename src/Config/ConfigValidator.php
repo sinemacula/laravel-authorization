@@ -48,7 +48,7 @@ final class ConfigValidator
     public const array KEYS = [
         'models', 'connection', 'tables', 'defaults', 'permission_enums', 'permission_providers', 'role_providers', 'gate', 'log_channel', 'policy_store',
         'policies', 'query_scoping', 'bulk', 'context', 'attributes', 'subject_resolver', 'tenant_tree', 'identity_directory',
-        'application_access', 'resource_tenant_resolver', 'requirement_checker', 'session', 'cache', 'hierarchy', 'rank',
+        'application_access', 'resource_tenant_resolver', 'requirement_checker', 'mandatory_requirements', 'session', 'cache', 'hierarchy', 'rank',
         'administration', 'reviews', 'usage', 'break_glass', 'events', 'grant_hooks',
         'removal_hooks',
     ];
@@ -107,6 +107,7 @@ final class ConfigValidator
         EventConfigValidator::validate($given('events'), $container);
         HookConfigValidator::validate(HookSeam::GRANT, $given('grant_hooks'));
         HookConfigValidator::validate(HookSeam::REMOVAL, $given('removal_hooks'));
+        MandatoryRequirementsConfigValidator::validate($given('mandatory_requirements'));
     }
 
     /**

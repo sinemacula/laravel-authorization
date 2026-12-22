@@ -295,7 +295,8 @@ final readonly class Explanation implements \JsonSerializable
     /**
      * Return what decided the decision when no statement did: the caps that
      * refused it at a cap or administration stage, the permission held that
-     * allowed it, or else its reason alone; null when statements decided it.
+     * allowed it, or else its reason alone, as for a mandatory authentication
+     * requirement unmet; null when statements decided it.
      *
      * @param  \SineMacula\Laravel\Authorization\Evaluation\Decision  $decision
      * @return array{kind: string, names: list<string>}|null
@@ -304,6 +305,10 @@ final readonly class Explanation implements \JsonSerializable
     {
         if ($decision->statements !== []) {
             return null;
+        }
+
+        if ($decision->stage === DecisionStage::AUTHENTICATION) {
+            return ['kind' => 'reason', 'names' => []];
         }
 
         $isCap = \in_array($decision->stage, [DecisionStage::GUARDRAIL, DecisionStage::BOUNDARY, DecisionStage::SESSION, DecisionStage::ADMINISTRATION], true);

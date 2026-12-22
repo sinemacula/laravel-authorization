@@ -7,6 +7,7 @@ namespace Tests\Unit\Evaluation;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SineMacula\Laravel\Authorization\Evaluation\AuthenticationRequirement;
+use SineMacula\Laravel\Authorization\Evaluation\MandatoryRequirements;
 use SineMacula\Laravel\Authorization\Evaluation\UnmetRequirement;
 
 /**
@@ -38,5 +39,23 @@ final class UnmetRequirementTest extends TestCase
             'requirement' => ['multifactor' => ['max_age' => 900], 'phishing_resistant' => ['max_age' => null]],
             'unmet'       => ['multifactor'],
         ], $unmet->toArray());
+    }
+
+    /**
+     * An unmet requirement already naming an action keeps it.
+     *
+     * @return void
+     */
+    public function testAnUnmetRequirementKeepsTheActionItNames(): void
+    {
+        $requirement = MandatoryRequirements::fromConfig(['posts:read' => ['multifactor' => []]])->for('posts:read');
+
+        self::assertNotNull($requirement);
+
+        $named = new UnmetRequirement($requirement, ['multifactor'], 'posts:read');
+
+        self::assertSame('posts:read', $named->neededBy('posts:edit')->action);
+        self::assertSame('posts:edit', (new UnmetRequirement($requirement, ['multifactor']))->neededBy('posts:edit')->action);
+        self::assertSame(['requirement' => ['multifactor' => ['max_age' => null]], 'unmet' => ['multifactor']], (new UnmetRequirement($requirement, ['multifactor']))->toArray());
     }
 }

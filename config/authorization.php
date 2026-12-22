@@ -583,6 +583,30 @@ return [
 
     /*
     |---------------------------------------------------------------------------
+    | Mandatory authentication requirements
+    |---------------------------------------------------------------------------
+    |
+    | The authentication requirement every check of an action must meet once
+    | it is allowed, whatever allowed it: a permission held, a policy, a
+    | resource policy or a break-glass activation. Each key is an action name
+    | or an `fnmatch` pattern, and each value the operand of an
+    | `authentication_requirement` condition, or null for none, such as:
+    |
+    |     'authorization:role.read' => null,
+    |     'authorization:*'         => ['multifactor' => ['max_age' => 900]],
+    |
+    | An action takes the entry naming it exactly or, failing that, the first
+    | pattern matching it. Entries never combine, so null exempts an action
+    | from a broader pattern. A check whose requirement is unmet is denied as
+    | `insufficient_authentication`, with the unmet parts. Trusted calls made
+    | without an actor are never checked.
+    |
+    */
+
+    'mandatory_requirements' => [],
+
+    /*
+    |---------------------------------------------------------------------------
     | Session policies
     |---------------------------------------------------------------------------
     |

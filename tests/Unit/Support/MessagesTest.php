@@ -4,6 +4,7 @@ declare(strict_types = 1);
 
 namespace Tests\Unit\Support;
 
+use Illuminate\Container\Container;
 use Illuminate\Contracts\Translation\Translator;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
@@ -82,5 +83,34 @@ final class MessagesTest extends TestCase
         $lines = require \dirname(__DIR__, 3) . '/lang/en/authorization.php';
 
         self::assertSame(['denied' => 'This action is unauthorized.', 'unauthenticated' => 'Unauthenticated.'], $lines);
+    }
+
+    /**
+     * The translator is the container's, when one is bound as a translator, and
+     * none otherwise.
+     *
+     * @return void
+     */
+    public function testTheTranslatorIsTheContainersWhenOneIsBound(): void
+    {
+        $container = new Container;
+
+        Container::setInstance($container);
+
+        try {
+            self::assertNull(Messages::translator());
+
+            $container->instance('translator', new \stdClass);
+
+            self::assertNull(Messages::translator());
+
+            $translator = self::createStub(Translator::class);
+
+            $container->instance('translator', $translator);
+
+            self::assertSame($translator, Messages::translator());
+        } finally {
+            Container::setInstance();
+        }
     }
 }

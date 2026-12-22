@@ -14,8 +14,10 @@ use SineMacula\Laravel\Authorization\Evaluation\Enums\TraceOutcome;
 use SineMacula\Laravel\Authorization\Evaluation\TraceEntry;
 use SineMacula\Laravel\Authorization\Exceptions\AuthorizationException;
 use SineMacula\Laravel\Authorization\Exceptions\GuardrailException;
+use SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException;
 use SineMacula\Laravel\Authorization\Scopes\TenantScope;
 use SineMacula\Laravel\Authorization\Support\GrantScope;
+use SineMacula\Laravel\Authorization\Support\Messages;
 use SineMacula\Laravel\Authorization\Support\PackagePermissions;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use SineMacula\Laravel\Authorization\Support\TenantChain;
@@ -72,7 +74,10 @@ final class GuardrailAuthority
     /**
      * Refuse the actor unless it may change the guardrails of the tenant, or of
      * the platform when the tenant is null: from above the scope, and, for a
-     * change that is not narrowing, across the scope's whole reach.
+     * change that is not narrowing, across the scope's whole reach. The change
+     * is refused with `InsufficientAuthenticationException`, naming every unmet
+     * requirement, only when nothing else refuses it, so a step-up always lets
+     * it through.
      *
      * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext  $actor
      * @param  \SineMacula\Laravel\Authorization\Support\Reference|null  $tenant
@@ -81,20 +86,42 @@ final class GuardrailAuthority
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
      * @throws \SineMacula\Laravel\Authorization\Exceptions\GuardrailException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public static function assertPermitted(ActingContext $actor, ?Reference $tenant, bool $isNarrowing = false): void
     {
-        $reach = $isNarrowing ? null : new GrantScope($tenant);
+        $reach   = $isNarrowing ? null : new GrantScope($tenant);
+        $managed = AuthorizationManager::instance() === null ? null : self::decide($actor, $tenant, PackagePermissions::GUARDRAIL_MANAGE, $reach);
 
-        if (AuthorizationManager::instance() === null || !self::decide($actor, $tenant, PackagePermissions::GUARDRAIL_MANAGE, $reach)->isAllowed()) {
+        if ($managed === null || self::isRefusedOtherwise($managed)) {
             throw GuardrailException::notPermitted($actor->principal(), $tenant);
         }
 
         $impersonated = $actor->isImpersonating() ? self::decide($actor, $tenant, PackagePermissions::ADMINISTRATION_IMPERSONATED, $reach) : null;
 
-        if ($impersonated !== null && !$impersonated->isAllowed()) {
+        if ($impersonated !== null && self::isRefusedOtherwise($impersonated)) {
             throw self::impersonating($impersonated);
         }
+
+        $stepUps = \array_values(\array_filter([$managed, $impersonated], static fn (?Decision $decision): bool => $decision !== null && !$decision->isAllowed()));
+
+        if ($stepUps !== []) {
+            $requirements = \array_merge(...\array_map(static fn (Decision $decision): array => $decision->requirements, $stepUps));
+
+            throw InsufficientAuthenticationException::translated($requirements, Messages::translator(), $stepUps[0]);
+        }
+    }
+
+    /**
+     * Determine whether the decision refuses the change for anything but an
+     * unmet authentication requirement, which a step-up cannot answer.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Evaluation\Decision  $decision
+     * @return bool
+     */
+    private static function isRefusedOtherwise(Decision $decision): bool
+    {
+        return !$decision->isAllowed() && $decision->reason !== DecisionReason::INSUFFICIENT_AUTHENTICATION;
     }
 
     /**
@@ -147,7 +174,8 @@ final class GuardrailAuthority
     {
         $decision = $actor->decide($action);
 
-        if ($reach === null || !$decision->isAllowed() || !AdministeredScope::isLimited($action, $reach, $actor->furtherChecks())) {
+        // Weighed when it needs a step-up too, so a step-up always helps.
+        if ($reach === null || self::isRefusedOtherwise($decision) || !AdministeredScope::isLimited($action, $reach, $actor->furtherChecks())) {
             return $decision;
         }
 

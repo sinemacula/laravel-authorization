@@ -22,13 +22,13 @@ use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionStage;
 final class DecisionStageTest extends TestCase
 {
     /**
-     * The enum defines exactly the ten stages, in the order a decision runs
+     * The enum defines exactly the eleven stages, in the order a decision runs
      * them: subject, resource, tenant, deny, guardrail, boundary, session,
-     * allow, administration, implicit.
+     * allow, authentication, administration, implicit.
      *
      * @return void
      */
-    public function testExactlyTenCasesInRunOrder(): void
+    public function testExactlyElevenCasesInRunOrder(): void
     {
         self::assertSame(
             [
@@ -40,6 +40,7 @@ final class DecisionStageTest extends TestCase
                 DecisionStage::BOUNDARY,
                 DecisionStage::SESSION,
                 DecisionStage::ALLOW,
+                DecisionStage::AUTHENTICATION,
                 DecisionStage::ADMINISTRATION,
                 DecisionStage::IMPLICIT,
             ],
@@ -58,6 +59,7 @@ final class DecisionStageTest extends TestCase
         self::assertSame('resource', DecisionStage::RESOURCE->value);
         self::assertSame('tenant', DecisionStage::TENANT->value);
         self::assertSame('deny', DecisionStage::DENY->value);
+        self::assertSame('authentication', DecisionStage::AUTHENTICATION->value);
         self::assertSame('guardrail', DecisionStage::GUARDRAIL->value);
         self::assertSame('boundary', DecisionStage::BOUNDARY->value);
         self::assertSame('session', DecisionStage::SESSION->value);

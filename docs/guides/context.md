@@ -283,12 +283,17 @@ action. State it with the `authentication_requirement` operator on the reserved 
 
 The operand maps one or more parts to their options, `{}` (an empty array) for none:
 
-| Part                      | Requires                                                    | Options                         |
-|---------------------------|-------------------------------------------------------------|---------------------------------|
-| `additional_verification` | A verification beyond the sign-in, such as a password again | `max_age`                       |
-| `multifactor`             | Multifactor authentication                                  | `max_age`                       |
-| `phishing_resistant`      | A phishing-resistant proof, such as a passkey               | `max_age`                       |
-| `assurance_level`         | An assurance level of at least `min`                        | `min` (required), and `max_age` |
+| Part                      | Requires                                                                       | Options                         |
+|---------------------------|--------------------------------------------------------------------------------|---------------------------------|
+| `additional_verification` | A verification beyond the sign-in, as the checker defines it                   | `max_age`                       |
+| `multifactor`             | Multifactor authentication                                                     | `max_age`                       |
+| `phishing_resistant`      | A phishing-resistant proof, such as a passkey                                  | `max_age`                       |
+| `assurance_level`         | An assurance level of at least `min`                                           | `min` (required), and `max_age` |
+| `unrestricted`            | An accepted authentication relying on no restricted authenticator, such as SMS | `max_age`                       |
+
+The suite's checker meets `additional_verification` with a further accepted proof after the sign-in, or a multi-factor
+first factor; entering the password again alone does not qualify. It meets `unrestricted` with an accepted combination
+of proofs none of which it treats as restricted, and, on its own, with such a combination within `max_age`.
 
 `max_age` is a whole number of seconds, at least 1: the proof that meets the part must be no older. `min` is a string
 that is not empty or blank, an assurance level your checker knows, and no longer than the `pattern_length` limit. Every
@@ -340,8 +345,15 @@ yourself:
 ```
 
 The default, `RefusingRequirementChecker`, finds every part of every requirement unmet, so until you bind a checker an
-allow that states a requirement never applies. The checker is asked afresh for every requirement of every check, and
-nothing it answers is remembered. A met result whose instant has already passed counts as unmet, every part with it. An
+allow that states a requirement never applies. The checker is asked once per distinct requirement (its parts, maximum
+ages and minimum level) and subject state (subject, identity, tenant, application, guard, session and credential scopes,
+models told apart by key) and tenant scope in a request or job, however many checks, bulk checks or listings read it. An
+unmet or undecidable answer is reused for the rest of the request or job, and a met one until the instant it stays met
+until; a met answer for a requirement with a `max_age` that gives no instant counts for that check alone, and the
+decision is not reused. Every answer is forgotten with the decisions (see [Forgetting
+decisions](#forgetting-decisions)), so call `forgetDecisionsFor()` once a proof, or anything else the checker reads,
+changes. A checker must never report a part it does not know as met, and should give a met requirement with a `max_age`
+the instant it stays met until. A met result whose instant has already passed counts as unmet, every part with it. An
 unmet result keeps only the parts the requirement names, and one that names none of them leaves every part unmet. A
 checker that throws makes the test undecidable, so an allow it guards does not apply and a deny it guards does; the
 failure is logged at debug level by the checker's class and the exception's class alone, never with the exception's
@@ -424,6 +436,44 @@ decision: `can()`, `cannot()`, `any()`, `all()`, `checkMany()`, `canEach()`, `fi
 class's `decide()`, the Blade directives and `permissionsFor()` decide afresh every time, and the resolution cache holds
 grants and policies, never decisions.
 
+### Mandatory requirements
+
+An allow statement's requirement is additive: a permission held, or another allow, still allows the check without it.
+To require an authentication for an action however the check is allowed, map the action, or an `fnmatch` pattern, to a
+requirement in `authorization.mandatory_requirements`, written as the operand of `authentication_requirement`:
+
+```php
+'mandatory_requirements' => [
+    'authorization:role.read'       => null,
+    'authorization:permission.read' => null,
+    'authorization:policy.read'     => null,
+    'authorization:*'               => ['multifactor' => ['max_age' => 900]],
+],
+```
+
+An action takes the entry naming it exactly or, failing that, the first pattern matching it. Entries never combine, so
+the one found is the action's whole requirement, and null exempts it from a broader pattern. The map is checked at boot.
+
+Every allow, whatever gave it (a permission held directly or through a role, a policy, a resource policy or a
+break-glass activation), must then meet the action's requirement, after every deny and every cap. Unmet, the check is
+denied at the `authentication` stage as `insufficient_authentication`, with the requirement and its unmet parts as one
+`UnmetRequirement`, which names the action (`$unmet->action`, and `action` in `toArray()`). A requirement the checker
+cannot judge leaves every part unmet. A denial never asks the checker. A subject without a session, such as one named
+with `for()` or a preview's target, never meets one. Trusted calls of the management services, made with no actor,
+decide nothing and are never checked.
+
+Every administration action is a checked action, so `authorization:*` covers every delegated change, break-glass
+activation included. A delegated change or a guardrail change is refused as `insufficient_authentication` (with
+`InsufficientAuthenticationException`) only when a step-up would let it through: every check it needs that is refused,
+its own and each further check, such as the impersonated right or a right the actor must hold, is refused for an unmet
+requirement alone, and nothing else refuses it once those are met. The refusal then names each requirement and the
+action that needed it. Anything else refuses the change for its own reason. As with any step-up, the change is decided
+again afterwards, and may still be refused when a policy denies it once the requirement is met.
+
+`permissionsFor()` leaves out an action whose requirement is unmet, and `whereAuthorized()` judges the action's
+requirement once when the query is built, never when it runs, keeping no row while it is unmet; the checker must then be
+marked `ScopeInvariant`, or the query is refused. A decision that read one is reused no longer than it stays met.
+
 ### Forgetting decisions
 
 The last decision, and what the resolution cache, the tenant scope and a running batch of checks hold for the request
@@ -440,7 +490,8 @@ Authorization::lastDecision();          // null
 Authorization::can('reports:export');   // decided afresh, the new proof read
 ```
 
-It clears the last decision, its provenance and the session it was recorded in, empties the resolution cache's
+It clears the last decision, its provenance and the session it was recorded in, and every answer of the checker,
+empties the resolution cache's
 in-memory tier, in every scope, without touching the persistent store or bumping a version key (no grant changed, so
 other workers keep what they hold), and drops the tenant and application resolved for the request, so the next check
 reads the subject, its session and its tenant from the subject resolver again. A scope put in place with

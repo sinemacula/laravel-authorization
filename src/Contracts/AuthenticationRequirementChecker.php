@@ -28,6 +28,12 @@ use SineMacula\Laravel\Authorization\Subject;
  * throws makes the test undecidable, so an allow it guards does not apply and a
  * deny it guards does.
  *
+ * A checker must never report a part it does not know as met, and should give a
+ * met requirement with any maximum age the instant it stays met until: the
+ * package asks once per requirement and subject state in a request or job,
+ * reusing a met answer until that instant, and one with no instant for that
+ * check alone.
+ *
  * The shipped default, `RefusingRequirementChecker`, finds every part unmet.
  * Under the suite it is `laravel-mfa`'s requirement check.
  *
