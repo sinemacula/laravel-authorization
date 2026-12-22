@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.5.0](https://github.com/sinemacula/laravel-authorization/compare/v0.4.1...v0.5.0) (2026-12-22)
+
+
+### ⚠ BREAKING CHANGES
+
+* require authentication per action, however the permission was granted ([#296](https://github.com/sinemacula/laravel-authorization/issues/296))
+
+### Features
+
+* require authentication per action, however the permission was granted ([#296](https://github.com/sinemacula/laravel-authorization/issues/296)) ([7de5c77](https://github.com/sinemacula/laravel-authorization/commit/7de5c7702b03ac02a93ab052d50855b5017272cd))
+
+
+### Bug Fixes
+
+* resolve the findings PHPStan 2.4 reports ([64964cb](https://github.com/sinemacula/laravel-authorization/commit/64964cb89fee4b8a376d96e2d734e29c0a45afb8))
+
 ## [0.4.1](https://github.com/sinemacula/laravel-authorization/compare/v0.4.0...v0.4.1) (2026-12-20)
 
 
