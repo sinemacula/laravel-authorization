@@ -146,8 +146,12 @@ declares one of these keys must declare it with the same type.
 ```
 
 **What is enforced.** Every change is decided under its action, through every deny, guardrail, boundary and session cap,
-and in its intended tenant. Then an administration stage, after the allow and inside the same decision, weighs the
-operation's constraints, in this order, and can only refuse:
+and in its intended tenant. A mandatory authentication requirement on the action (see [Mandatory
+requirements](context.md#mandatory-requirements)), such as recent multifactor authentication for `authorization:*`, must
+then be met, or the change is refused as `insufficient_authentication` with `InsufficientAuthenticationException`,
+naming the requirement, its unmet parts and the action that needed it; so is a change whose further checks below were
+denied for one alone, when meeting them would let it through. Then an administration stage, after the allow and inside
+the same decision, weighs the operation's constraints, in this order, and can only refuse:
 
 - **Impersonation.** A change made while impersonating is refused as `administration.impersonating` unless the actor is
   also allowed `authorization:administration.impersonated` on the same operation, and, for a change that may widen

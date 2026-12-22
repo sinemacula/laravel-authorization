@@ -178,6 +178,32 @@ final class ReportTextTest extends TestCase
     }
 
     /**
+     * The mandatory authentication requirements are told in a section of their
+     * own: each entry's parts with their maximum age and minimum level, an
+     * exemption, and an entry an earlier pattern shadows.
+     *
+     * @return void
+     */
+    public function testTheMandatoryRequirementsAreTold(): void
+    {
+        $lines = ReportText::lines(self::report(mandatoryRequirements: [
+            ['action' => 'authorization:role.read', 'requirement' => null, 'shadowed_by' => null],
+            ['action' => 'authorization:*', 'requirement' => [
+                'multifactor'     => ['max_age' => 900],
+                'assurance_level' => ['max_age' => 60, 'min' => 'aal2'],
+            ], 'shadowed_by' => null],
+            ['action' => 'authorization:role.*', 'requirement' => ['phishing_resistant' => ['max_age' => null]], 'shadowed_by' => 'authorization:*'],
+        ]));
+
+        self::assertSame([
+            '<comment>Mandatory authentication requirements</comment>',
+            '[action authorization:role.read] none required',
+            '[action authorization:*] requires multifactor within 900s, assurance_level aal2 within 60s',
+            '<comment>[action authorization:role.*]</comment> requires phishing_resistant; never applies, as authorization:* matches first',
+        ], \array_slice($lines, 12, 4));
+    }
+
+    /**
      * The connection is told by names, the setting each was chosen by and
      * drivers alone, the database never connected to.
      *
@@ -200,12 +226,12 @@ final class ReportTextTest extends TestCase
             '[connection database] audit; chosen by authorization.connection; driver pgsql; not connected to',
             '[connection cache] shared; chosen by authorization.cache.store; driver unknown',
             '[connection queue] jobs; chosen by queue.default; driver redis; queue usage',
-        ], \array_slice($lines, 13, 3));
+        ], \array_slice($lines, 15, 3));
         self::assertSame([
             '[connection database] none',
             '[connection cache] none (entries are kept for the request or job alone)',
             '[connection queue] sync; chosen by queue.default; driver sync; queue the default',
-        ], \array_slice($none, 13, 3));
+        ], \array_slice($none, 15, 3));
     }
 
     /**
@@ -227,7 +253,7 @@ final class ReportTextTest extends TestCase
             '[connection database] value not shown; chosen by authorization.connection; driver value not shown; not connected to',
             '[connection cache] none (entries are kept for the request or job alone)',
             '[connection queue] jobs; chosen by authorization.usage.connection; driver sqs; queue value not shown',
-        ], \array_slice($lines, 13, 3));
+        ], \array_slice($lines, 15, 3));
     }
 
     /**
@@ -248,7 +274,7 @@ final class ReportTextTest extends TestCase
             '[integration gate] not registered (authorization.gate.enabled is on, but the hook is not in place)',
             '[integration blade_directives] partly registered',
             '[integration middleware.role] other (App\\\<Role\>)',
-        ], \array_slice($lines, 18, 3));
+        ], \array_slice($lines, 20, 3));
     }
 
     /**
@@ -285,6 +311,7 @@ final class ReportTextTest extends TestCase
      * @param  list<\SineMacula\Laravel\Authorization\Diagnostics\ConfigIssue>  $issues
      * @param  array{prefix: string|null, names: list<array{key: string, name: string|null, explicit: bool}>}  $tables
      * @param  list<array<string, mixed>>  $removalHooks
+     * @param  list<array{action: string, requirement: array<string, array{max_age: int|null, min?: string}>|null, shadowed_by: string|null}>  $mandatoryRequirements
      * @return \SineMacula\Laravel\Authorization\Diagnostics\ConfigurationReport
      */
     private static function report(
@@ -295,7 +322,8 @@ final class ReportTextTest extends TestCase
         array $issues = [],
         array $tables = TableReader::UNREAD,
         array $removalHooks = [],
+        array $mandatoryRequirements = [],
     ): ConfigurationReport {
-        return new ConfigurationReport($settings, [], $grantHooks, $removalHooks, $connection, $integrations, $issues, $tables);
+        return new ConfigurationReport($settings, [], $grantHooks, $removalHooks, $connection, $integrations, $issues, $tables, $mandatoryRequirements);
     }
 }

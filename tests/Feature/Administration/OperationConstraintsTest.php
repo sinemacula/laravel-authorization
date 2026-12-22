@@ -14,6 +14,7 @@ use SineMacula\Laravel\Authorization\Administration\OperationResource;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
 use SineMacula\Laravel\Authorization\Enums\GranteeKind;
 use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
+use SineMacula\Laravel\Authorization\Evaluation\AuthenticationRequirement;
 use SineMacula\Laravel\Authorization\Evaluation\CheckContext;
 use SineMacula\Laravel\Authorization\Evaluation\CheckSources;
 use SineMacula\Laravel\Authorization\Evaluation\Decision;
@@ -25,6 +26,7 @@ use SineMacula\Laravel\Authorization\Evaluation\RequirementFreshness;
 use SineMacula\Laravel\Authorization\Evaluation\RequirementResult;
 use SineMacula\Laravel\Authorization\Evaluation\SessionCaps;
 use SineMacula\Laravel\Authorization\Evaluation\TraceEntry;
+use SineMacula\Laravel\Authorization\Evaluation\UnmetRequirement;
 use SineMacula\Laravel\Authorization\Facades\Authorization;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Policy;
@@ -195,7 +197,9 @@ final class OperationConstraintsTest extends TestCase
      * stage, so it is part of the operation's decision: while it is met, the
      * operation's action is listed as conditional on it, and its check may be
      * reused no longer than the requirement stays met; while it is not, the
-     * action is not listed, and its check is refused as impersonating.
+     * action is not listed, and its check is refused as insufficient
+     * authentication, naming the impersonated right as the action that needs
+     * it.
      *
      * @return void
      *
@@ -224,7 +228,8 @@ final class OperationConstraintsTest extends TestCase
         $check = $unmet->check(PackagePermissions::PERMISSION_REVOKE, $operation);
 
         self::assertNotContains(PackagePermissions::PERMISSION_REVOKE, $unmet->permissionsFor(null, $scope));
-        self::assertSame(DecisionReason::ADMINISTRATION_IMPERSONATING, $check->reason);
+        self::assertSame(DecisionReason::INSUFFICIENT_AUTHENTICATION, $check->reason);
+        self::assertSame(PackagePermissions::ADMINISTRATION_IMPERSONATED, ($check->requirements[0] ?? null)?->action);
         self::assertSame(['multifactor'], $check->requirementsRead);
     }
 
@@ -366,6 +371,28 @@ final class OperationConstraintsTest extends TestCase
         config(['authorization.rank.enabled' => false]);
 
         self::assertTrue(OperationConstraints::weigh($allowed, PackagePermissions::PERMISSION_REVOKE, $external, $unranked)->isAllowed());
+    }
+
+    /**
+     * A decision that needs a step-up is weighed too, so a step-up is asked for
+     * only when it lets the operation through: one a constraint refuses anyway
+     * is refused for that constraint, and one every constraint lets through
+     * stands.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testADecisionThatNeedsAStepUpIsWeighed(): void
+    {
+        $unmet  = new UnmetRequirement(new AuthenticationRequirement(['multifactor' => null]), ['multifactor'], PackagePermissions::PERMISSION_REVOKE);
+        $stepUp = Decision::insufficientAuthentication(DecisionStage::AUTHENTICATION, [], [$unmet]);
+        $peer   = self::revoke(self::senior('peer'))->toResourceReference();
+        $junior = self::revoke(self::user('junior'))->toResourceReference();
+        $checks = $this->checks(self::senior('admin'), self::unexpected(...));
+
+        self::assertSame(DecisionReason::ADMINISTRATION_RANK, OperationConstraints::weigh($stepUp, PackagePermissions::PERMISSION_REVOKE, $peer, $checks)->reason);
+        self::assertSame($stepUp, OperationConstraints::weigh($stepUp, PackagePermissions::PERMISSION_REVOKE, $junior, $checks));
     }
 
     /**

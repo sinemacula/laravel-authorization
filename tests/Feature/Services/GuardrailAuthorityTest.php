@@ -10,14 +10,19 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Administration\ActingContext;
+use SineMacula\Laravel\Authorization\AuthorizationManager;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionStage;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\TraceOutcome;
+use SineMacula\Laravel\Authorization\Evaluation\MandatoryRequirements;
+use SineMacula\Laravel\Authorization\Evaluation\PolicyEvaluator;
 use SineMacula\Laravel\Authorization\Evaluation\TraceEntry;
+use SineMacula\Laravel\Authorization\Evaluation\UnmetRequirement;
 use SineMacula\Laravel\Authorization\Events\DecisionEvaluated;
 use SineMacula\Laravel\Authorization\Exceptions\AuthorizationException;
 use SineMacula\Laravel\Authorization\Exceptions\GuardrailException;
+use SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException;
 use SineMacula\Laravel\Authorization\Facades\Authorization;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Policy;
@@ -87,6 +92,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public function testAPlatformGrantChangesEveryScope(): void
     {
@@ -107,6 +113,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public function testAnAncestorsGrantChangesTheTenantsBelowIt(): void
     {
@@ -128,6 +135,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public function testAGrantThatDoesNotReachTheTenantFromAboveIsRefused(): void
     {
@@ -151,6 +159,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public function testARootTenantIsChangedFromThePlatform(): void
     {
@@ -168,6 +177,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public function testAnActorWithoutTheRightIsRefused(): void
     {
@@ -187,6 +197,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public function testTheRightCountsThroughARole(): void
     {
@@ -232,6 +243,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public function testTheGuardrailsNeverCountAgainstTheRight(): void
     {
@@ -277,6 +289,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public function testTheRightIsDecidedThroughCheck(): void
     {
@@ -371,6 +384,33 @@ final class GuardrailAuthorityTest extends TestCase
     }
 
     /**
+     * The right, or the impersonated right, refused for an unmet mandatory
+     * requirement is refused with the step-up exception, naming the action that
+     * needs it.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAnUnmetMandatoryRequirementStepsUp(): void
+    {
+        $actor = self::actor('org-admin');
+
+        $actor->givePermission(self::right(), tenant: $this->org);
+        $actor->givePermission(Permission::create(['name' => PackagePermissions::ADMINISTRATION_IMPERSONATED]), tenant: $this->org);
+
+        $this->requireAuthenticationFor(PackagePermissions::ADMINISTRATION_IMPERSONATED);
+
+        $impersonated = self::acting($actor)->impersonatedBy(new Reference('support', '9'));
+
+        self::assertSame(PackagePermissions::ADMINISTRATION_IMPERSONATED, self::stepUpOf($impersonated, $this->account));
+
+        $this->requireAuthenticationFor(PackagePermissions::GUARDRAIL_MANAGE);
+
+        self::assertSame(PackagePermissions::GUARDRAIL_MANAGE, self::stepUpOf(self::acting($actor), $this->account));
+    }
+
+    /**
      * The impersonated right of a removal is weighed across the guardrail's
      * reach too: an impersonated actor allowed it at the organisation, but
      * denied it by a role it holds in the team, is refused the account's
@@ -407,6 +447,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     public function testWithoutAManagerEveryActorIsRefused(): void
     {
@@ -426,6 +467,101 @@ final class GuardrailAuthorityTest extends TestCase
     }
 
     /**
+     * A change the right needs a step-up for, but the impersonated right
+     * refuses for another reason, is refused as impersonating; one both need a
+     * step-up for names both requirements.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAStepUpIsAskedForOnlyWhenNothingElseRefuses(): void
+    {
+        $actor = self::actor('org-admin');
+
+        $actor->givePermission(self::right(), tenant: $this->org);
+        $this->requireAuthenticationFor('authorization:*');
+
+        $impersonated = self::acting($actor)->impersonatedBy(new Reference('support', '9'));
+
+        self::assertNotNull(self::impersonationRefusal($impersonated, $this->account));
+
+        $actor->givePermission(Permission::create(['name' => PackagePermissions::ADMINISTRATION_IMPERSONATED]), tenant: $this->org);
+
+        try {
+            GuardrailAuthority::assertPermitted($impersonated, Reference::of($this->account));
+            self::fail('The change was not refused.');
+        } catch (InsufficientAuthenticationException $exception) {
+            $actions = \array_map(static fn (UnmetRequirement $unmet): ?string => $unmet->action, $exception->requirements());
+
+            self::assertSame([PackagePermissions::GUARDRAIL_MANAGE, PackagePermissions::ADMINISTRATION_IMPERSONATED], $actions);
+        }
+    }
+
+    /**
+     * A change the right needs a step-up for, but which something capping the
+     * actor in the guardrail's reach would refuse anyway, is refused as not
+     * permitted.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAStepUpIsNotAskedForWhenTheReachRefusesAnyway(): void
+    {
+        $actor = self::actor('org-admin');
+
+        $actor->givePermission(self::right(), tenant: $this->org);
+        self::restrictIn($actor, $this->team, PackagePermissions::GUARDRAIL_MANAGE);
+        $this->requireAuthenticationFor(PackagePermissions::GUARDRAIL_MANAGE);
+
+        self::assertRefused($actor, $this->account);
+    }
+
+    /**
+     * Require multifactor authentication for the action, the manager and its
+     * evaluator built afresh.
+     *
+     * @param  string  $action
+     * @return void
+     */
+    private function requireAuthenticationFor(string $action): void
+    {
+        $app = $this->app;
+
+        self::assertNotNull($app);
+
+        $app->make('config')->set('authorization.mandatory_requirements', [$action => ['multifactor' => []]]);
+
+        foreach (['authorization', AuthorizationManager::class, MandatoryRequirements::class, PolicyEvaluator::class] as $abstract) {
+            $app->forgetInstance($abstract);
+        }
+
+        Authorization::clearResolvedInstance('authorization');
+    }
+
+    /**
+     * Return the action whose unmet requirement the actor's change of the
+     * tenant's guardrails is refused for.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext  $actor
+     * @param  \Tests\Feature\Stubs\StubTenant  $tenant
+     * @return string|null
+     *
+     * @throws \Throwable
+     */
+    private static function stepUpOf(ActingContext $actor, StubTenant $tenant): ?string
+    {
+        try {
+            GuardrailAuthority::assertPermitted($actor, Reference::of($tenant));
+        } catch (InsufficientAuthenticationException $exception) {
+            return ($exception->requirements()[0] ?? null)?->action;
+        }
+
+        self::fail('The change was not refused for an unmet requirement.');
+    }
+
+    /**
      * Return the refusal of the impersonated actor's change to the guardrails
      * of the tenant, which must be as impersonating, or null when it is
      * permitted.
@@ -433,6 +569,8 @@ final class GuardrailAuthorityTest extends TestCase
      * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext  $actor
      * @param  \Tests\Feature\Stubs\StubTenant  $tenant
      * @return \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException|null
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     private static function impersonationRefusal(ActingContext $actor, StubTenant $tenant): ?AuthorizationException
     {
@@ -456,6 +594,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     private static function assertPermitted(Model $actor, ?StubTenant $tenant): void
     {
@@ -473,6 +612,7 @@ final class GuardrailAuthorityTest extends TestCase
      * @return void
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      */
     private static function assertRefused(Model $actor, ?StubTenant $tenant): void
     {

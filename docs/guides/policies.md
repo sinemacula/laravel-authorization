@@ -9,7 +9,8 @@ role or a resource.
 the Gate, a Laravel policy class deciding through the package's trait, the `permission:` and `authorize:` middleware and
 the permission directives (`role:` and `@role` check membership only, so no stage applies to them, guardrails and
 boundaries included). It runs these stages in order, and the first that decides ends it, except that the
-administration stage can still refuse an allow; no allow is weighed before every deny and every cap has run:
+authentication and administration stages can still refuse an allow; no allow is weighed before every deny and every
+cap has run:
 
 | Stage            | What it weighs                                                                                                                                                      | Denies as                                                                                                                                                                                                                     |
 |------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -21,6 +22,7 @@ administration stage can still refuse an allow; no allow is weighed before every
 | `boundary`       | Every permission boundary of the principal and of its identity that applies must allow the check                                                                    | `boundary`, `invalid_policy`                                                                                                                                                                                                  |
 | `session`        | Every session cap, the credential's scopes and each set of actions `capped()` was given, must cover the action                                                      | `session_policy`                                                                                                                                                                                                              |
 | `allow`          | Every allow statement that applies to the subject, a resource policy's naming it included, then a permission held                                                   | `invalid_policy`                                                                                                                                                                                                              |
+| `authentication` | The action's mandatory authentication requirement (`authorization.mandatory_requirements`), after any allow; refuses only                                           | `insufficient_authentication`                                                                                                                                                                                                 |
 | `administration` | The operation's constraints, for an administration action on its own operation resource, or a review's reach, for a review right on a review resource; refuses only | `administration.scope`, `administration.rank_uncomparable`, `administration.rank`, `administration.self`, `administration.owner`, `administration.not_grantable`, `administration.unprovable`, `administration.impersonating` |
 | `implicit`       | Nothing allowed                                                                                                                                                     | `insufficient_authentication`, `condition_failed`, `no_match`                                                                                                                                                                 |
 
@@ -39,7 +41,7 @@ DENY (boundary: a permission boundary does not allow it) at the boundary stage b
   [guardrail] guardrails: uncapped
   [boundary] support-read-only[<key>]#0 sid="read": not_applicable
   [boundary] support-read-only[<key>]: refused
-  not evaluated: session, allow, administration, implicit
+  not evaluated: session, allow, authentication, administration, implicit
 ```
 
 The full contract, and why a deny and a cap always win, is in [Evaluation order and deny

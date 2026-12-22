@@ -687,6 +687,15 @@ final class ConfigValidatorTest extends TestCase
             'authorization.removal_hooks.0',
             'class \'stdClass\' does not implement ' . GrantRemovalHook::class . '.',
         );
+
+        $config['removal_hooks']          = [];
+        $config['mandatory_requirements'] = ['posts:read' => ['sms' => []]];
+
+        $this->assertRejected(
+            fn () => ConfigValidator::validate($config, $this->container()),
+            'authorization.mandatory_requirements.posts:read',
+            'requirement names an unknown part \'sms\', or null for none.',
+        );
     }
 
     /**

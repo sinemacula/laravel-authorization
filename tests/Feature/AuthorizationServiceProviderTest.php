@@ -63,6 +63,7 @@ use SineMacula\Laravel\Authorization\Enums\ContextKeyType;
 use SineMacula\Laravel\Authorization\Evaluation\DecisionPipeline;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
 use SineMacula\Laravel\Authorization\Evaluation\LastDecisionStore;
+use SineMacula\Laravel\Authorization\Evaluation\MandatoryRequirements;
 use SineMacula\Laravel\Authorization\Evaluation\Policy as EvaluationPolicy;
 use SineMacula\Laravel\Authorization\Evaluation\PolicyEvaluator;
 use SineMacula\Laravel\Authorization\Events\DecisionEvaluated;
@@ -1770,6 +1771,28 @@ final class AuthorizationServiceProviderTest extends TestCase
         $listed = $app->make(GrantRemovalHook::class);
 
         self::assertInstanceOf(ListedGrantRemovalHooks::class, $listed);
+    }
+
+    /**
+     * The mandatory authentication requirements are built from the
+     * configuration once per request or job.
+     *
+     * @return void
+     *
+     * @throws \Illuminate\Contracts\Container\BindingResolutionException
+     */
+    public function testTheMandatoryRequirementsAreBuiltPerRequestOrJob(): void
+    {
+        $app = $this->container();
+
+        $app->make('config')->set('authorization.mandatory_requirements', ['posts:*' => ['multifactor' => []]]);
+        $app->forgetScopedInstances();
+
+        $map = $app->make(MandatoryRequirements::class);
+
+        self::assertSame(['multifactor'], $map->for('posts:read')?->names());
+        self::assertSame($map, $app->make(MandatoryRequirements::class));
+        self::assertSame(['multifactor'], $app->make(PolicyEvaluator::class)->mandatoryRequirementOf('posts:read')?->names());
     }
 
     /**

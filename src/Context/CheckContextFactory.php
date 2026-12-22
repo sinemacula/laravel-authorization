@@ -13,6 +13,7 @@ use SineMacula\Laravel\Authorization\Contracts\ScopeInvariant;
 use SineMacula\Laravel\Authorization\Evaluation\CheckContext;
 use SineMacula\Laravel\Authorization\Evaluation\PrincipalSelectors;
 use SineMacula\Laravel\Authorization\Evaluation\RequirementCheck;
+use SineMacula\Laravel\Authorization\Evaluation\RequirementResults;
 use SineMacula\Laravel\Authorization\Subject;
 use SineMacula\Laravel\Authorization\Support\ResourceReference;
 
@@ -60,6 +61,9 @@ final readonly class CheckContextFactory
     /** @var \SineMacula\Laravel\Authorization\Contracts\AuthenticationRequirementChecker|null Judges each check's authentication requirements; null finds them unmet. */
     private ?AuthenticationRequirementChecker $requirements;
 
+    /** @var \SineMacula\Laravel\Authorization\Evaluation\RequirementResults What the checker found in the request or job, reused by every check. */
+    private RequirementResults $results;
+
     /**
      * Create a new check context factory.
      *
@@ -99,6 +103,7 @@ final readonly class CheckContextFactory
         $this->invariant    = [...$invariant, 'request' => $request instanceof ScopeInvariant, 'environment' => $environment instanceof ScopeInvariant];
         $this->attributes   = new AttributeNamespaces($attributes);
         $this->requirements = $requirements;
+        $this->results      = new RequirementResults;
     }
 
     /**
@@ -120,7 +125,7 @@ final readonly class CheckContextFactory
         return new CheckContext(
             [self::INPUT => $input],
             [...$this->builders, ...$this->attributes->builders($subject, $resource, $batch)],
-            new RequirementCheck($this->requirements, $subject),
+            new RequirementCheck($this->requirements, $subject, $this->results),
             $subject === null ? null : new PrincipalSelectors($subject),
         );
     }

@@ -46,6 +46,9 @@ final class ExplanationTest extends TestCase
     /** @var string A value a check reads, which no explanation may carry. */
     private const string SECRET = 'sentinel-value-91c2';
 
+    /** @var list<\SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionStage> The stages after the caps, in order. */
+    private const array AFTER_THE_CAPS = [DecisionStage::ALLOW, DecisionStage::AUTHENTICATION, DecisionStage::ADMINISTRATION, DecisionStage::IMPLICIT];
+
     /**
      * An explanation carries what the decision decided, and the decision
      * explains itself as one.
@@ -92,10 +95,10 @@ final class ExplanationTest extends TestCase
         $capped  = Explanation::of($evaluator->capped(new SessionCaps([['credential', ['posts:read']], ['capped', ['posts:*']]]))->evaluate([], 'posts:edit'));
 
         self::assertSame(['kind' => 'guardrail', 'names' => ['rail[4]']], $guarded->cause);
-        self::assertSame([DecisionStage::BOUNDARY, DecisionStage::SESSION, DecisionStage::ALLOW, DecisionStage::ADMINISTRATION, DecisionStage::IMPLICIT], $guarded->notEvaluated);
+        self::assertSame([DecisionStage::BOUNDARY, DecisionStage::SESSION, ...self::AFTER_THE_CAPS], $guarded->notEvaluated);
         self::assertSame(['kind' => 'boundary', 'names' => ['cap[9]']], $bounded->cause);
         self::assertSame(['kind' => 'session', 'names' => ['credential']], $capped->cause);
-        self::assertSame([DecisionStage::ALLOW, DecisionStage::ADMINISTRATION, DecisionStage::IMPLICIT], $capped->notEvaluated);
+        self::assertSame(self::AFTER_THE_CAPS, $capped->notEvaluated);
     }
 
     /**
@@ -152,7 +155,7 @@ final class ExplanationTest extends TestCase
 
         self::assertSame([], Explanation::of($allow)->notEvaluated);
         self::assertSame(\array_slice(DecisionStage::cases(), 3), Explanation::of($tenant)->notEvaluated);
-        self::assertSame([DecisionStage::ALLOW, DecisionStage::ADMINISTRATION, DecisionStage::IMPLICIT], Explanation::of($invalid)->notEvaluated);
+        self::assertSame(self::AFTER_THE_CAPS, Explanation::of($invalid)->notEvaluated);
     }
 
     /**
@@ -360,6 +363,25 @@ final class ExplanationTest extends TestCase
 
         self::assertNotNull($explanation->steps[3]->tests ?? null);
         self::assertStringNotContainsString(self::SECRET, $rendered);
+    }
+
+    /**
+     * A denial at the authentication stage is caused by its reason, not the
+     * permission that allowed, with only the later stages not evaluated.
+     *
+     * @return void
+     */
+    public function testAnAuthenticationDenialIsCausedByItsReason(): void
+    {
+        $explanation = Explanation::of(Decision::insufficientAuthentication(
+            DecisionStage::AUTHENTICATION,
+            [],
+            [new UnmetRequirement(new AuthenticationRequirement(['multifactor' => null]), ['multifactor'], 'authorization:role.grant')],
+            [new TraceEntry(DecisionStage::ALLOW, TraceOutcome::HELD, permission: 'authorization:*'), new TraceEntry(DecisionStage::AUTHENTICATION, TraceOutcome::REFUSED)],
+        ));
+
+        self::assertSame(['kind' => 'reason', 'names' => []], $explanation->cause);
+        self::assertSame([DecisionStage::ADMINISTRATION, DecisionStage::IMPLICIT], $explanation->notEvaluated);
     }
 
     /**

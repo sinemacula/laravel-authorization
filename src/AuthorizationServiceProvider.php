@@ -49,6 +49,7 @@ use SineMacula\Laravel\Authorization\Diagnostics\PackageState;
 use SineMacula\Laravel\Authorization\Diagnostics\SeamClassifier;
 use SineMacula\Laravel\Authorization\Enums\HookSeam;
 use SineMacula\Laravel\Authorization\Evaluation\LastDecisionStore;
+use SineMacula\Laravel\Authorization\Evaluation\MandatoryRequirements;
 use SineMacula\Laravel\Authorization\Evaluation\PolicyEvaluator;
 use SineMacula\Laravel\Authorization\Http\Middleware\AuthorizeAction;
 use SineMacula\Laravel\Authorization\Http\Middleware\RequirePermission;
@@ -527,6 +528,9 @@ final class AuthorizationServiceProvider extends ServiceProvider
     {
         $this->app->scoped(PolicyEvaluator::class);
         $this->app->scoped(SessionScopes::class, static fn (Application $app): SessionScopes => SessionScopes::fromConfig(ConfigValue::get('session.scopes', [], $app['config'])));
+        $this->app->scoped(MandatoryRequirements::class, static fn (Application $app): MandatoryRequirements => MandatoryRequirements::fromConfig(
+            ConfigValue::get('mandatory_requirements', [], $app['config']),
+        ));
 
         $seams = $this->seams();
 

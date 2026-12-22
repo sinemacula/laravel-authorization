@@ -9,9 +9,13 @@ use Illuminate\Database\Eloquent\Model;
 use SineMacula\Laravel\Authorization\Config\ConfigValue;
 use SineMacula\Laravel\Authorization\Context\CheckContextFactory;
 use SineMacula\Laravel\Authorization\Contracts\ResourceTenantResolver;
+use SineMacula\Laravel\Authorization\Evaluation\AuthenticationRequirement;
+use SineMacula\Laravel\Authorization\Evaluation\CheckContext;
 use SineMacula\Laravel\Authorization\Evaluation\CheckSources;
 use SineMacula\Laravel\Authorization\Evaluation\DecisionPipeline;
+use SineMacula\Laravel\Authorization\Evaluation\Enums\MatchOutcome;
 use SineMacula\Laravel\Authorization\Evaluation\InvalidPolicyDocumentException;
+use SineMacula\Laravel\Authorization\Evaluation\PolicyEvaluator;
 use SineMacula\Laravel\Authorization\Exceptions\QueryScopeRefusedException;
 use SineMacula\Laravel\Authorization\Query\Enums\RefusalReason;
 use SineMacula\Laravel\Authorization\Resolvers\DeclaredResourceTenant;
@@ -19,6 +23,7 @@ use SineMacula\Laravel\Authorization\Resolvers\GuardrailResolver;
 use SineMacula\Laravel\Authorization\Resolvers\ResourcePolicyResolver;
 use SineMacula\Laravel\Authorization\Scopes\TenantScope;
 use SineMacula\Laravel\Authorization\Subject;
+use SineMacula\Laravel\Authorization\Support\AuthorizationLog;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use SineMacula\Laravel\Authorization\Support\ResourceReference;
 use SineMacula\Laravel\Authorization\Support\SubjectGrants;
@@ -59,6 +64,10 @@ use SineMacula\Laravel\Authorization\Support\SubjectGrants;
  * throws on. A guest, an inactive subject or a morph type with a NUL byte keeps
  * no row.
  *
+ * An action with a mandatory authentication requirement keeps no row unless the
+ * subject's session meets it, judged once when the query is built, never when
+ * it runs; the checker must then be marked `ScopeInvariant`.
+ *
  * Nothing is cached: every call compiles from the state at that instant.
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
@@ -84,6 +93,7 @@ final readonly class QueryAuthorizer
      * @param  \SineMacula\Laravel\Authorization\Context\CheckContextFactory|null  $contexts
      * @param  \SineMacula\Laravel\Authorization\Resolvers\ResourcePolicyResolver|null  $resourcePolicies
      * @param  \SineMacula\Laravel\Authorization\Resolvers\GuardrailResolver|null  $guardrails
+     * @param  \SineMacula\Laravel\Authorization\Evaluation\PolicyEvaluator|null  $evaluator
      */
     public function __construct(
 
@@ -98,6 +108,9 @@ final readonly class QueryAuthorizer
 
         /** Reads the guardrails of a tenant chain; null when the pipeline reads none. */
         private ?GuardrailResolver $guardrails = null,
+
+        /** Gives the authentication requirement each action must meet; null requires none. */
+        private ?PolicyEvaluator $evaluator = null,
     ) {}
 
     /**
@@ -120,7 +133,7 @@ final readonly class QueryAuthorizer
 
         self::assertDeclaredResolver($shape, $action);
 
-        if ($subject === null || SubjectGrants::isInactive($subject) || \str_contains($shape->type, "\0")) {
+        if ($subject === null || SubjectGrants::isInactive($subject) || \str_contains($shape->type, "\0") || !$this->isAuthenticated($subject, $shape, $action)) {
             return self::NO_ROW;
         }
 
@@ -140,6 +153,39 @@ final readonly class QueryAuthorizer
         }
 
         return Conditions::all([$shape->dialect->keyGuard($shape->key, $shape->keyKind, $shape->isIntegerCast), Conditions::any($kept)]);
+    }
+
+    /**
+     * Determine whether the subject's session meets the action's mandatory
+     * authentication requirement, judged once for the query when it is built,
+     * refusing a checker not marked `ScopeInvariant`; with none, it does.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Subject  $subject
+     * @param  \SineMacula\Laravel\Authorization\Query\ResourceShape  $shape
+     * @param  string  $action
+     * @return bool
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\QueryScopeRefusedException
+     */
+    private function isAuthenticated(Subject $subject, ResourceShape $shape, string $action): bool
+    {
+        $requirement = $this->evaluator?->mandatoryRequirementOf($action);
+
+        if ($requirement === null) {
+            return true;
+        }
+
+        if ($this->contexts?->isRequirementCheckScopeInvariant() === false) {
+            throw QueryScopeRefusedException::of($action, $shape->type, new Refusal(RefusalReason::SCOPE_VARIANT_SOURCE, null, null, AuthenticationRequirement::OPERATOR));
+        }
+
+        $assessment = ($this->contexts?->make([], $subject) ?? new CheckContext)->assessRequirement($requirement);
+
+        if ($assessment->outcome === MatchOutcome::UNDECIDABLE) {
+            AuthorizationLog::debug("The mandatory authentication requirement of {$action} is undecidable: the scope keeps no row.");
+        }
+
+        return $assessment->outcome === MatchOutcome::MATCHES;
     }
 
     /**

@@ -218,6 +218,7 @@ final class GuardrailService
      * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
      * @throws \SineMacula\Laravel\Authorization\Exceptions\DependencyChangedException
      * @throws \SineMacula\Laravel\Authorization\Exceptions\GuardrailException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException
      * @throws \LogicException
      */
     private static function assertPermitted(ActingContext $actor, Policy $policy, ?Reference $tenant, bool $isNarrowing): void

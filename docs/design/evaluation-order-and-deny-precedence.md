@@ -331,7 +331,7 @@ refuses never reads the permissions, since the session stage runs before the all
 1. **The stages run in order, and the first that decides ends the decision.** No allow of any source is weighed before
    every deny and every cap has run, so a deny, or a cap that does not allow the check, beats every allow: a policy's, a
    resource policy's, a permission held and an `insufficient_authentication` candidate alike. An allow is final except
-   where the administration stage (7) refuses it.
+   where the authentication stage (7) or the administration stage (8) refuses it.
    1. *Admission*, three stages that run before any policy is read:
       - *Subject*: no subject denies as `subject_unresolved`; an inactive subject, or one whose identity is inactive,
         denies as `subject_inactive`. Nothing else is read.
@@ -374,21 +374,30 @@ refuses never reads the permissions, since the session stage runs before the all
       statement matched and none was invalid, and its step names the held permission that allowed. This is the only
       place a permission held is weighed: no stage, and no entry point, answers a check from the permissions before
       every deny and cap has run, and the tenant stage's platform-wide grant only admits a resource, never allows it.
-   7. *Administration*: runs only once the allow stage allowed, for a check of an administration action whose resource
-      is that action's own operation resource (`authorization:operation:*`, see [Delegated
-      administration](delegated-administration.md)), other than a grantable descriptor, and for a check of a review
-      right on a review resource (see [Access reviews](access-reviews.md)). It weighs the operation's constraints, or
-      the review's reach, and can only refuse, never allow: the first that fails denies with its `administration.*`
-      reason (`administration.impersonating`, then, for a change to a subject, `administration.scope`, then
-      `administration.rank_uncomparable` or `administration.rank`, or `administration.self` for a change to the actor
-      itself, then `administration.not_grantable` or `administration.unprovable`; for
-      `authorization:break-glass.activate`, `.grant` and `.revoke`, `administration.scope` alone; for a change to a
-      definition, `administration.owner` and the impact check's reasons; for a review, `administration.scope`) and adds
-      a `refused` step naming it; when every one holds, it adds one `satisfied` step and the allow stands. A further
-      check a constraint needs, such as `authorization:administration.impersonated`, is decided as the subject through
-      every stage up to the allow, in the scope in place, never through the administration stage again. Any other check
-      passes the stage untouched and records nothing.
-   8. *Implicit*: nothing allowed. The denial is `insufficient_authentication` when an allow statement names the action
+   7. *Authentication*: runs only once the allow stage allowed, whatever allowed. The action's mandatory requirement
+      (`authorization.mandatory_requirements`: the entry naming it exactly, or else the first pattern matching it, one
+      mapped to null exempting it) must be met, or the check is denied as `insufficient_authentication` with that
+      requirement, its unmet parts and the action; one the checker cannot judge leaves every part unmet. Met, it adds a
+      `satisfied` step and the allow stands. An action with no requirement passes untouched and records nothing.
+   8. *Administration*: runs only once the allow and authentication stages allowed, or would allow but for an unmet
+      authentication requirement, for a check of an administration action whose resource is that action's own operation
+      resource (`authorization:operation:*`, see [Delegated administration](delegated-administration.md)), other than a
+      grantable descriptor, and for a check of a review right on a review resource (see [Access
+      reviews](access-reviews.md)). It weighs the operation's constraints, or the review's reach, and can only refuse,
+      never allow: the first that fails denies with its `administration.*` reason (`administration.impersonating`, then,
+      for a change to a subject, `administration.scope`, then `administration.rank_uncomparable` or
+      `administration.rank`, or `administration.self` for a change to the actor itself, then
+      `administration.not_grantable` or `administration.unprovable`; for `authorization:break-glass.activate`, `.grant`
+      and `.revoke`, `administration.scope` alone; for a change to a definition, `administration.owner` and the impact
+      check's reasons; for a review, `administration.scope`) and adds a `refused` step naming it; when every one holds,
+      it adds one `satisfied` step and the allow stands. A further check a constraint needs, such as
+      `authorization:administration.impersonated`, is decided as the subject through every stage up to the allow, in the
+      scope in place, never through the administration stage again. A refusal is `insufficient_authentication` only when
+      a step-up would let the operation through: every further check refused was refused for an unmet requirement alone
+      and every constraint holds once those are met; it then names each requirement and the action that needed it, and
+      any other refusal keeps the reason that still refuses. A decision that needs a step-up itself is weighed too, so a
+      constraint that would refuse anyway refuses it. Any other check passes the stage untouched and records nothing.
+   9. *Implicit*: nothing allowed. The denial is `insufficient_authentication` when an allow statement names the action
       and the resource and only its authentication requirement is unmet (invariant 7); `condition_failed` when an allow
       statement names them but its conditions do not hold or cannot be decided; and `no_match` otherwise.
 
@@ -452,8 +461,10 @@ refuses never reads the permissions, since the session stage runs before the all
 
 8. **A decision that read a requirement is never reused beyond its freshness.** The last decision is returned only in
    the session of the request that recorded it, as the subject resolver gives it, whichever subject the decision was
-   about, and until the earliest instant a met requirement it read stops being met. The checker is asked for every
-   requirement of every check and nothing it answers is remembered, so an unmet or undecidable result is never reused.
+   about, and until the earliest instant a met requirement it read stops being met. The checker is asked once per
+   distinct requirement and subject state in a request or job (`RequirementResults`): an unmet or undecidable answer
+   is reused until the decisions are forgotten, a met one until its instant, and a met one for a requirement with a
+   `max_age` that gives no instant is never reused.
    Every other entry point (`can()`, `cannot()`, `any()`, `all()`, the Gate, a policy class's `decide()`, the Blade
    directives and `permissionsFor()`) decides afresh, and the resolution cache holds grants and policies, never
    decisions.

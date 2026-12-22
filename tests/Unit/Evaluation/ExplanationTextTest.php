@@ -101,7 +101,7 @@ final class ExplanationTextTest extends TestCase
         self::assertSame(
             "DENY (boundary: a permission boundary does not allow it) at the boundary stage by boundary \"cap[9]\".\n"
             . "  [boundary] cap[9]: refused\n"
-            . "  not evaluated: session, allow, administration, implicit\n"
+            . "  not evaluated: session, allow, authentication, administration, implicit\n"
             . '  evidence: not recorded (explain mode off)',
             ExplanationText::render($capped->explain()),
         );
@@ -219,6 +219,24 @@ final class ExplanationTextTest extends TestCase
         );
         self::assertStringContainsString("\n  grant role permission \"posts:edit\" to principal user:1 through role \"responder\" in platform", $text);
         self::assertSame(1, \substr_count($text, 'by break-glass activation'));
+    }
+
+    /**
+     * A denial at the authentication stage tells its step as the mandatory
+     * requirement.
+     *
+     * @return void
+     */
+    public function testAnAuthenticationDenialTellsTheMandatoryRequirement(): void
+    {
+        $decision = Decision::insufficientAuthentication(
+            DecisionStage::AUTHENTICATION,
+            [],
+            [new UnmetRequirement(new AuthenticationRequirement(['multifactor' => null]), ['multifactor'], 'authorization:role.grant')],
+            [new TraceEntry(DecisionStage::ALLOW, TraceOutcome::HELD, permission: 'authorization:*'), new TraceEntry(DecisionStage::AUTHENTICATION, TraceOutcome::REFUSED)],
+        );
+
+        self::assertStringContainsString('mandatory authentication requirement', $decision->explain()->toText());
     }
 
     /**

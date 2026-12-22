@@ -4,8 +4,6 @@ declare(strict_types = 1);
 
 namespace SineMacula\Laravel\Authorization\Administration;
 
-use Illuminate\Container\Container;
-use Illuminate\Contracts\Translation\Translator;
 use Illuminate\Database\Eloquent\Model;
 use SineMacula\Laravel\Authorization\AuthorizationManager;
 use SineMacula\Laravel\Authorization\Evaluation\Decision;
@@ -14,6 +12,7 @@ use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionStage;
 use SineMacula\Laravel\Authorization\Exceptions\AuthorizationException;
 use SineMacula\Laravel\Authorization\Preview\Previewing;
 use SineMacula\Laravel\Authorization\Subject;
+use SineMacula\Laravel\Authorization\Support\Messages;
 use SineMacula\Laravel\Authorization\Support\Operation;
 use SineMacula\Laravel\Authorization\Support\OperationScope;
 use SineMacula\Laravel\Authorization\Support\Reference;
@@ -344,10 +343,7 @@ final readonly class ActingContext
      */
     public static function refusal(Decision $decision): AuthorizationException
     {
-        $container  = Container::getInstance();
-        $translator = $container->bound('translator') ? $container->make('translator') : null;
-
-        return AuthorizationException::translated($decision->reason ?? DecisionReason::NO_MATCH, $translator instanceof Translator ? $translator : null, $decision);
+        return AuthorizationException::translated($decision->reason ?? DecisionReason::NO_MATCH, Messages::translator(), $decision);
     }
 
     /**

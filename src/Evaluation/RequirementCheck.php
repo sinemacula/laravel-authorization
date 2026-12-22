@@ -18,13 +18,15 @@ use SineMacula\Laravel\Authorization\Support\AuthorizationLog;
  * unmet and the checker is never asked. A met result whose instant has passed
  * is unmet, every part with it, and so is an unmet one that names none of the
  * requirement's parts; an unmet one keeps only the parts the requirement names.
- * A checker that throws makes the test undecidable; the failure is logged at
- * debug level by the checker's class and the exception's class alone, so no
- * proof reaches the log.
+ * A met result with no instant for a requirement with a maximum age leaves the
+ * decision reusable no longer than now. A checker that throws makes the test
+ * undecidable; the failure is logged at debug level by the checker's class and
+ * the exception's class alone, so no proof reaches the log.
  *
- * Nothing is remembered between requirements: every requirement a statement
- * states is put to the checker afresh, so no unmet or undecidable result is
- * ever reused. Build one for every check, as its context is.
+ * Given the request's results (see `RequirementResults`), each distinct
+ * requirement is put to the checker once per subject state; without them every
+ * requirement is put to it afresh. Build one for every check, as its context
+ * is.
  *
  * Every requirement assessed is noted by the names of its parts, whatever the
  * checker found and whatever the statement stating it, an allow or a deny, so
@@ -52,6 +54,7 @@ final class RequirementCheck
      *
      * @param  \SineMacula\Laravel\Authorization\Contracts\AuthenticationRequirementChecker|null  $checker
      * @param  \SineMacula\Laravel\Authorization\Subject|null  $subject
+     * @param  \SineMacula\Laravel\Authorization\Evaluation\RequirementResults|null  $results
      */
     public function __construct(
 
@@ -60,6 +63,9 @@ final class RequirementCheck
 
         /** The subject the check is about, whose session the checker judges. */
         private readonly ?Subject $subject = null,
+
+        /** What the checker found in the request or job, reused; null asks it every time. */
+        private readonly ?RequirementResults $results = null,
     ) {}
 
     /**
@@ -113,25 +119,33 @@ final class RequirementCheck
     }
 
     /**
-     * Return what the checker found, every part unmet without asking it when
-     * there is no checker or no session, or null when it throws.
+     * Return what the checker found, or found earlier in the request or job,
+     * every part unmet without asking it when there is no checker or no
+     * session, or null when it throws.
      *
      * @param  \SineMacula\Laravel\Authorization\Evaluation\AuthenticationRequirement  $requirement
      * @return \SineMacula\Laravel\Authorization\Evaluation\RequirementResult|null
      */
     private function resultOf(AuthenticationRequirement $requirement): ?RequirementResult
     {
-        if ($this->checker === null || $this->subject === null || $this->subject->session === null) {
+        $checker = $this->checker;
+        $subject = $this->subject;
+
+        if ($checker === null || $subject === null || $subject->session === null) {
             return RequirementResult::unmet($requirement->names());
         }
 
-        try {
-            return $this->checker->check($requirement, $this->subject);
-        } catch (\Throwable $exception) {
-            AuthorizationLog::debug('Authentication requirement checker ' . $this->checker::class . ' threw ' . $exception::class . ': the requirement is undecidable.');
+        $ask = static function () use ($checker, $requirement, $subject): ?RequirementResult {
+            try {
+                return $checker->check($requirement, $subject);
+            } catch (\Throwable $exception) {
+                AuthorizationLog::debug('Authentication requirement checker ' . $checker::class . ' threw ' . $exception::class . ': the requirement is undecidable.');
 
-            return null;
-        }
+                return null;
+            }
+        };
+
+        return $this->results === null ? $ask() : $this->results->remember($requirement, $subject, $ask);
     }
 
     /**
@@ -145,7 +159,9 @@ final class RequirementCheck
     private function unmetOf(AuthenticationRequirement $requirement, RequirementResult $result): array
     {
         if ($result->isMet && ($result->metUntil === null || $result->metUntil > Carbon::now())) {
-            $this->metUntil = self::earliest($this->metUntil, $result->metUntil);
+            // Met with no instant despite a maximum age: met for now alone.
+            $until          = $result->metUntil ?? ($requirement->isAgeLimited() ? Carbon::now()->toDateTimeImmutable() : null);
+            $this->metUntil = self::earliest($this->metUntil, $until);
 
             return [];
         }

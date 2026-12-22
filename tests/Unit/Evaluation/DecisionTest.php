@@ -207,7 +207,7 @@ final class DecisionTest extends TestCase
 
         self::assertSame(
             "DENY (explicit_deny: an applicable statement denies it) at the deny stage by p#2.\n"
-            . "  not evaluated: guardrail, boundary, session, allow, administration, implicit\n  evidence: not recorded (explain mode off)",
+            . "  not evaluated: guardrail, boundary, session, allow, authentication, administration, implicit\n  evidence: not recorded (explain mode off)",
             $decision->explain()->toText(),
         );
     }

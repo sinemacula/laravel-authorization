@@ -11,6 +11,7 @@ use SineMacula\Laravel\Authorization\Evaluation\Enums\MatchOutcome;
 use SineMacula\Laravel\Authorization\Evaluation\RequirementCheck;
 use SineMacula\Laravel\Authorization\Evaluation\RequirementFreshness;
 use SineMacula\Laravel\Authorization\Evaluation\RequirementResult;
+use SineMacula\Laravel\Authorization\Evaluation\RequirementResults;
 use SineMacula\Laravel\Authorization\Evaluation\UnmetRequirement;
 use SineMacula\Laravel\Authorization\Subject;
 use Tests\Feature\Stubs\RecordingLogger;
@@ -74,6 +75,59 @@ final class RequirementCheckTest extends TestCase
         self::assertSame(MatchOutcome::MATCHES, $result->outcome);
         self::assertNull($result->unmetRequirement);
         self::assertSame([[$requirement, $subject]], $checker->calls);
+    }
+
+    /**
+     * A met result with no instant leaves the check reusable no longer than now
+     * for a requirement with a maximum age, and for the session for one
+     * without.
+     *
+     * @return void
+     */
+    public function testAMetResultWithNoInstantIsReusableOnlyWithoutAMaximumAge(): void
+    {
+        $checker = new StubRequirementChecker(RequirementResult::met());
+        $aged    = new RequirementCheck($checker, self::subject('session-1'));
+        $ageless = new RequirementCheck($checker, self::subject('session-1'));
+
+        $aged->assess(self::requirement());
+        $ageless->assess(new AuthenticationRequirement(['multifactor' => null]));
+
+        self::assertTrue($aged->freshness()?->hasLapsed());
+        self::assertNull($ageless->freshness()?->metUntil);
+
+        $until = new \DateTimeImmutable('+10 minutes');
+        $given = new RequirementCheck(new StubRequirementChecker(RequirementResult::met($until)), self::subject('session-1'));
+
+        $given->assess(self::requirement());
+
+        self::assertEquals($until, $given->freshness()?->metUntil);
+    }
+
+    /**
+     * Given the request's results, checks put a requirement to the checker
+     * once, an undecidable one included, the failure logged that once.
+     *
+     * @return void
+     */
+    public function testChecksSharingTheResultsAskTheCheckerOnce(): void
+    {
+        $results     = new RequirementResults;
+        $subject     = self::subject('session-1');
+        $requirement = new AuthenticationRequirement(['multifactor' => null]);
+        $met         = new StubRequirementChecker(RequirementResult::met());
+        $throwing    = new StubRequirementChecker(new \RuntimeException('down'));
+        $other       = new AuthenticationRequirement(['phishing_resistant' => null]);
+
+        (new RequirementCheck($met, $subject, $results))->assess($requirement);
+
+        self::assertSame(MatchOutcome::MATCHES, (new RequirementCheck($met, $subject, $results))->assess($requirement)->outcome);
+        self::assertCount(1, $met->calls);
+
+        (new RequirementCheck($throwing, $subject, $results))->assess($other);
+
+        self::assertSame(MatchOutcome::UNDECIDABLE, (new RequirementCheck($throwing, $subject, $results))->assess($other)->outcome);
+        self::assertCount(1, $throwing->calls);
     }
 
     /**

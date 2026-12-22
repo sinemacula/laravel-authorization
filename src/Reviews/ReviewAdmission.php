@@ -11,8 +11,6 @@ use SineMacula\Laravel\Authorization\AuthorizationManager;
 use SineMacula\Laravel\Authorization\Evaluation\Decision;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionStage;
-use SineMacula\Laravel\Authorization\Evaluation\Enums\TraceOutcome;
-use SineMacula\Laravel\Authorization\Evaluation\TraceEntry;
 use SineMacula\Laravel\Authorization\Exceptions\AuthorizationException;
 use SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException;
 use SineMacula\Laravel\Authorization\Scopes\TenantScope;
@@ -126,17 +124,8 @@ final class ReviewAdmission
             return $decision;
         }
 
-        $reason = self::impersonation($review, $resource, $checks)
-            ?? AdministeredScope::refusalOf($action, $resource, $review->reach(), $checks, $review->scope->isAcrossApplications());
-
-        if ($reason === null) {
-            return $checks->carriedInto($decision->withStep(new TraceEntry(DecisionStage::ADMINISTRATION, TraceOutcome::SATISFIED)));
-        }
-
-        $step    = new TraceEntry(DecisionStage::ADMINISTRATION, TraceOutcome::REFUSED, cap: $reason->value);
-        $refusal = Decision::deny($reason, DecisionStage::ADMINISTRATION, [], [...$decision->trace, $step]);
-
-        return $checks->carriedInto($refusal->withFreshness($decision->freshness, $decision->requirementsRead));
+        return $checks->concluded($decision, static fn (FurtherChecks $checks): ?DecisionReason => self::impersonation($review, $resource, $checks)
+            ?? AdministeredScope::refusalOf($action, $resource, $review->reach(), $checks, $review->scope->isAcrossApplications()));
     }
 
     /**
@@ -171,7 +160,7 @@ final class ReviewAdmission
      */
     private static function isWeighed(Decision $decision, string $action): bool
     {
-        return \in_array($action, self::ACTIONS, true) && $decision->isAllowed();
+        return \in_array($action, self::ACTIONS, true) && ($decision->isAllowed() || $decision->reason === DecisionReason::INSUFFICIENT_AUTHENTICATION);
     }
 
     /**

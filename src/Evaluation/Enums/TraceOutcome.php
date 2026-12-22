@@ -40,7 +40,7 @@ enum TraceOutcome: string
     /** The subject does not hold the permission the action names. */
     case NOT_HELD = 'not_held';
 
-    /** The guardrail, permission boundary or session cap does not allow the check: no allow statement of its own allows it, or it has none, or no pattern of the session cap covers the action. */
+    /** The guardrail, permission boundary or session cap does not allow the check: no allow statement of its own allows it, or it has none, or no pattern of the session cap covers the action; or the session does not meet the action's mandatory authentication requirement. */
     case REFUSED = 'refused';
 
     /** A pattern of the session cap covers the action. */
@@ -52,6 +52,6 @@ enum TraceOutcome: string
     /** The check is exempt from the stage, so none of its caps is read or weighed: the guardrail stage for `authorization:guardrail.manage`. */
     case EXEMPT = 'exempt';
 
-    /** Every constraint of the administration operation the check is about holds. */
+    /** Every constraint of the administration operation the check is about holds, or the session meets the action's mandatory authentication requirement. */
     case SATISFIED = 'satisfied';
 }

@@ -7,7 +7,12 @@ namespace SineMacula\Laravel\Authorization\Administration;
 use SineMacula\Laravel\Authorization\Evaluation\CheckSources;
 use SineMacula\Laravel\Authorization\Evaluation\Decision;
 use SineMacula\Laravel\Authorization\Evaluation\DecisionMemory;
+use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
+use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionStage;
+use SineMacula\Laravel\Authorization\Evaluation\Enums\TraceOutcome;
 use SineMacula\Laravel\Authorization\Evaluation\RequirementFreshness;
+use SineMacula\Laravel\Authorization\Evaluation\TraceEntry;
+use SineMacula\Laravel\Authorization\Evaluation\UnmetRequirement;
 use SineMacula\Laravel\Authorization\Subject;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use SineMacula\Laravel\Authorization\Support\ResourceReference;
@@ -31,7 +36,10 @@ use SineMacula\Laravel\Authorization\Support\ResourceReference;
  * decision it is made for: the checks keep the requirements each further
  * decision read, and carry them into the decision that leaves the stage,
  * allowed or refused (see `carriedInto()`), so that decision names every
- * requirement read for it and is reused no longer than any of them stays met.
+ * requirement read for it and is reused no longer than any of them stays met. A
+ * refusal is `insufficient_authentication` only when a step-up would let the
+ * operation through, naming each requirement and the action that needed it (see
+ * `concluded()`).
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
@@ -51,6 +59,15 @@ final class FurtherChecks
 
     /** @var list<string> The name of each part of every requirement the further checks decided so far read, any of them repeated. */
     private array $requirementsRead = [];
+
+    /** @var list<\SineMacula\Laravel\Authorization\Evaluation\UnmetRequirement> The unmet requirements of every further check denied as `insufficient_authentication`, each naming its action. */
+    private array $unmet = [];
+
+    /** @var bool Whether a further check was denied for any reason but an unmet requirement. */
+    private bool $hasOtherDenial = false;
+
+    /** @var bool Whether a further check denied only for an unmet requirement is answered as allowed, to see whether meeting it would let the operation through. */
+    private bool $isAssumingMet = false;
 
     /**
      * Create the further checks of one decision.
@@ -91,7 +108,58 @@ final class FurtherChecks
         $this->freshness        = RequirementFreshness::stricterOf($this->freshness, $decision->freshness);
         $this->requirementsRead = [...$this->requirementsRead, ...$decision->requirementsRead];
 
-        return $decision;
+        if ($decision->isAllowed()) {
+            return $decision;
+        }
+
+        if ($decision->reason !== DecisionReason::INSUFFICIENT_AUTHENTICATION) {
+            $this->hasOtherDenial = true;
+
+            return $decision;
+        }
+
+        $this->unmet = [...$this->unmet, ...\array_map(static fn (UnmetRequirement $unmet): UnmetRequirement => $unmet->neededBy($action), $decision->requirements)];
+
+        return $this->isAssumingMet ? Decision::allow($decision->stage, $decision->statements, $decision->trace) : $decision;
+    }
+
+    /**
+     * Conclude the administration stage of the decision from the refusal the
+     * callback finds through the checks, or null when every constraint holds.
+     *
+     * A decision every constraint lets through stands, an allow with a
+     * satisfied step. A refusal is `insufficient_authentication` only when a
+     * step-up would let the operation through: every further check denied, in
+     * either pass, was denied for an unmet requirement alone, and the
+     * constraints all hold once those are taken as met. It then names every
+     * unmet requirement either pass found, the decision's own included. Any
+     * other refusal is a denial for the reason that still refuses once the
+     * requirements are taken as met, or else the first. Either way the decision
+     * carries every requirement the checks read.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Evaluation\Decision  $decision
+     * @param  \Closure(self): (\SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason|null)  $refusal
+     * @return \SineMacula\Laravel\Authorization\Evaluation\Decision
+     */
+    public function concluded(Decision $decision, \Closure $refusal): Decision
+    {
+        $reason = $refusal($this);
+
+        if ($reason === null) {
+            return $this->carriedInto($decision->isAllowed() ? $decision->withStep(new TraceEntry(DecisionStage::ADMINISTRATION, TraceOutcome::SATISFIED)) : $decision);
+        }
+
+        // A step-up cannot answer what refuses with them all met.
+        $assumed   = $this->unmet === [] ? null : $this->assumingMet();
+        $remaining = $assumed     === null ? $reason : $refusal($assumed);
+        $denial    = $remaining ?? $reason;
+        $trace     = [...$decision->trace, new TraceEntry(DecisionStage::ADMINISTRATION, TraceOutcome::REFUSED, cap: $denial->value)];
+        $refused   = $assumed !== null && $remaining === null && !$this->hasOtherDenial && !$assumed->hasOtherDenial
+            ? Decision::insufficientAuthentication(DecisionStage::ADMINISTRATION, [], self::distinct([...$decision->requirements, ...$this->unmet, ...$assumed->unmet]), $trace)
+            : Decision::deny($denial, DecisionStage::ADMINISTRATION, [], $trace);
+        $refused = $this->carriedInto($refused->withFreshness($decision->freshness, $decision->requirementsRead));
+
+        return $assumed === null ? $refused : $assumed->carriedInto($refused);
     }
 
     /**
@@ -151,5 +219,36 @@ final class FurtherChecks
         $this->limits[$key] = $isLimited;
 
         return $isLimited;
+    }
+
+    /**
+     * Return each requirement once, in the order first given.
+     *
+     * @param  list<\SineMacula\Laravel\Authorization\Evaluation\UnmetRequirement>  $requirements
+     * @return list<\SineMacula\Laravel\Authorization\Evaluation\UnmetRequirement>
+     */
+    private static function distinct(array $requirements): array
+    {
+        $distinct = [];
+
+        foreach ($requirements as $requirement) {
+            $distinct[\serialize($requirement->toArray())] ??= $requirement;
+        }
+
+        return \array_values($distinct);
+    }
+
+    /**
+     * Return checks that answer a further check denied only for an unmet
+     * requirement as allowed, to find what would still refuse once it is met.
+     *
+     * @return self
+     */
+    private function assumingMet(): self
+    {
+        $assumed                = new self($this->subject, $this->decide, $this->sources, $this->from);
+        $assumed->isAssumingMet = true;
+
+        return $assumed;
     }
 }
