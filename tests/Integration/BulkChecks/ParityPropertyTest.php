@@ -215,7 +215,7 @@ final class ParityPropertyTest extends TestCase
 
         self::assertEquals(\array_values($expected), $reported, "The batch reported other decisions than check() makes.\n{$replay}");
 
-        if ($thrown === null) {
+        if ($bulk !== null) {
             self::assertSame(\array_keys($checks), \array_keys($bulk), $replay);
             self::assertEquals($expected, $bulk, "The batch made other decisions than check() makes.\n{$replay}");
             $last = $reported === [] ? null : $reported[\count($reported) - 1];

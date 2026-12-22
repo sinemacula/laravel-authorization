@@ -112,7 +112,7 @@ final class ReferenceSubjectResolverTest extends TestCase
         $person    = StubSecondGrantee::create(['id' => 'person-1']);
         $tenant    = StubTenant::query()->create(['id' => 'tenant-1', 'name' => 'tenant-1']);
 
-        $this->app?->instance(SubjectResolver::class, new PrincipalSubjectResolver($principal, $person, $tenant));
+        $this->bindResolver(new PrincipalSubjectResolver($principal, $person, $tenant));
 
         foreach ([StubSecondGrantee::class . ':person-1', StubGrantee::class . ':principal-1'] as $reference) {
             $subject = $this->resolver()->resolve($reference);
@@ -138,7 +138,7 @@ final class ReferenceSubjectResolverTest extends TestCase
         $principal = StubGrantee::create(['id' => 'principal-9']);
         $person    = StubSecondGrantee::create(['id' => 'person-9']);
 
-        $this->app?->instance(SubjectResolver::class, new PrincipalSubjectResolver($principal, $person, null, CredentialScopes::of(['posts:read']), true));
+        $this->bindResolver(new PrincipalSubjectResolver($principal, $person, null, CredentialScopes::of(['posts:read']), true));
 
         $subject = $this->resolver()->resolve(StubSecondGrantee::class . ':person-9');
 
@@ -162,7 +162,7 @@ final class ReferenceSubjectResolverTest extends TestCase
 
         self::assertTrue($person->is(self::model($resolver->resolve(StubSecondGrantee::class . ':person-2')->subject)));
 
-        $this->app->instance(SubjectResolver::class, new PrincipalSubjectResolver($principal, $person));
+        $this->bindResolver(new PrincipalSubjectResolver($principal, $person));
 
         self::assertSame($principal, $resolver->resolve(StubSecondGrantee::class . ':person-2')->subject);
     }
@@ -232,14 +232,14 @@ final class ReferenceSubjectResolverTest extends TestCase
 
         $person = StubSecondGrantee::create(['id' => 'person-3']);
 
-        $this->app->instance(SubjectResolver::class, new PrincipalSubjectResolver(new StubGrantee(['id' => 'unsaved']), $person));
+        $this->bindResolver(new PrincipalSubjectResolver(new StubGrantee(['id' => 'unsaved']), $person));
 
         $reference = StubSecondGrantee::class . ':person-3';
 
         $this->assertRefused($reference, "The subject '{$reference}' cannot be checked: its principal is not a saved authorizable grantee.");
 
         foreach ([new PlainGrantee, new \stdClass] as $principal) {
-            $this->app->instance(SubjectResolver::class, new PrincipalSubjectResolver($principal, $person));
+            $this->bindResolver(new PrincipalSubjectResolver($principal, $person));
 
             $this->assertRefused($reference, "The subject '{$reference}' cannot be checked: its principal is not a saved authorizable grantee.");
         }
@@ -308,7 +308,7 @@ final class ReferenceSubjectResolverTest extends TestCase
         StubGrantee::create(['id' => 'user-3']);
 
         foreach ([new \RuntimeException(self::SECRET), new \InvalidArgumentException(self::SECRET)] as $failure) {
-            $this->app?->instance(SubjectResolver::class, new FailingSubjectResolver($failure));
+            $this->bindResolver(new FailingSubjectResolver($failure));
 
             $exception = $this->refusal(StubGrantee::class . ':user-3', 'The subject could not be resolved.');
 
@@ -329,7 +329,7 @@ final class ReferenceSubjectResolverTest extends TestCase
 
         StubGrantee::create(['id' => 'stranger-1']);
 
-        $this->app?->instance(SubjectResolver::class, new PrincipalSubjectResolver($principal, $person));
+        $this->bindResolver(new PrincipalSubjectResolver($principal, $person));
 
         $reference = StubGrantee::class . ':stranger-1';
 
@@ -347,7 +347,7 @@ final class ReferenceSubjectResolverTest extends TestCase
 
         StubSecondGrantee::create(['id' => 'person-5']);
 
-        $this->app?->instance(SubjectResolver::class, new PrincipalSubjectResolver($principal, StubSecondGrantee::query()->findOrFail('person-5')));
+        $this->bindResolver(new PrincipalSubjectResolver($principal, StubSecondGrantee::query()->findOrFail('person-5')));
 
         self::assertSame($principal, $this->resolver()->resolve(StubSecondGrantee::class . ':person-5')->subject);
     }
@@ -382,6 +382,17 @@ final class ReferenceSubjectResolverTest extends TestCase
         }
 
         self::fail("The reference '{$reference}' is refused.");
+    }
+
+    /**
+     * Bind the subject resolver in the test's container.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Contracts\SubjectResolver  $resolver
+     * @return void
+     */
+    private function bindResolver(SubjectResolver $resolver): void
+    {
+        $this->app?->instance(SubjectResolver::class, $resolver);
     }
 
     /**

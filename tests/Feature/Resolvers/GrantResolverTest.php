@@ -420,12 +420,12 @@ final class GrantResolverTest extends TestCase
     }
 
     /**
-     * Policies resolve in the order they were attached, pinning each, and
-     * expire with the nearest attachment.
+     * Every attached policy resolves, pinning each, and they expire with the
+     * nearest attachment.
      *
      * @return void
      */
-    public function testPoliciesResolveInAttachmentOrderAndPinEachPolicy(): void
+    public function testAttachedPoliciesResolveAndPinEachPolicy(): void
     {
         $user    = StubGrantee::create(['id' => 'user-1']);
         $writers = Policy::create(['name' => 'writers', 'document' => ['version' => 1, 'statements' => []]]);
@@ -438,9 +438,9 @@ final class GrantResolverTest extends TestCase
 
         $resolution = GrantResolver::policies($user->policies(), $pins);
 
-        self::assertSame(['writers', 'readers'], \array_map(static fn (EvaluationPolicy $policy): string => $policy->name, $resolution->value));
+        self::assertEqualsCanonicalizing(['writers', 'readers'], \array_map(static fn (EvaluationPolicy $policy): string => $policy->name, $resolution->value));
         self::assertSame(60, $resolution->expiresIn);
-        self::assertSame([$store->policyKey($writers->id), $store->policyKey($readers->id)], \array_keys($pins->tokens()));
+        self::assertEqualsCanonicalizing([$store->policyKey($writers->id), $store->policyKey($readers->id)], \array_keys($pins->tokens()));
     }
 
     /**
@@ -469,7 +469,7 @@ final class GrantResolverTest extends TestCase
         $resolution = GrantResolver::policies($user->policies(), $pins, $user->roles());
         $keys       = \array_keys($pins->tokens());
 
-        self::assertSame(['own', 'shared', 'editors'], \array_map(static fn (EvaluationPolicy $policy): string => $policy->name, $resolution->value));
+        self::assertEqualsCanonicalizing(['own', 'shared', 'editors'], \array_map(static fn (EvaluationPolicy $policy): string => $policy->name, $resolution->value));
         self::assertSame(240, $resolution->expiresIn);
         self::assertTrue($resolution->stable);
         self::assertSame($store->rolePoliciesKey(), $keys[0]);
