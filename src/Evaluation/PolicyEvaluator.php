@@ -300,7 +300,7 @@ final class PolicyEvaluator
         $unmet         = new UnmetRequirement($requirement, $assessment->unmetRequirement->unmet ?? $requirement->names(), $action);
         $trace         = [...$allowed->trace, new TraceEntry(DecisionStage::AUTHENTICATION, $isUndecidable ? TraceOutcome::UNDECIDABLE : TraceOutcome::REFUSED)];
 
-        return Decision::insufficientAuthentication(DecisionStage::AUTHENTICATION, [], [$unmet], $trace);
+        return Decision::insufficientAuthentication(DecisionStage::AUTHENTICATION, $allowed->statements, [$unmet], $trace);
     }
 
     /**

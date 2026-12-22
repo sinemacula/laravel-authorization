@@ -205,6 +205,33 @@ final class FurtherChecksTest extends TestCase
     }
 
     /**
+     * The rerun counts too: a check it reaches refused for another reason is
+     * reported rather than a step-up, and a requirement only it uncovers is
+     * named with the rest.
+     *
+     * @return void
+     */
+    public function testWhatTheRerunReachesCounts(): void
+    {
+        // The first route needs both checks; failing it, the second needs its own alone.
+        $inTurn = static function (FurtherChecks $checks): ?DecisionReason {
+            $first = $checks->decide('posts:edit')->isAllowed() && $checks->decide('posts:own')->isAllowed();
+
+            return $first || $checks->decide('posts:alt')->isAllowed() ? null : DecisionReason::ADMINISTRATION_UNPROVABLE;
+        };
+
+        $other   = Decision::deny(DecisionReason::NO_MATCH, DecisionStage::IMPLICIT);
+        $denied  = self::checks(['posts:edit' => self::insufficient(), 'posts:own' => $other, 'posts:alt' => self::insufficient()]);
+        $stepUp  = self::checks(['posts:edit' => self::insufficient(), 'posts:own' => self::insufficient('posts:own'), 'posts:alt' => self::insufficient()]);
+        $refused = $stepUp->concluded(Decision::allow(DecisionStage::ALLOW), $inTurn);
+        $actions = \array_map(static fn (UnmetRequirement $requirement): ?string => $requirement->action, $refused->requirements);
+
+        self::assertSame(DecisionReason::ADMINISTRATION_UNPROVABLE, $denied->concluded(Decision::allow(DecisionStage::ALLOW), $inTurn)->reason);
+        self::assertSame(DecisionReason::INSUFFICIENT_AUTHENTICATION, $refused->reason);
+        self::assertSame(['posts:edit', 'posts:alt', 'posts:own'], $actions);
+    }
+
+    /**
      * Return further checks answering each action with its decision.
      *
      * @param  array<string, \SineMacula\Laravel\Authorization\Evaluation\Decision>  $answers

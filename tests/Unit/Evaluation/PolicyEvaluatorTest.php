@@ -2418,6 +2418,22 @@ final class PolicyEvaluatorTest extends TestCase
     }
 
     /**
+     * A statement's allow refused for the requirement names the statements
+     * that allowed.
+     *
+     * @return void
+     */
+    public function testAStatementsAllowRefusedForTheRequirementNamesItsStatements(): void
+    {
+        $checker  = new StubRequirementChecker(RequirementResult::unmet(['multifactor']));
+        $policy   = Policy::fromArray(['name' => 'p', 'statements' => [['effect' => 'allow', 'actions' => [self::GRANT_ACTION]]]]);
+        $decision = self::mandatoryEvaluator()->evaluate([$policy], self::GRANT_ACTION, null, self::sessionContext($checker));
+
+        self::assertSame(DecisionReason::INSUFFICIENT_AUTHENTICATION, $decision->reason);
+        self::assertEquals([self::reference('p', 0)], $decision->statements);
+    }
+
+    /**
      * A checker that throws leaves the requirement undecidable: every part is
      * unmet.
      *

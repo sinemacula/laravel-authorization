@@ -467,7 +467,8 @@ activation included. A delegated change or a guardrail change is refused as `ins
 `InsufficientAuthenticationException`) only when a step-up would let it through: every check it needs that is refused,
 its own and each further check, such as the impersonated right or a right the actor must hold, is refused for an unmet
 requirement alone, and nothing else refuses it once those are met. The refusal then names each requirement and the
-action that needed it. Anything else refuses the change for its own reason, so a step-up asked for always helps.
+action that needed it. Anything else refuses the change for its own reason. As with any step-up, the change is decided
+again afterwards, and may still be refused when a policy denies it once the requirement is met.
 
 `permissionsFor()` leaves out an action whose requirement is unmet, and `whereAuthorized()` judges the action's
 requirement once when the query is built, never when it runs, keeping no row while it is unmet; the checker must then be
