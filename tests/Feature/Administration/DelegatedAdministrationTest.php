@@ -918,11 +918,13 @@ final class DelegatedAdministrationTest extends TestCase
     {
         $events = [];
 
-        /** @var array<string, list<array{0: object}>> $dispatched */
+        /** @var array<string, list<array<int, mixed>>> $dispatched */
         $dispatched = Event::dispatchedEvents(); // @phpstan-ignore staticMethod.notFound
 
         foreach ($dispatched as $calls) {
-            foreach ($calls as [$event]) {
+            foreach ($calls as $call) {
+                $event = $call[0] ?? null;
+
                 if (!$event instanceof $class) {
                     continue;
                 }

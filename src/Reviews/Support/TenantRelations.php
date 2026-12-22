@@ -410,8 +410,10 @@ final class TenantRelations
         $types = [];
 
         foreach ($tenants as $tenant) {
-            $types[ReviewOrder::key([$tenant->type])]['type']  = $tenant->type;
-            $types[ReviewOrder::key([$tenant->type])]['ids'][] = $tenant->id;
+            $key = ReviewOrder::key([$tenant->type]);
+
+            $types[$key] ??= ['type' => $tenant->type, 'ids' => []];
+            $types[$key]['ids'][] = $tenant->id;
         }
 
         return $query->where(static function (Builder $any) use ($table, $types): void {
