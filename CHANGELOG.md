@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/sinemacula/laravel-authorization/compare/v0.5.0...v0.6.0) (2026-12-23)
+
+
+### Features
+
+* answer whether many subjects hold an action anywhere in a tenant's subtree ([#300](https://github.com/sinemacula/laravel-authorization/issues/300)) ([37acdda](https://github.com/sinemacula/laravel-authorization/commit/37acdda791dbf6abfe2014f0e79f742a8103f8b2))
+
 ## [0.5.0](https://github.com/sinemacula/laravel-authorization/compare/v0.4.1...v0.5.0) (2026-12-22)
 
 
