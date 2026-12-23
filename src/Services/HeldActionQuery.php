@@ -10,7 +10,6 @@ use SineMacula\Laravel\Authorization\Config\ModelClasses;
 use SineMacula\Laravel\Authorization\Contracts\BulkTenantTree;
 use SineMacula\Laravel\Authorization\Database\AuthorizationConnection;
 use SineMacula\Laravel\Authorization\Database\BreakGlassActivations;
-use SineMacula\Laravel\Authorization\Database\ComposedExpression;
 use SineMacula\Laravel\Authorization\Diagnostics\PackageState;
 use SineMacula\Laravel\Authorization\Enums\GrantTarget;
 use SineMacula\Laravel\Authorization\Exceptions\InvalidGranteeException;
@@ -194,7 +193,7 @@ final readonly class HeldActionQuery
         $policies = $class::query()->withoutGlobalScopes()->useWritePdo()->select([$table . '.*', 'held_policies.pair as held_pair']);
 
         $policies->getQuery()
-            ->join(new ComposedExpression('(' . $sql . ') as held_policies'), 'held_policies.target_id', '=', $table . '.id')
+            ->joinSub($sql, 'held_policies', 'held_policies.target_id', '=', $table . '.id')
             ->addBinding($bindings, 'join');
 
         $allows = [];

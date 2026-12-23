@@ -220,7 +220,8 @@ final class FakeTenantTree implements BulkTenantTree
 
         return DB::connection($this->connection)->query()
             ->select([self::ROWS . '.tenant_type', self::ROWS . '.tenant_id', 'ancestor_type', 'ancestor_id'])
-            ->fromRaw(self::rows($terms), $bindings)
+            ->fromSub(self::union($terms), self::ROWS)
+            ->addBinding($bindings, 'from')
             ->joinSub($tenants, 'asked_tenants', static function (JoinClause $join): void {
                 $join->on('asked_tenants.tenant_type', '=', self::ROWS . '.tenant_type')->on('asked_tenants.tenant_id', '=', self::ROWS . '.tenant_id');
             });

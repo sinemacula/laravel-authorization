@@ -525,6 +525,30 @@ final class HeldActionQueryTest extends TestCase
     }
 
     /**
+     * Permissions and policies are read on a connection that prefixes its
+     * tables.
+     *
+     * @return void
+     */
+    public function testAConnectionWithATablePrefixIsRead(): void
+    {
+        $this->useAnAuthorizationConnection('app_');
+
+        $this->app?->instance(TenantTree::class, FakeTenantTree::of([[self::tenant('org1'), null], [self::tenant('acct1'), self::tenant('org1')]], 'authorization'));
+
+        config()->set('authorization.hierarchy.enabled', true);
+
+        self::grantee('permission')->assignRole(Role::create(['name' => 'lower', 'parent_id' => self::role()->id]), null, self::tenant('acct1'));
+        self::grantee('policy')->attachPolicy(self::allowing(), null, self::tenant('acct1'));
+        self::grantee('nobody');
+
+        self::assertSame(
+            ['permission' => true, 'policy' => true, 'nobody' => false],
+            self::ask(['permission' => 'org1', 'policy' => 'org1', 'nobody' => 'org1']),
+        );
+    }
+
+    /**
      * The query refuses while the package refuses, before it reads anything.
      *
      * @return void
