@@ -1,7 +1,7 @@
 # Delegated administration, grant hooks and removal hooks
 
 How the management services decide a change as the subject making it, the hooks that may refuse a grant widening an
-identity's scope or a grant being taken away, and the grant scope query trusted integrations ask.
+identity's scope or a grant being taken away, and the grant scope and held action queries trusted integrations ask.
 
 ## Delegated administration
 
@@ -1019,3 +1019,56 @@ context](context.md#the-checks-context)): the `request` namespace is absent, so 
 condition on it does not match unless it uses `_if_exists`; `environment.time` is the job's `now()`; and the `$context`
 you pass lands under `input` alone. Like the grant scope query, it is a trusted service: call it from trusted code,
 never from an endpoint that would show a user what others may do.
+
+## Held action query
+
+`HeldActionQuery::anyWithin()` answers, for many subjects and tenants at once, whether each subject holds any of a list
+of actions anywhere in its tenant's subtree. Use it for a rule about what people could do, such as who must have a
+second factor before they sign in:
+
+```php
+use SineMacula\Laravel\Authorization\Reviews\ApplicationSelector;
+use SineMacula\Laravel\Authorization\Services\HeldActionQuery;
+use SineMacula\Laravel\Authorization\Subject;
+use SineMacula\Laravel\Authorization\Support\Reference;
+use SineMacula\Laravel\Authorization\Support\SubjectTenant;
+
+$pairs = $memberships->mapWithKeys(fn ($membership) => [
+    $membership->id => new SubjectTenant(
+        new Subject($membership->user, $membership->user->identity),
+        Reference::of($membership->organisation),
+    ),
+])->all();
+
+$held = app(HeldActionQuery::class)->anyWithin($pairs, ['billing:manage', 'users:delete'], ApplicationSelector::any());
+
+// [membership id => bool, ...]
+```
+
+The answers have the keys of the pairs. Load each subject's identity first: it is read as given.
+
+**What counts as held.** A live grant that gives the action in at least one tenant of the subtree: made there, or made
+above it or on the platform and reaching in. It may be direct, through a role, through a role above it when the hierarchy
+is enabled, through a live break-glass activation, or to the subject's identity when that grants to the subject. Every
+grant on the route must hold, and every role and permission on it be visible, in one tenant of the subtree together, and
+in one application. The application is an `ApplicationSelector`, as in an [access
+review](access-reviews.md#access-reviews). Grants under every guard count, and so do those of an inactive subject.
+
+**What is not read.** Denies, permission boundaries, guardrails, conditions, resources and authentication requirements. A
+policy counts when an allow statement covers the action, whatever its conditions. So `true` means the subject may be able
+to take one of the actions somewhere, not that a check would allow it, and `check()` stays the one decision path.
+
+**What it refuses.** Every pair is answered, or the call throws:
+
+- `UnsupportedTenantTreeException`: the bound tenant tree does not implement
+  [`BulkTenantTree`](grants.md#managing-roles-permissions-and-grants);
+- `TooManyPairsException`: more than `HeldActionQuery::MAX_PAIRS` pairs; ask in chunks of that size;
+- `InvalidGranteeException`: a subject or identity whose grants cannot be read, such as an unsaved model;
+- `InvalidPolicyDocumentException`: a policy that could answer a pair has a document that cannot be read. Policies are
+  read only for the pairs no permission answers.
+
+**What it costs.** At most two queries, whatever it is asked: the permissions, then, while a pair is unanswered, the
+policies held. Both run on the write connection, outside the cache and without a lock. The permissions that could cover
+an action and the policies held are read into memory, never the grants. For one consistent answer while grants change,
+ask inside a repeatable-read transaction. Like the grant scope query, it is a trusted service: never call it from an
+endpoint that would show a user what others hold. See [Held actions](../design/held-actions.md) for the design.

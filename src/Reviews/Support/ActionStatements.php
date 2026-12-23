@@ -66,6 +66,21 @@ final class ActionStatements
     }
 
     /**
+     * Determine whether a statement of the policy allows its holder one of the
+     * actions, whatever else the policy denies.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Evaluation\Policy  $policy
+     * @param  list<string>  $actions
+     * @return bool
+     */
+    public static function allowsAny(Policy $policy, array $actions): bool
+    {
+        $allows = \array_filter($policy->statements, static fn (Statement $statement): bool => $statement->effect === PolicyEffect::ALLOW);
+
+        return self::isAnyOf($allows, static fn (Statement $allow): bool => \array_filter($actions, static fn (string $action): bool => self::names($allow, $action)) !== []);
+    }
+
+    /**
      * Determine whether the statement names the action for a holder of its
      * policy: it covers the action, and it is a deny, or an allow naming no
      * principals.

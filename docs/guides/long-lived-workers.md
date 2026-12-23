@@ -17,7 +17,7 @@ each request's sandbox, and no subject, tenant, session or resolution reaches th
 | Whether break-glass is enabled, the abilities the Gate answers for, the preview state  | One unit of work               |
 | The package's state after boot, the binding records and the sibling declarations       | The process                    |
 | The context key catalogue, and every key a service provider registers on it            | The process                    |
-| The management services, `ApplicationAccess`, `GrantScopeQuery` and `AccessReview`     | The process, holding no state  |
+| The management services, `ApplicationAccess`, the query services and `AccessReview`    | The process, holding no state  |
 | The grant usage recorder                                                               | The container that resolved it |
 
 The settings read once a unit of work, the cache's and `break_glass.enabled` among them, are seen changed from the next

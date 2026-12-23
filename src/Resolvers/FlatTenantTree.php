@@ -5,7 +5,8 @@ declare(strict_types = 1);
 namespace SineMacula\Laravel\Authorization\Resolvers;
 
 use Illuminate\Contracts\Database\Query\Builder;
-use SineMacula\Laravel\Authorization\Contracts\TenantTree;
+use Illuminate\Database\Query\Builder as QueryBuilder;
+use SineMacula\Laravel\Authorization\Contracts\BulkTenantTree;
 use SineMacula\Laravel\Authorization\Database\AuthorizationConnection;
 use SineMacula\Laravel\Authorization\Support\Reference;
 
@@ -18,7 +19,7 @@ use SineMacula\Laravel\Authorization\Support\Reference;
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
  */
-final readonly class FlatTenantTree implements TenantTree
+final readonly class FlatTenantTree implements BulkTenantTree
 {
     /**
      * Return no ancestors: no tenant has a parent.
@@ -55,5 +56,20 @@ final readonly class FlatTenantTree implements TenantTree
     public function subtree(Reference $tenant): Builder
     {
         return AuthorizationConnection::connection()->query()->selectRaw('? as tenant_type, ? as tenant_id', [$tenant->type, $tenant->id]);
+    }
+
+    /**
+     * Return no rows: no tenant has a parent.
+     *
+     * @param  \Illuminate\Database\Query\Builder  $tenants
+     * @return \Illuminate\Contracts\Database\Query\Builder
+     */
+    #[\Override]
+    public function ancestorsOf(QueryBuilder $tenants): Builder
+    {
+        return $tenants->newQuery()
+            ->fromSub($tenants, 'flat_tenants')
+            ->select(['tenant_type', 'tenant_id', 'tenant_type as ancestor_type', 'tenant_id as ancestor_id'])
+            ->whereRaw('1 = 0');
     }
 }
