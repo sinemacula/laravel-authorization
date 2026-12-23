@@ -93,7 +93,7 @@ The notes are:
   recursion guard and nested calls; and the removal hooks, called for every live grant a call takes away or narrows.
 - `held-actions.md`: whether each of many subjects holds an action anywhere in a tenant's subtree: held against allowed,
   one tenant for a whole route, the scopes compared in pairs, the bulk tenant tree and its refusal, two queries at
-  most, every pair answered or a throw, and how MySQL indexes the ancestors.
+  most, every pair answered or a throw, and how MySQL looks up the ancestors.
 - `explanations.md`: explain mode, the switch on the one decision path that leaves every everyday check as it was, the
   evidence it records (each condition test with its typed outcome, the unresolved references, where each grant that
   allowed a check came from, and what the check asked), the `Explanation` projection, its causes and the stages it

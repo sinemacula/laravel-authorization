@@ -31,8 +31,9 @@ how one statement finds it.
 6. **Every pair answered.** A subject whose grants cannot be read, an unreadable policy, a tree without the bulk contract
    and more than `MAX_PAIRS` pairs each throw. SQLite joins at most 500 selects in one statement, two for each pair.
 
-7. **The ancestors on MySQL.** They are read as a distinct table in the collation and length the package stores a tenant
-   in. Without both, MySQL cannot index them and scans every ancestor for every route.
+7. **The ancestors on MySQL.** They are read in the collation and length the package stores a tenant in, and asked with
+   the `subquery(materialization)` hint. Without all three, MySQL may scan every ancestor for every route, depending on
+   its table statistics.
 
 8. **Role cycles.** A check refuses a cycle it sees (`RoleHierarchyCycleException`), and the role service never writes
    one. Here a stored cycle only ends the walk, so what its roles give is not reliable until it is repaired.
@@ -41,7 +42,8 @@ how one statement finds it.
 
 - `Services\HeldActionQuery` -- the pairs, the limits and the matching.
 - `Support\HeldRoutes` and `Support\HeldScopes` -- the statements, and the pairwise comparison of scopes.
-- `Database\CommonTables` -- the common table expressions of one statement.
+- `Database\CommonTables` and `Database\ReferenceAsStored` -- the common table expressions of one statement, and how
+  MySQL reads the asked references and the tree's.
 - `Contracts\BulkTenantTree`, `Resolvers\FlatTenantTree` and `Testing\FakeTenantTree` -- the bulk ancestors.
 
 ## Authoritative Tests

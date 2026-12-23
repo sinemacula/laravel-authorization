@@ -8,7 +8,7 @@ use Illuminate\Database\Connection;
 use Illuminate\Database\Query\Builder;
 use SineMacula\Laravel\Authorization\Contracts\BulkTenantTree;
 use SineMacula\Laravel\Authorization\Database\ComposedExpression;
-use SineMacula\Laravel\Authorization\Database\ExactReferences;
+use SineMacula\Laravel\Authorization\Database\ReferenceAsStored;
 
 /**
  * How the statements of `HeldRoutes` write and compare the scopes on a route.
@@ -89,10 +89,6 @@ final readonly class HeldScopes
     /**
      * Return the ancestors of the named tenants, the tree's query nested whole.
      *
-     * MySQL indexes them only as a distinct table whose columns have the
-     * collation they are compared in and fit one key together, so they are read
-     * as the package's tables store a tenant.
-     *
      * @param  \SineMacula\Laravel\Authorization\Contracts\BulkTenantTree  $tree
      * @return \Illuminate\Database\Query\Builder
      *
@@ -102,21 +98,11 @@ final readonly class HeldScopes
     {
         $named   = $this->connection->table('held_named')->select(['tenant_type', 'tenant_id']);
         $columns = ['tenant_type', 'tenant_id', 'ancestor_type', 'ancestor_id'];
-        $stored  = $this->connection->getDriverName() === 'mysql'
-            ? fn (string $column): ComposedExpression => new ComposedExpression(\sprintf(
-                'coalesce(cast(%s as char(%d) character set %s) collate %s, \'\')',
-                $this->connection->getQueryGrammar()->wrap($column),
-                Reference::MAX_BYTES,
-                ExactReferences::CHARSET,
-                ExactReferences::COLLATION,
-            ))
-            : static fn (string $column): string => $column;
 
         return $this->connection->query()
             ->fromSub(GrantRoots::nestable($tree->ancestorsOf($named), 'ancestors'), 'held_tree')
             ->whereNotNull($columns)
-            ->select(\array_map($stored, $columns))
-            ->distinct();
+            ->select(\array_map(static fn (string $column): ReferenceAsStored => new ReferenceAsStored($column), $columns));
     }
 
     /**
@@ -142,7 +128,9 @@ final readonly class HeldScopes
      * columns and whether it reaches below.
      *
      * The ancestors are asked by an uncorrelated list, which every database
-     * hashes or indexes once (see `above()`).
+     * hashes once. MySQL needs the hint, a comment to the others, as it weighs
+     * scanning the list for each row by estimates of nested tables, and can
+     * hash it only as `above()` reads it.
      *
      * @param  array{0: string, 1: string}  $one
      * @param  array{0: string, 1: string}  $other
@@ -151,7 +139,8 @@ final readonly class HeldScopes
     private function meets(array $one, array $other): ComposedExpression
     {
         $grammar = $this->connection->getQueryGrammar();
-        $above   = $this->connection->table('held_above')->select(['tenant_type', 'tenant_id', 'ancestor_type', 'ancestor_id'])->toSql();
+        $columns = $grammar->columnize(['tenant_type', 'tenant_id', 'ancestor_type', 'ancestor_id']);
+        $above   = "select /*+ subquery(materialization) */ {$columns} from {$grammar->wrapTable('held_above')}";
 
         [[$first, $firstReaches], [$second, $secondReaches]] = [$one, $other];
         [$firstType, $firstId, $secondType, $secondId]       = \array_map($grammar->wrap(...), ["{$first}_type", "{$first}_id", "{$second}_type", "{$second}_id"]);

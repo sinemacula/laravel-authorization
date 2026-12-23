@@ -16,9 +16,9 @@ use SineMacula\Laravel\Authorization\Database\AuthorizationConnection;
 use SineMacula\Laravel\Authorization\Database\BreakGlassActivations;
 use SineMacula\Laravel\Authorization\Database\CommonTables;
 use SineMacula\Laravel\Authorization\Database\ComposedExpression;
-use SineMacula\Laravel\Authorization\Database\ExactReferences;
 use SineMacula\Laravel\Authorization\Database\KeyAsText;
 use SineMacula\Laravel\Authorization\Database\LiveGrants;
+use SineMacula\Laravel\Authorization\Database\ReferenceAsStored;
 use SineMacula\Laravel\Authorization\Enums\GrantTarget;
 use SineMacula\Laravel\Authorization\Reviews\ApplicationSelector;
 
@@ -418,8 +418,7 @@ final readonly class HeldRoutes
     }
 
     /**
-     * Return a row of the pair's number and a reference, compared byte for byte
-     * on MySQL too, where a bound value has the connection's collation.
+     * Return a row of the pair's number and a reference.
      *
      * @param  int  $number
      * @param  \SineMacula\Laravel\Authorization\Support\Reference  $reference
@@ -427,12 +426,8 @@ final readonly class HeldRoutes
      */
     private function literal(int $number, Reference $reference): Builder
     {
-        $value = $this->connection->getDriverName() === 'mysql'
-            ? 'convert(? using ' . ExactReferences::CHARSET . ') collate ' . ExactReferences::COLLATION
-            : '?';
-
         return $this->connection->query()
-            ->select(new ComposedExpression((string) $number))
-            ->selectRaw($value . ', ' . $value, [$reference->type, $reference->id]);
+            ->select([new ComposedExpression((string) $number), new ReferenceAsStored, new ReferenceAsStored])
+            ->addBinding([$reference->type, $reference->id], 'select');
     }
 }

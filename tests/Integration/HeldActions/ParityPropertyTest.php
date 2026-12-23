@@ -19,6 +19,7 @@ use SineMacula\Laravel\Authorization\Subject;
 use SineMacula\Laravel\Authorization\Support\AuthorizationScope;
 use SineMacula\Laravel\Authorization\Support\HeldPermissions;
 use SineMacula\Laravel\Authorization\Support\HeldRoutes;
+use SineMacula\Laravel\Authorization\Support\HeldScopes;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use SineMacula\Laravel\Authorization\Support\SubjectTenant;
 use Tests\Concerns\ActivatesBreakGlass;
@@ -44,6 +45,7 @@ use Tests\TestCase;
  */
 #[CoversClass(HeldActionQuery::class)]
 #[CoversClass(HeldRoutes::class)]
+#[CoversClass(HeldScopes::class)]
 final class ParityPropertyTest extends TestCase
 {
     use ActivatesBreakGlass;

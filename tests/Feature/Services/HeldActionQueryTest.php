@@ -22,6 +22,7 @@ use SineMacula\Laravel\Authorization\Reviews\ApplicationSelector;
 use SineMacula\Laravel\Authorization\Services\HeldActionQuery;
 use SineMacula\Laravel\Authorization\Subject;
 use SineMacula\Laravel\Authorization\Support\HeldRoutes;
+use SineMacula\Laravel\Authorization\Support\HeldScopes;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use SineMacula\Laravel\Authorization\Support\SubjectTenant;
 use SineMacula\Laravel\Authorization\Testing\FakeTenantTree;
@@ -47,6 +48,7 @@ use Tests\TestCase;
  */
 #[CoversClass(HeldActionQuery::class)]
 #[CoversClass(HeldRoutes::class)]
+#[CoversClass(HeldScopes::class)]
 #[CoversClass(CommonTables::class)]
 #[CoversClass(SubjectTenant::class)]
 #[CoversClass(TooManyPairsException::class)]
