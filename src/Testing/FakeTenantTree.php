@@ -5,8 +5,10 @@ declare(strict_types = 1);
 namespace SineMacula\Laravel\Authorization\Testing;
 
 use Illuminate\Contracts\Database\Query\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Facades\DB;
-use SineMacula\Laravel\Authorization\Contracts\TenantTree;
+use SineMacula\Laravel\Authorization\Contracts\BulkTenantTree;
 use SineMacula\Laravel\Authorization\Support\Reference;
 
 /**
@@ -41,7 +43,7 @@ use SineMacula\Laravel\Authorization\Support\Reference;
  *
  * @api
  */
-final class FakeTenantTree implements TenantTree
+final class FakeTenantTree implements BulkTenantTree
 {
     /** The most selects one compound select joins: SQLite's limit. */
     private const int TERMS = 500;
@@ -192,7 +194,37 @@ final class FakeTenantTree implements TenantTree
 
         return DB::connection($this->connection)->query()
             ->select(['tenant_type', 'tenant_id'])
-            ->fromRaw('(' . self::union($terms) . ') as ' . self::ROWS, $bindings);
+            ->fromRaw(self::rows($terms), $bindings);
+    }
+
+    /**
+     * Return the ancestors of the tenants the query selects, as a query of
+     * typed literal rows on the tree's connection, joined to it.
+     *
+     * @param  \Illuminate\Database\Query\Builder  $tenants
+     * @return \Illuminate\Contracts\Database\Query\Builder
+     */
+    #[\Override]
+    public function ancestorsOf(QueryBuilder $tenants): Builder
+    {
+        $bindings = [];
+        $terms    = ['select null as tenant_type, null as tenant_id, null as ancestor_type, null as ancestor_id'];
+
+        foreach ($this->nodes as $node) {
+            foreach ($this->ancestors($node) as $ancestor) {
+                $terms[] = 'select ? as tenant_type, ? as tenant_id, ? as ancestor_type, ? as ancestor_id';
+
+                \array_push($bindings, $node->type, $node->id, $ancestor->type, $ancestor->id);
+            }
+        }
+
+        return DB::connection($this->connection)->query()
+            ->select([self::ROWS . '.tenant_type', self::ROWS . '.tenant_id', 'ancestor_type', 'ancestor_id'])
+            ->fromSub(self::union($terms), self::ROWS)
+            ->addBinding($bindings, 'from')
+            ->joinSub($tenants, 'asked_tenants', static function (JoinClause $join): void {
+                $join->on('asked_tenants.tenant_type', '=', self::ROWS . '.tenant_type')->on('asked_tenants.tenant_id', '=', self::ROWS . '.tenant_id');
+            });
     }
 
     /**
@@ -223,6 +255,17 @@ final class FakeTenantTree implements TenantTree
     }
 
     /**
+     * Return the terms as a derived table of rows.
+     *
+     * @param  list<literal-string>  $terms
+     * @return literal-string
+     */
+    private static function rows(array $terms): string
+    {
+        return '(' . self::union($terms) . ') as ' . self::ROWS;
+    }
+
+    /**
      * Return the selects as one `UNION ALL`, or, past the most selects SQLite
      * takes in one compound select, as a `UNION ALL` of groups of them, each
      * nested as a derived table, so any number of rows is one query on every
@@ -240,7 +283,7 @@ final class FakeTenantTree implements TenantTree
         $groups = [];
 
         foreach (\array_chunk($terms, self::TERMS) as $group) {
-            $groups[] = 'select tenant_type, tenant_id from (' . self::union($group) . ') as ' . self::ROWS;
+            $groups[] = 'select * from ' . self::rows($group);
         }
 
         return self::union($groups);

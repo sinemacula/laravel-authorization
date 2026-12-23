@@ -5,8 +5,10 @@ declare(strict_types = 1);
 namespace Tests\Fixtures\QueryScoping;
 
 use Illuminate\Contracts\Database\Query\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Facades\DB;
-use SineMacula\Laravel\Authorization\Contracts\TenantTree;
+use SineMacula\Laravel\Authorization\Contracts\BulkTenantTree;
 use SineMacula\Laravel\Authorization\Support\Reference;
 
 /**
@@ -21,7 +23,7 @@ use SineMacula\Laravel\Authorization\Support\Reference;
  *
  * @internal
  */
-final readonly class ClosureTenantTree implements TenantTree
+final readonly class ClosureTenantTree implements BulkTenantTree
 {
     /** @var string The closure table. */
     public const string TABLE = 'scoped_tenant_closure';
@@ -107,6 +109,24 @@ final readonly class ClosureTenantTree implements TenantTree
             ->select(['descendant_type as tenant_type', 'descendant_id as tenant_id'])
             ->where('ancestor_type', $tenant->type)
             ->where('ancestor_id', $tenant->id);
+    }
+
+    /**
+     * Return the ancestors of the tenants the query selects, as a query of the
+     * closure table joined to it.
+     *
+     * @param  \Illuminate\Database\Query\Builder  $tenants
+     * @return \Illuminate\Contracts\Database\Query\Builder
+     */
+    #[\Override]
+    public function ancestorsOf(QueryBuilder $tenants): Builder
+    {
+        return DB::table(self::TABLE)
+            ->joinSub($tenants, 'asked', static function (JoinClause $join): void {
+                $join->on('asked.tenant_type', '=', 'descendant_type')->on('asked.tenant_id', '=', 'descendant_id');
+            })
+            ->where('depth', '>', 0)
+            ->select(['asked.tenant_type', 'asked.tenant_id', 'ancestor_type', 'ancestor_id']);
     }
 
     /**

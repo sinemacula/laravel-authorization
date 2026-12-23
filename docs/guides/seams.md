@@ -39,6 +39,7 @@ The package names no sibling adapter for the other seams; the application binds 
 | Contract                 | Configured as              | Default                                                                                       |
 |--------------------------|----------------------------|-----------------------------------------------------------------------------------------------|
 | `TenantTree`             | `tenant_tree`              | `FlatTenantTree`: no tenant has a parent                                                      |
+| `BulkTenantTree`         | `tenant_tree`              | The same class; optional, for the [held action query](administration.md#held-action-query)    |
 | `ResourceTenantResolver` | `resource_tenant_resolver` | `NoResourceTenant`: no record has a tenant; a model declaring its tenancy is answered from it |
 | `PolicyStore`            | `policy_store`             | None bound                                                                                    |
 | `PolicyResolver`         | -                          | `DefaultPolicyResolver`: the policy store's policies with the principal's own                 |

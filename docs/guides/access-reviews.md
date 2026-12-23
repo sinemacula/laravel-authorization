@@ -103,6 +103,10 @@ no actor, and a revoked grant is gone, so the history stays with the audit log t
 | `ApplicationSelector::named($app)`         | Those and the grants for the application named                                                                            |
 | `ApplicationSelector::any()`               | Every grant, whatever its application (the default for `rootedWithin()` and `everywhere()`)                               |
 
+`rootedWithin()` leaves out a grant made above the tenant that reaches in. To ask whether someone holds an action
+anywhere in a tenant's subtree, however it reaches there, use the [held action
+query](administration.md#held-action-query).
+
 Applicability is not containment: a review applying in a tenant includes the platform's grants and an ancestor's that
 reach below, never a child's, which is the opposite of what the [grant scope query](administration.md#grant-scope-query)
 counts as within. In a review applying in a tenant, only the roles and permissions the tenant sees count, and a role it

@@ -82,6 +82,7 @@ use SineMacula\Laravel\Authorization\Services\BreakGlassService;
 use SineMacula\Laravel\Authorization\Services\GrantScopeQuery;
 use SineMacula\Laravel\Authorization\Services\GrantService;
 use SineMacula\Laravel\Authorization\Services\GuardrailService;
+use SineMacula\Laravel\Authorization\Services\HeldActionQuery;
 use SineMacula\Laravel\Authorization\Services\PermissionService;
 use SineMacula\Laravel\Authorization\Services\PolicyService;
 use SineMacula\Laravel\Authorization\Services\PrincipalAccess;
@@ -667,8 +668,8 @@ final class AuthorizationServiceProvider extends ServiceProvider
      * policy, grant, resource policy attachment, permission boundary,
      * guardrail, pair of mutually exclusive roles or break-glass activation,
      * and the services that answer factual questions about grants: application
-     * access, the grant scope query and the access reviews. They hold no state,
-     * so each is a singleton.
+     * access, the grant scope query, the held action query and the access
+     * reviews. They hold no state, so each is a singleton.
      *
      * @return void
      */
@@ -687,6 +688,7 @@ final class AuthorizationServiceProvider extends ServiceProvider
             ApplicationAccess::class,
             PrincipalAccess::class,
             GrantScopeQuery::class,
+            HeldActionQuery::class,
             AccessReview::class,
         ];
 

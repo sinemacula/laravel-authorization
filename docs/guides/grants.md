@@ -370,7 +370,10 @@ query selects exactly the `tenant_type` and `tenant_id` of every tenant within, 
 nest it whole in a query of their own, so each needs it on that query's connection: [query
 scoping](query-scoping.md#query-scoping) needs it on the connection of the models it scopes, and the [grant scope
 query](administration.md#grant-scope-query) needs it on the package's connection (`authorization.connection`). A tree
-kept on the connection of both the scoped models and the package's tables serves both. The default is a flat set of
+kept on the connection of both the scoped models and the package's tables serves both. The [held action
+query](administration.md#held-action-query) reads the ancestors of many tenants at once, so it needs a tree implementing
+`Contracts\BulkTenantTree`, which adds `ancestorsOf()`: given a query of tenants, it returns a query on the package's
+connection of each with each of its ancestors. Nothing else needs it. The default, which implements it, is a flat set of
 tenants. With a tree, a grant in a tenant also applies in every tenant below it, unless it is limited to that tenant,
 and a tenant sees the roles, permissions and policies its ancestors own as well as its own and the platform's; the
 nearest owner's wins a lookup by name. Granting again with the other reach changes it, reported as

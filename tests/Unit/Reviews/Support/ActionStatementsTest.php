@@ -130,6 +130,24 @@ final class ActionStatementsTest extends TestCase
     }
 
     /**
+     * A policy allows any of the actions when one allow statement names one of
+     * them for its holder, whatever its conditions and whatever is denied.
+     *
+     * @return void
+     */
+    public function testAPolicyAllowsAnyOfTheActionsItsAllowsName(): void
+    {
+        $allow = ['effect' => 'allow', 'actions' => ['posts:*'], 'conditions' => ['eq' => ['subject.id' => 'nobody']]];
+        $deny  = ['effect' => 'deny', 'actions' => ['posts:edit']];
+
+        self::assertTrue(ActionStatements::allowsAny(self::policy([$deny, $allow]), ['users:edit', 'posts:edit']));
+        self::assertFalse(ActionStatements::allowsAny(self::policy([$allow]), ['users:edit']));
+        self::assertFalse(ActionStatements::allowsAny(self::policy([$deny]), ['posts:edit']));
+        self::assertFalse(ActionStatements::allowsAny(self::policy([[...$allow, 'principals' => ['user:1']]]), ['posts:edit']));
+        self::assertFalse(ActionStatements::allowsAny(self::policy([$allow]), []));
+    }
+
+    /**
      * Return what the policy of the statements gives the action every case asks
      * about, reaching the platform.
      *

@@ -45,6 +45,6 @@ Event::fake([DecisionEvaluated::class]);
 ```
 
 `SineMacula\Laravel\Authorization\Testing\Concerns\TenantTreeContract` checks a tenant tree of your own against the
-contract the package reads it by, and `SineMacula\Laravel\Authorization\Testing\FakeTenantTree` is an in-memory tree to
-bind in tests of your own (see [Managing roles, permissions and
-grants](grants.md#managing-roles-permissions-and-grants)).
+contract the package reads it by, `BulkTenantTree` included when it implements that, and
+`SineMacula\Laravel\Authorization\Testing\FakeTenantTree` is an in-memory tree to bind in tests of your own (see
+[Managing roles, permissions and grants](grants.md#managing-roles-permissions-and-grants)).

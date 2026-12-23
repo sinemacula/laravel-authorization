@@ -30,11 +30,12 @@ trait UsesAnAuthorizationConnection
 {
     /**
      * Register the second connection, select it for the package and create the
-     * package's tables on it.
+     * package's tables on it, their names prefixed by it when asked for.
      *
+     * @param  string  $prefix
      * @return void
      */
-    protected function useAnAuthorizationConnection(): void
+    protected function useAnAuthorizationConnection(string $prefix = ''): void
     {
         /** @var \Illuminate\Config\Repository $config */
         $config = $this->app?->make(Repository::class);
@@ -42,7 +43,7 @@ trait UsesAnAuthorizationConnection
         $config->set('database.connections.authorization', [
             'driver'   => 'sqlite',
             'database' => ':memory:',
-            'prefix'   => '',
+            'prefix'   => $prefix,
         ]);
 
         $config->set('authorization.connection', 'authorization');

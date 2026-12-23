@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\Attributes\CoversTrait;
+use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
 use SineMacula\Laravel\Authorization\Resolvers\FlatTenantTree;
 use SineMacula\Laravel\Authorization\Scopes\TenantScope;
@@ -79,6 +80,18 @@ final class TenantTreeContractTest extends TestCase
         }
 
         self::assertNull(TenantScope::currentTenant());
+    }
+
+    /**
+     * The bulk check passes a tree that cannot answer in bulk, which is
+     * optional.
+     *
+     * @return void
+     */
+    #[DoesNotPerformAssertions]
+    public function testTheKitPassesATreeThatDoesNotAnswerInBulk(): void
+    {
+        self::harness(new SkewedTenantTree)->testTenantTreeAnswersAncestorsInBulk();
     }
 
     /**

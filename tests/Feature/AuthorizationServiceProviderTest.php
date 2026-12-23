@@ -102,6 +102,7 @@ use SineMacula\Laravel\Authorization\Services\BreakGlassService;
 use SineMacula\Laravel\Authorization\Services\GrantScopeQuery;
 use SineMacula\Laravel\Authorization\Services\GrantService;
 use SineMacula\Laravel\Authorization\Services\GuardrailService;
+use SineMacula\Laravel\Authorization\Services\HeldActionQuery;
 use SineMacula\Laravel\Authorization\Services\PermissionService;
 use SineMacula\Laravel\Authorization\Services\PolicyService;
 use SineMacula\Laravel\Authorization\Services\PrincipalAccess;
@@ -1482,6 +1483,7 @@ final class AuthorizationServiceProviderTest extends TestCase
             ApplicationAccess::class,
             PrincipalAccess::class,
             GrantScopeQuery::class,
+            HeldActionQuery::class,
             AccessReview::class,
         ];
 

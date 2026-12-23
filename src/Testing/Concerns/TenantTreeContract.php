@@ -10,9 +10,12 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Assert;
+use SineMacula\Laravel\Authorization\Contracts\BulkTenantTree;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
 use SineMacula\Laravel\Authorization\Database\AuthorizationConnection;
+use SineMacula\Laravel\Authorization\Database\CommonTables;
 use SineMacula\Laravel\Authorization\Support\AuthorizationScope;
+use SineMacula\Laravel\Authorization\Support\GrantRoots;
 use SineMacula\Laravel\Authorization\Support\Reference;
 
 /**
@@ -43,8 +46,9 @@ use SineMacula\Laravel\Authorization\Support\Reference;
  * exactly the node and those below it, alone and nested in a query of typed
  * rows as the grant scope query nests it, whatever the tenant scope. A subtree
  * may return a pair more than once, since every reader asks it whether a pair
- * exists, but never a pair missing or one too many. A failure names the node
- * and the pairs missing or extra.
+ * exists, but never a pair missing or one too many. A tree that is also a
+ * `BulkTenantTree` answers the same ancestors for every node asked together. A
+ * failure names the node and the pairs missing or extra.
  *
  * A tree claiming mixed types needs a fixture on which confusing types fails: a
  * node with a node of another type below it, so a subtree typing every row with
@@ -209,6 +213,52 @@ trait TenantTreeContract
 
             self::tenantTreeAssertPairs(self::tenantTreeWithin($chains, $key), self::tenantTreePairs($rows, $key), "In the tenant scope of {$scope}, the subtree of {$key}");
         }
+    }
+
+    /**
+     * The ancestors a bulk tree answers for every node of the fixture and the
+     * tenant outside it, asked together through a common table expression the
+     * answer is nested beside, are each node's parent chain, the node left out,
+     * and none for the outsider. A tree that is not a `BulkTenantTree` passes.
+     *
+     * @return void
+     */
+    public function testTenantTreeAnswersAncestorsInBulk(): void
+    {
+        $tree = $this->tenantTree();
+
+        if (!$tree instanceof BulkTenantTree) {
+            return;
+        }
+
+        $chains     = $this->tenantTreeChains();
+        $connection = AuthorizationConnection::connection();
+        $expected   = [];
+        $tables     = new CommonTables($connection);
+
+        foreach ($chains as $key => $chain) {
+            foreach (\array_slice($chain, 1) as $ancestor) {
+                $expected[] = $key . ' below ' . self::tenantTreeKey($ancestor);
+            }
+        }
+
+        $tables->add('asked_nodes', ['tenant_type', 'tenant_id'], ...\array_map(
+            static fn (Reference $node): Builder => $connection->query()->selectRaw('?, ?', [$node->type, $node->id]),
+            [...\array_column($chains, 0), $this->tenantTreeOutsider()],
+        ));
+
+        $answer = GrantRoots::nestable($tree->ancestorsOf($connection->table('asked_nodes')->select(['tenant_type', 'tenant_id'])), 'ancestors');
+        $rows   = $connection->select(...$tables->select($connection->query()->fromSub($answer, 'answered')->select(['tenant_type', 'tenant_id', 'ancestor_type', 'ancestor_id'])));
+        $actual = [];
+
+        foreach ($rows as $row) {
+            /** @var array{tenant_type: int|string, tenant_id: int|string, ancestor_type: int|string, ancestor_id: int|string} $columns */
+            $columns  = (array) $row;
+            $actual[] = self::tenantTreeKey(new Reference((string) $columns['tenant_type'], (string) $columns['tenant_id']))
+                . ' below ' . self::tenantTreeKey(new Reference((string) $columns['ancestor_type'], (string) $columns['ancestor_id']));
+        }
+
+        self::tenantTreeAssertPairs($expected, $actual, 'The bulk ancestors');
     }
 
     /**

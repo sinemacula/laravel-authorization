@@ -104,7 +104,7 @@ final readonly class GrantRoots
             };
         }
 
-        $subtree = self::subtreeOf($tree->subtree($tenant));
+        $subtree = self::nestable($tree->subtree($tenant));
 
         return static function (Builder $row, string $table) use ($subtree): void {
             $row->whereExists(static function (Builder $exists) use ($subtree, $table): void {
@@ -221,6 +221,30 @@ final readonly class GrantRoots
     }
 
     /**
+     * Return a query the tenant tree gives as a query of the package's
+     * connection, refusing anything else, since it is nested in a query of the
+     * grant tables.
+     *
+     * @param  mixed  $given
+     * @param  string  $name
+     * @return \Illuminate\Database\Query\Builder
+     *
+     * @throws \UnexpectedValueException
+     */
+    public static function nestable(mixed $given, string $name = 'subtree'): Builder
+    {
+        $query = $given instanceof EloquentBuilder ? $given->toBase() : $given;
+
+        $connection = $query instanceof Builder ? $query->getConnection() : null;
+
+        if (!$query instanceof Builder || !$connection instanceof Connection || $connection->getName() !== AuthorizationConnection::connection()->getName()) {
+            throw new \UnexpectedValueException("The tenant tree's {$name} is not a query on the package's connection.");
+        }
+
+        return $query;
+    }
+
+    /**
      * Return the query of the grantees' live grant rows that meet the
      * condition, from every grant table, and of the activated grantees' live
      * activations that do, each marked by whether it names half a tenant, on
@@ -314,27 +338,5 @@ final readonly class GrantRoots
         }
 
         return $unique;
-    }
-
-    /**
-     * Return the tree's subtree query as a query of the package's connection,
-     * refusing anything else, since it is nested in the grant query.
-     *
-     * @param  mixed  $subtree
-     * @return \Illuminate\Database\Query\Builder
-     *
-     * @throws \UnexpectedValueException
-     */
-    private static function subtreeOf(mixed $subtree): Builder
-    {
-        $query = $subtree instanceof EloquentBuilder ? $subtree->toBase() : $subtree;
-
-        $connection = $query instanceof Builder ? $query->getConnection() : null;
-
-        if (!$query instanceof Builder || !$connection instanceof Connection || $connection->getName() !== AuthorizationConnection::connection()->getName()) {
-            throw new \UnexpectedValueException('The tenant tree\'s subtree is not a query on the package\'s connection.');
-        }
-
-        return $query;
     }
 }
