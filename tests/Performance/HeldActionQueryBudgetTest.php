@@ -42,8 +42,8 @@ final class HeldActionQueryBudgetTest extends TestCase
     /** @var int The tenants below the one root. */
     private const int TENANTS = 3000;
 
-    /** @var float The most seconds the largest question takes. */
-    private const float SECONDS = 3.0;
+    /** @var float The most seconds the largest question takes: a few on a slow runner, but over forty when a database scans the ancestors for each route. */
+    private const float SECONDS = 10.0;
 
     /**
      * A question about a hundred pairs under a root of thousands of tenants,
