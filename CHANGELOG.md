@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.1](https://github.com/sinemacula/laravel-authorization/compare/v0.6.0...v0.6.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* skip the tenant tree contract's bulk check for a tree without bulk ancestors ([#302](https://github.com/sinemacula/laravel-authorization/issues/302)) ([316bc19](https://github.com/sinemacula/laravel-authorization/commit/316bc19ffb03c4cccd9dca12677b62ede0a637d0))
+
 ## [0.6.0](https://github.com/sinemacula/laravel-authorization/compare/v0.5.0...v0.6.0) (2026-12-23)
 
 
