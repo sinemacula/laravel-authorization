@@ -219,7 +219,8 @@ trait TenantTreeContract
      * The ancestors a bulk tree answers for every node of the fixture and the
      * tenant outside it, asked together through a common table expression the
      * answer is nested beside, are each node's parent chain, the node left out,
-     * and none for the outsider. A tree that is not a `BulkTenantTree` passes.
+     * and none for the outsider. Skipped for a tree that is not a
+     * `BulkTenantTree`, which is optional.
      *
      * @return void
      */
@@ -228,7 +229,7 @@ trait TenantTreeContract
         $tree = $this->tenantTree();
 
         if (!$tree instanceof BulkTenantTree) {
-            return;
+            Assert::markTestSkipped('The tenant tree does not implement BulkTenantTree.');
         }
 
         $chains     = $this->tenantTreeChains();
