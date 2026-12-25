@@ -4,6 +4,7 @@ declare(strict_types = 1);
 
 namespace Tests\Feature\Services;
 
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -127,6 +128,66 @@ final class RoleGrantQueryTest extends TestCase
         self::assertEquals([$listed], self::grants()->acrossAllTenants([$user]));
         self::assertEquals([$listed], self::grants()->forTenant([$user], self::tenant('acct1')));
         self::assertSame('UTC', $listed[1]->expiresAt?->getTimezone()->getName());
+    }
+
+    /**
+     * A grantee's grants are listed by role name, then by the role and where it
+     * was granted.
+     *
+     * @return void
+     */
+    public function testTheGrantsAreListedByRoleThenByWhereTheyWereMade(): void
+    {
+        $user   = self::grantee('user');
+        $first  = Role::create(['id' => '01a1b0c0-0000-7000-8000-000000000001', 'name' => 'editor', 'guard' => 'web']);
+        $second = Role::create(['id' => '01a1b0c0-0000-7000-8000-000000000002', 'name' => 'editor', 'guard' => 'api']);
+        $author = Role::create(['id' => '01a1b0c0-0000-7000-8000-000000000003', 'name' => 'author']);
+
+        $scopes = [
+            [$second, 'team', 'a', 'admin'],
+            [$first, 'team', 'b', 'admin'],
+            [$first, 'team', 'a', 'site'],
+            [$first, 'team', 'a', 'admin'],
+            [$first, 'org', 'c', 'admin'],
+            [$author, 'team', 'z', 'site'],
+        ];
+
+        foreach ($scopes as [$role, $type, $id, $application]) {
+            self::insertGrant($user, $role, ['tenant_type' => $type, 'tenant_id' => $id, 'application' => $application]);
+        }
+
+        $listed = \array_map(
+            static fn (RoleGrant $grant): string => \implode(' ', [$grant->role->name, $grant->role->guard, $grant->tenant?->type, $grant->tenant?->id, $grant->application]),
+            self::grants()->acrossAllTenants([$user])[0] ?? [],
+        );
+
+        self::assertSame(
+            ['author  team z site', 'editor web org c admin', 'editor web team a admin', 'editor web team a site', 'editor web team b admin', 'editor api team a admin'],
+            $listed,
+        );
+    }
+
+    /**
+     * Only the rows of the grantees asked about are read.
+     *
+     * @return void
+     */
+    public function testOnlyTheGranteesRowsAreRead(): void
+    {
+        foreach (['user', 'other'] as $key) {
+            self::grant(self::grantee($key), 'editor', null);
+        }
+
+        $read = null;
+
+        DB::listen(static function (QueryExecuted $query) use (&$read): void {
+            $read = $query;
+        });
+
+        self::grants()->acrossAllTenants([Reference::of(StubGrantee::query()->findOrFail('user'))]);
+
+        self::assertInstanceOf(QueryExecuted::class, $read);
+        self::assertCount(1, DB::select($read->sql, $read->bindings));
     }
 
     /**

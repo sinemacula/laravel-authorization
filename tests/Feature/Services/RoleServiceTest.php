@@ -849,6 +849,7 @@ final class RoleServiceTest extends TestCase
         $calls      = [
             'rename'   => static fn (RoleService $service, Role $role): mixed => $service->rename($role, 'b'),
             'describe' => static fn (RoleService $service, Role $role): mixed => $service->describe($role, 'b'),
+            'display'  => static fn (RoleService $service, Role $role): mixed => $service->setDisplayName($role, 'b'),
             'delete'   => static function (RoleService $service, Role $role): void {
                 $service->delete($role);
             },
@@ -1792,6 +1793,7 @@ final class RoleServiceTest extends TestCase
             'create'           => static fn () => $service->create('viewer'),
             'rename'           => static fn () => $service->rename($role, 'author'),
             'describe'         => static fn () => $service->describe($role, 'Edits'),
+            'setDisplayName'   => static fn () => $service->setDisplayName($role, 'Editor'),
             'delete'           => static fn () => $service->delete($role),
             'find'             => static fn () => $service->find('editor'),
             'list'             => static fn () => $service->list(),
