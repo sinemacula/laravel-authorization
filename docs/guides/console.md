@@ -404,6 +404,7 @@ seam, reads a cache or returns early:
 - `TenantScope`'s `apply()`, `within()` and tenant getters, and the `ResolvedTenant` factory;
 - `ApplicationAccess::mayUse()`, on every path, and `GrantScopeQuery`'s `forIdentity()`, `hasGrantIn()`,
   `granteesReaching()` and `granteesWithin()`;
+- `HeldActionQuery::anyWithin()`, and `RoleGrantQuery`'s `forTenant()` and `acrossAllTenants()`;
 - the management services: grants, revocations, roles, permissions, policies, resource policies, boundaries,
   guardrails, role exclusions and break-glass activations;
 - the access reviews' public methods and the grant pruner;
