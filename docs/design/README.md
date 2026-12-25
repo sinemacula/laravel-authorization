@@ -79,7 +79,8 @@ The notes are:
   decision, and the consistency boundary within which a batch sees a write.
 - `effective-permissions.md`: `permissionsFor()` listing exactly the catalogue's actions `check()` would allow in an
   `AuthorizationScope`, through the one decision path over data read once, the scope applied and restored, the
-  subject forms, and why a listing records no decision and dispatches no event.
+  subject forms, why a listing records no decision and dispatches no event, and `attainablePermissionsFor()` adding the
+  actions lacking only an authentication.
 - `preview.md`: `previewFor()` and its fixed parties, the sessionless target in the caller's request context, the
   `authorization:subject.preview` admission on a typed preview resource in every scope a decision is made in, once per
   scope per use, and its revalidation at every use, the events naming both parties and the listing exception,

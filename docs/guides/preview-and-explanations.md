@@ -109,7 +109,8 @@ session.
 **What is refused.** On a preview, `for()`, `forUser()`, `previewFor()`, and `permissionsFor()` or
 `heldPermissionsFor()` naming a subject would change the target, a listing in another tenant or application would
 change the scope, and `withPolicies()` would decide through hypothetical policies: each throws `InvalidPreviewException`
-before anything is decided, and so does `previewFor()` on a manager carrying a policy override. `capped()` is allowed
+before anything is decided, and so do `attainablePermissionsFor()`, since the target has no session to authenticate again
+in, and `previewFor()` on a manager carrying a policy override. `capped()` is allowed
 and caps the subject's checks alone, never the caller's admission. A preview never becomes authority to act: an
 `ActingContext` built while a preview is evaluated, or from a preview's subject, and every management service call made
 while a preview is evaluated, from a callback or a listener, a listener of a preview's `AuthorizationFailed` included,

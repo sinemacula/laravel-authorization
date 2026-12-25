@@ -1,8 +1,9 @@
 # Effective Permissions
 
 A UI needs the actions a subject may take in a scope, to show or hide its controls. This note explains
-`permissionsFor()`, which lists them, and `heldPermissionsFor()`, which lists the same actions with the authentication
-requirements each decision read: the scope they list in, what makes a listing exact, why every action is decided
+`permissionsFor()`, which lists them, `heldPermissionsFor()`, which lists the same actions with the authentication
+requirements each decision read, and `attainablePermissionsFor()`, which adds the actions lacking only an
+authentication: the scope they list in, what makes a listing exact, why every action is decided
 through the one decision path rather than by computing allows less denies, and why a listing records nothing. It also
 explains the inverse, `PrincipalAccess::allowedAmong()`, which answers which of the principals a caller gives may take
 one action in a scope.
@@ -104,7 +105,15 @@ one action in a scope.
     unless it uses `_if_exists`; `environment.time` is the job's `now()`; and the caller's `$context` lands under
     `input` alone. Nothing lets a caller supply a trusted value, since parity with `check()` is the contract.
 
-14. **A trusted service.** It tells a caller what other principals may do, so its answers are never shown to a user who
+14. **Attainable permissions.** `attainablePermissionsFor()` takes the same arguments and lists, through the same path
+    and in the same order, each action whose decision is an allow or `insufficient_authentication`, as an
+    `AttainablePermission` with the decision's `requirements`, none for an allow. Any other denial is left out. It
+    reports real decisions only: none is made as if a requirement were met, since an exact answer would need every
+    policy evaluated under an authentication the session does not have. So an entry with requirements says that nothing
+    but an authentication refuses the action now, not that it will be allowed. It is refused on a preview, whose target
+    has no session, so unlike the other listings it never records or dispatches.
+
+15. **A trusted service.** It tells a caller what other principals may do, so its answers are never shown to a user who
     may not see them, and they are no proof of authorization: the action is still authorized when it is taken.
 
 ## Success Path
@@ -131,9 +140,10 @@ request recorded before.
 
 ## Implementation Anchors
 
-- `Concerns\ListsPermissions::permissionsFor()` and `heldPermissionsFor()`, on `AuthorizationManager` -- the subject,
-  the catalogue's actions, the scope entered and the batch.
+- `Concerns\ListsPermissions::permissionsFor()`, `heldPermissionsFor()` and `attainablePermissionsFor()`, on
+  `AuthorizationManager` -- the subject, the catalogue's actions, the scope entered and the batch.
 - `Evaluation\HeldPermission` -- an action with the requirements its decision read, and `isUnconditional()`.
+- `Evaluation\AttainablePermission` -- an action with the requirements its decision found unmet, and `isAllowed()`.
 - `Support\AuthorizationScope` -- the named constructors, `withResource()`, `within()` (which pins a scope already in
   place and sets the memo aside for another, through `ResolutionCache::batch()`) and `subjectIn()`.
 - `Evaluation\CheckBatch` -- `isDispatching` and `isStoring`, the switches introspection turns off, and the shared
@@ -158,7 +168,8 @@ request recorded before.
   permission provider, an unreadable catalogue, the catalogue's order and bad enum entries.
 - `Feature\PermissionsFor\ListsPermissionsTest` -- held permissions: unconditional and conditional entries, a
   requirement guarding a deny or a cap, requirements named once and sorted, both listings alike, and a preview's
-  listing.
+  listing; attainable permissions: a statement's and a mandatory requirement, other denials left out, a requirement met
+  leading to a deny or to another requirement, the subject's session, and a preview refused.
 - `Feature\Services\PrincipalAccessTest` -- a subtree grant from an ancestor, a platform-wide grant, a deny, a boundary,
   an expired grant, break-glass, an unmet authentication requirement, a context condition, an identity's grant through
   the resolver, machines with and without credential scopes, a guardrail and `request.ip` outside a request, each
@@ -168,7 +179,8 @@ request recorded before.
   the catalogue at the platform and in every tenant, the principals allowed compared with a `check()` of each (seeded by
   `AUTHZ_PARITY_SEED`, `AUTHZ_PARITY_RUNS` runs).
 - `PermissionsForQueryBudgetTest` -- fifty actions cost the queries five cost, with and without a resource, and with a
-  condition reading `resource.*` through plain and bulk providers on a `ResourceReference` and a model; a listing in
+  condition reading `resource.*` through plain and bulk providers on a `ResourceReference` and a model;
+  `attainablePermissionsFor()` costs the queries `permissionsFor()` costs; a listing in
   the current scope, and the check after it, cost no query once the request's memo is warm.
 - `Unit\Support\AuthorizationScopeTest`, `Feature\Evaluation\CheckBatchTest`, `PermissionCatalogueTest` and
   `HasPermissionsTest` -- the scope, the recording switches, the refused entries and the delegates.
