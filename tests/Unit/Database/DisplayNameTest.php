@@ -4,6 +4,7 @@ declare(strict_types = 1);
 
 namespace Tests\Unit\Database;
 
+use Illuminate\Database\Eloquent\Model;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -89,5 +90,23 @@ final class DisplayNameTest extends TestCase
         $this->expectException(InvalidDisplayNameException::class);
 
         DisplayName::normalize($given);
+    }
+
+    /**
+     * The cast stores a name trimmed, and reads the column as text whatever
+     * type the driver returns.
+     *
+     * @return void
+     */
+    public function testTheCastStoresAndReadsText(): void
+    {
+        $cast  = new DisplayName;
+        $model = self::createStub(Model::class);
+
+        self::assertSame('Shift Lead', $cast->set($model, 'display_name', ' Shift Lead ', []));
+        self::assertNull($cast->set($model, 'display_name', null, []));
+        self::assertSame('Shift Lead', $cast->get($model, 'display_name', 'Shift Lead', []));
+        self::assertSame('7', $cast->get($model, 'display_name', 7, []));
+        self::assertNull($cast->get($model, 'display_name', null, []));
     }
 }
