@@ -206,6 +206,24 @@ $grants->syncPermissions($user, ['posts:delete']);     // SyncResult
 $grants->revokeRole($user, 'editor', actor: ActingContext::current()); // 1, the roles revoked
 ```
 
+A role's name is a strict identifier: letters, digits and `_ - : . *`. To show people something friendlier, such as
+"Shift Lead", give the role a display name:
+
+```php
+$roles->setDisplayName($editor, 'Night Editor');              // trusted
+$roles->setDisplayName($editor, 'Shift Lead', actor: $actor); // under authorization:role.update
+$roles->setDisplayName($editor, null);                        // cleared
+```
+
+To name a role as it is created, call both in one transaction. A delegated actor then needs `authorization:role.create`
+and `authorization:role.update`.
+
+A display name is one line of Unicode text of at most 255 characters. White space at either end is trimmed first, and a
+blank name is stored as null. What is left is refused with `InvalidDisplayNameException` when it is too long or holds a
+control character, a line break or a character that overrides or isolates a text direction. It never identifies a role
+or changes what its holders may do, and two roles may share one, so show the role's name beside it where that matters,
+and escape it as any other text a user typed. `authorization:sync` never sets or changes it.
+
 Grants are idempotent: granting what the grantee holds, with the same expiry, changes nothing, dispatches no event and
 returns `GrantOutcome::UNCHANGED`, and a concurrent duplicate never raises a unique-constraint violation. A role,
 permission or policy deleted before or while it is granted is refused with `InvalidGrantTargetException`, and a grant a

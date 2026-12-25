@@ -13,6 +13,7 @@ use SineMacula\Laravel\Authorization\Administration\OperationResource;
 use SineMacula\Laravel\Authorization\Concerns\HasContainerInstance;
 use SineMacula\Laravel\Authorization\Config\ModelClasses;
 use SineMacula\Laravel\Authorization\Contracts\AuthorizableTenant;
+use SineMacula\Laravel\Authorization\Database\DisplayName;
 use SineMacula\Laravel\Authorization\Database\LiveGrants;
 use SineMacula\Laravel\Authorization\Diagnostics\PackageState;
 use SineMacula\Laravel\Authorization\Enums\GrantOutcome;
@@ -188,6 +189,26 @@ final class RoleService
         PackageState::guardCurrent();
 
         return RecordWriter::save($actor, PackagePermissions::ROLE_UPDATE, static fn (): Role => self::resolve($role), ['description' => $description]);
+    }
+
+    /**
+     * Set or clear the name a role is shown under. It never identifies the role,
+     * and need not be unique (see `Database\DisplayName`).
+     *
+     * @param  \SineMacula\Laravel\Authorization\Models\Role|string  $role
+     * @param  string|null  $displayName
+     * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext|null  $actor
+     * @return \SineMacula\Laravel\Authorization\Models\Role
+     *
+     * @throws \Throwable
+     */
+    public function setDisplayName(Role|string $role, ?string $displayName, ?ActingContext $actor = null): Role
+    {
+        PackageState::guardCurrent();
+
+        $attributes = ['display_name' => DisplayName::normalize($displayName)];
+
+        return RecordWriter::save($actor, PackagePermissions::ROLE_UPDATE, static fn (): Role => self::resolve($role), $attributes);
     }
 
     /**

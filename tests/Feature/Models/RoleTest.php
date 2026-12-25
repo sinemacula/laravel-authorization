@@ -10,6 +10,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Contracts\SupportsPolicies;
 use SineMacula\Laravel\Authorization\Enums\GranteeKind;
 use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
+use SineMacula\Laravel\Authorization\Exceptions\InvalidDisplayNameException;
 use SineMacula\Laravel\Authorization\Models\Policy;
 use SineMacula\Laravel\Authorization\Models\Role;
 
@@ -62,6 +63,24 @@ final class RoleTest extends StringCastsTestCase
     }
 
     /**
+     * A role's display name is stored trimmed however it is written, and an
+     * invalid one is refused before it is saved.
+     *
+     * @return void
+     */
+    public function testARolesDisplayNameIsStoredTrimmed(): void
+    {
+        $role = Role::query()->create(['name' => 'shift-lead', 'display_name' => " Chef d'\u{00E9}quipe "]);
+
+        self::assertSame("Chef d'\u{00E9}quipe", $role->display_name);
+        self::assertSame("Chef d'\u{00E9}quipe", DB::table('roles')->where('id', $role->id)->value('display_name'));
+
+        $this->expectException(InvalidDisplayNameException::class);
+
+        $role->display_name = "Shift\nLead";
+    }
+
+    /**
      * Create an instance of the model under test.
      *
      * @return \Illuminate\Database\Eloquent\Model
@@ -80,6 +99,6 @@ final class RoleTest extends StringCastsTestCase
     #[\Override]
     protected static function stringColumns(): array
     {
-        return ['name', 'guard', 'description', 'parent_id', 'tenant_type', 'tenant_id'];
+        return ['name', 'guard', 'description', 'display_name', 'parent_id', 'tenant_type', 'tenant_id'];
     }
 }

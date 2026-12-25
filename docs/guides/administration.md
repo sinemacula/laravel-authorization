@@ -26,23 +26,23 @@ app(GrantService::class)->grantRole($user, 'editor', actor: $actor);           /
 `authorization:<noun>.<verb>`, guard-agnostic and filed under the `authorization` category, so `authorization:sync`
 writes them and a policy naming them validates:
 
-| Actions                                                                            | What they cover                                                      |
-|------------------------------------------------------------------------------------|----------------------------------------------------------------------|
-| `role.grant`, `role.revoke`                                                        | A role granted to or revoked from a principal or identity            |
-| `permission.grant`, `permission.revoke`                                            | A permission granted directly, or added to or removed from a role    |
-| `policy.attach`, `policy.detach`                                                   | A policy attached to or detached from an identity, principal or role |
-| `role.create`, `role.rename`, `role.update`, `role.delete`, `role.parent.set`      | A role's lifecycle, its description and rank, and its parent         |
-| `permission.create`, `permission.rename`, `permission.update`, `permission.delete` | A permission's lifecycle, its description and category               |
-| `policy.create`, `policy.rename`, `policy.update`, `policy.delete`                 | A policy's lifecycle, an inline one included, and its document       |
-| `boundary.set`, `boundary.remove`                                                  | A permission boundary set, replaced or removed                       |
-| `guardrail.manage`                                                                 | A guardrail set or removed, from above the scope it caps             |
-| `role-exclusion.declare`, `role-exclusion.remove`                                  | A pair of mutually exclusive roles declared or removed               |
-| `break-glass.activate`, `break-glass.grant`, `break-glass.revoke`                  | A break-glass activation for oneself or another, or its end          |
-| `resource-policy.attach`, `resource-policy.detach`                                 | A policy attached to or detached from a record or a resource type    |
-| `role.read`, `permission.read`, `policy.read`                                      | Listing roles, permissions or policies through their services        |
-| `permission.grantable`, `policy.grantable`                                         | Delegating a permission, or one version of a policy, not held        |
-| `administration.self`, `administration.impersonated`                               | A change that benefits the actor; a change made while impersonating  |
-| `administration.unbounded`                                                         | Replacing a boundary with a wider one, or removing one               |
+| Actions                                                                            | What they cover                                                            |
+|------------------------------------------------------------------------------------|----------------------------------------------------------------------------|
+| `role.grant`, `role.revoke`                                                        | A role granted to or revoked from a principal or identity                  |
+| `permission.grant`, `permission.revoke`                                            | A permission granted directly, or added to or removed from a role          |
+| `policy.attach`, `policy.detach`                                                   | A policy attached to or detached from an identity, principal or role       |
+| `role.create`, `role.rename`, `role.update`, `role.delete`, `role.parent.set`      | A role's lifecycle, its description, display name and rank, and its parent |
+| `permission.create`, `permission.rename`, `permission.update`, `permission.delete` | A permission's lifecycle, its description and category                     |
+| `policy.create`, `policy.rename`, `policy.update`, `policy.delete`                 | A policy's lifecycle, an inline one included, and its document             |
+| `boundary.set`, `boundary.remove`                                                  | A permission boundary set, replaced or removed                             |
+| `guardrail.manage`                                                                 | A guardrail set or removed, from above the scope it caps                   |
+| `role-exclusion.declare`, `role-exclusion.remove`                                  | A pair of mutually exclusive roles declared or removed                     |
+| `break-glass.activate`, `break-glass.grant`, `break-glass.revoke`                  | A break-glass activation for oneself or another, or its end                |
+| `resource-policy.attach`, `resource-policy.detach`                                 | A policy attached to or detached from a record or a resource type          |
+| `role.read`, `permission.read`, `policy.read`                                      | Listing roles, permissions or policies through their services              |
+| `permission.grantable`, `policy.grantable`                                         | Delegating a permission, or one version of a policy, not held              |
+| `administration.self`, `administration.impersonated`                               | A change that benefits the actor; a change made while impersonating        |
+| `administration.unbounded`                                                         | Replacing a boundary with a wider one, or removing one                     |
 
 Each is prefixed with `authorization:`. A sync, `revokeAll()`, `removeAll()` and `detachAll()` decide each change they
 make under its own action (there is no blanket action), and every change is decided before any is written, so a batch is
@@ -119,22 +119,22 @@ decision the service makes. Nothing is ever attached to one operation, so a chec
 policies attached to the type `authorization:operation`. The resource offers what the change names to your policies,
 under `resource`:
 
-| Key                                                                                          | Type   | What it holds                                                         |
-|----------------------------------------------------------------------------------------------|--------|-----------------------------------------------------------------------|
-| `resource.id`, `resource.type`, `resource.tenant.type`, `resource.tenant.id`                 | string | The operation's id, `authorization:operation` and the intended tenant |
-| `resource.action`                                                                            | string | The administration action                                             |
-| `resource.narrowing`                                                                         | bool   | Whether the change can only narrow what anyone may do                 |
-| `resource.unchanged`                                                                         | bool   | Set when the change changes nothing; missing otherwise                |
-| `resource.target_type`, `resource.target_id`                                                 | string | The record acted on                                                   |
-| `resource.role`, `resource.permission`, `resource.policy`                                    | string | The record's name, under its kind                                     |
-| `resource.grantee_type`, `resource.grantee_id`                                               | string | The grantee, or the resource type and key (`*`) a policy attaches to  |
-| `resource.application`                                                                       | string | The application a grant holds in; missing for every application       |
-| `resource.subtree`                                                                           | bool   | Whether a grant reaches the tenants below its tenant                  |
-| `resource.expires_at`                                                                        | time   | When a grant expires; missing for one that never does                 |
-| `resource.digest`                                                                            | string | The digest of the document a `policy.grantable` descriptor names      |
-| `resource.change.name`, `.description`, `.rank`, `.parent`, `.guard`, `.category`, `.digest` | mixed  | A definition's proposed change, a document by its stored digest       |
-| `resource.change.owner_type`, `resource.change.owner_id`                                     | string | The grantee an inline policy is created for                           |
-| `resource.impersonated`, `resource.impersonator_type`, `resource.impersonator_id`            | mixed  | Whether the actor is impersonated, and by whom                        |
+| Key                                                                                                           | Type   | What it holds                                                         |
+|---------------------------------------------------------------------------------------------------------------|--------|-----------------------------------------------------------------------|
+| `resource.id`, `resource.type`, `resource.tenant.type`, `resource.tenant.id`                                  | string | The operation's id, `authorization:operation` and the intended tenant |
+| `resource.action`                                                                                             | string | The administration action                                             |
+| `resource.narrowing`                                                                                          | bool   | Whether the change can only narrow what anyone may do                 |
+| `resource.unchanged`                                                                                          | bool   | Set when the change changes nothing; missing otherwise                |
+| `resource.target_type`, `resource.target_id`                                                                  | string | The record acted on                                                   |
+| `resource.role`, `resource.permission`, `resource.policy`                                                     | string | The record's name, under its kind                                     |
+| `resource.grantee_type`, `resource.grantee_id`                                                                | string | The grantee, or the resource type and key (`*`) a policy attaches to  |
+| `resource.application`                                                                                        | string | The application a grant holds in; missing for every application       |
+| `resource.subtree`                                                                                            | bool   | Whether a grant reaches the tenants below its tenant                  |
+| `resource.expires_at`                                                                                         | time   | When a grant expires; missing for one that never does                 |
+| `resource.digest`                                                                                             | string | The digest of the document a `policy.grantable` descriptor names      |
+| `resource.change.name`, `.description`, `.display_name`, `.rank`, `.parent`, `.guard`, `.category`, `.digest` | mixed  | A definition's proposed change, a document by its stored digest       |
+| `resource.change.owner_type`, `resource.change.owner_id`                                                      | string | The grantee an inline policy is created for                           |
+| `resource.impersonated`, `resource.impersonator_type`, `resource.impersonator_id`                             | mixed  | Whether the actor is impersonated, and by whom                        |
 
 `resource.change.rank` is a number and the rest of `resource.change` strings. An attribute provider you register that
 declares one of these keys must declare it with the same type.
