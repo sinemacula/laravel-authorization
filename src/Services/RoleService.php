@@ -192,7 +192,7 @@ final class RoleService
     }
 
     /**
-     * Set or clear the name a role is shown under. It never identifies the role,
+     * Set or clear the name a role is shown under, which never identifies it
      * and need not be unique (see `Database\DisplayName`).
      *
      * @param  \SineMacula\Laravel\Authorization\Models\Role|string  $role
