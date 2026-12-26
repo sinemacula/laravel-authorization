@@ -43,6 +43,7 @@ use SineMacula\Laravel\Authorization\Observers\RoleObserver;
  * @property bool $is_system
  * @property string|null $parent_id
  * @property int|null $rank
+ * @property int $version
  * @property string|null $tenant_type
  * @property string|null $tenant_id
  * @property \SineMacula\Laravel\Authorization\Enums\GrantPlacement|null $placement
@@ -135,6 +136,7 @@ class Role extends Model implements SupportsPolicies
             'is_system'    => 'boolean',
             'parent_id'    => 'string',
             'rank'         => 'integer',
+            'version'      => 'integer',
             'tenant_type'  => 'string',
             'tenant_id'    => 'string',
             'placement'    => GrantPlacement::class,

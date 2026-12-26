@@ -1,9 +1,7 @@
 <?php
 
 /**
- * Add the grant limits a declared role carries to the `roles` table: where it
- * may be granted and to which grantees, each null for no limit, as
- * `authorization:sync` writes them.
+ * Add the name a role is shown under to the `roles` table, null for none.
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited

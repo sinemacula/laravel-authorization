@@ -52,6 +52,7 @@ final class TableConfigValidatorTest extends TestCase
         '2026_11_12_000002_create_role_exclusions_table',
         '2026_12_01_000001_add_grant_limits_to_roles_table',
         '2026_12_25_000001_add_display_name_to_roles_table',
+        '2026_12_25_000002_add_version_to_roles_table',
     ];
 
     /**

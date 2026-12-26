@@ -802,12 +802,39 @@ one, the row is already gone when the hook refuses, and its grants stay until `a
 - **Break-glass.** An activation's end, surrendered, revoked or expired, is temporary authority ending as designed.
 - **A deleted role, permission or policy.** Its grants go by the database's cascade, without the grant service, and a
   hook handed every holder could be handed any number of rows. Protect a role the application depends on by making it
-  a system role, whose deletion is refused, or with a `deleting` observer of its own.
+  a system role, whose deletion is refused, or with a `deleting` observer of its own (see below).
 - **Definitions.** Removing a permission from a role, changing a role's parent, a boundary or a guardrail changes what a
   grant means, not who holds what.
 - **A grantee that no longer exists.** `authorization:prune` revokes its grants without the hook: there is nothing left
   to protect, and a refusal would fail the prune on it every run.
 - **Raw writes**, as for the grant hook.
+
+**Refusing to delete a role someone holds.** `RoleService::delete()` locks the role's row exclusively before `deleting`
+fires and holds the lock until the transaction ends. Every grant of a role through the package, a renewal and a
+break-glass activation included, locks that row too, so on MySQL and PostgreSQL it waits for the delete and is then
+refused, the role being gone. A `deleting` observer can therefore check the grants and rely on the answer:
+
+```php
+use Illuminate\Support\Facades\DB;
+
+Role::deleting(function (Role $role): void {
+    $grant = DB::connection(config('authorization.connection'))
+        ->table('authorizable_roles')
+        ->where('role_id', $role->id)
+        ->lockForUpdate()
+        ->first(['role_id']);
+
+    if ($grant !== null) {
+        throw new RoleInUseException($role);
+    }
+});
+```
+
+Use a locking read, as here: under MySQL's repeatable read a plain one can miss a grant committed just before the role
+was locked. This check counts expired grants until `authorization:prune` removes them; leave them out with a condition
+on `expires_at` if they should not hold a delete back. Break-glass activations are in a table of their own, so check
+that too if they should. `$role->delete()` called directly takes no lock first, so delete roles through the service. A
+role model that uses `SoftDeletes` keeps its row, so a grant that waited then goes ahead.
 
 ## Grant scope query
 

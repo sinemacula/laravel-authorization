@@ -16,8 +16,11 @@ use SineMacula\Laravel\Authorization\Cache\ResolutionCache;
 use SineMacula\Laravel\Authorization\Config\ModelClasses;
 use SineMacula\Laravel\Authorization\Events\Grantee\PolicyDetached;
 use SineMacula\Laravel\Authorization\Exceptions\RoleHasChildrenException;
+use SineMacula\Laravel\Authorization\Exceptions\RoleVersionMismatchException;
 use SineMacula\Laravel\Authorization\Facades\Authorization;
 use SineMacula\Laravel\Authorization\Models\Policy;
+use SineMacula\Laravel\Authorization\Observers\RoleObserver;
+use SineMacula\Laravel\Authorization\Services\RoleService;
 use Tests\Concerns\CatchesRefusals;
 use Tests\Feature\Stubs\CustomPermission;
 use Tests\Feature\Stubs\CustomRole;
@@ -38,6 +41,7 @@ use Tests\TestCase;
  * @internal
  */
 #[CoversClass(ModelClasses::class)]
+#[CoversClass(RoleObserver::class)]
 final class ModelExtensionTest extends TestCase
 {
     use CatchesRefusals;
@@ -147,6 +151,30 @@ final class ModelExtensionTest extends TestCase
         $role->forceDelete();
 
         self::assertSame(0, DB::table('authorizable_policies')->count());
+    }
+
+    /**
+     * A trashed role keeps its row, so the delete raises its version and a
+     * change expecting the one before is refused.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testTrashingARoleRaisesItsVersion(): void
+    {
+        $this->useModels(SoftDeletingRole::class);
+
+        $role  = SoftDeletingRole::query()->create(['name' => 'editor']);
+        $stale = clone $role;
+
+        app(RoleService::class)->delete($role, expectedVersion: 1);
+
+        self::assertSame(2, $role->version);
+
+        $this->expectException(RoleVersionMismatchException::class);
+
+        app(RoleService::class)->rename($stale, 'writer', expectedVersion: 1);
     }
 
     /**

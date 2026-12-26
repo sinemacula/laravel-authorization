@@ -55,7 +55,8 @@ final class RecordWriter
 
     /**
      * Set the given attributes on the model the callback returns, and save it,
-     * once the acting context, when there is one, is allowed the action on it.
+     * once the acting context, when there is one, is allowed the action on it,
+     * and the check given passes on the record about to be written.
      *
      * @template TModel of \Illuminate\Database\Eloquent\Model
      *
@@ -63,17 +64,24 @@ final class RecordWriter
      * @param  string  $action
      * @param  \Closure(): TModel  $model
      * @param  array<string, mixed>  $attributes
+     * @param  (\Closure(TModel): void)|null  $check
      * @return TModel
      *
      * @throws \Throwable
      */
-    public static function save(?ActingContext $actor, string $action, \Closure $model, array $attributes): Model
+    public static function save(?ActingContext $actor, string $action, \Closure $model, array $attributes, ?\Closure $check = null): Model
     {
-        [$given, $record] = OperationScope::run(Operation::begin($actor, [$action]), static function (Operation $operation) use ($actor, $action, $model, $attributes): array {
+        $operation = Operation::begin($actor, [$action]);
+
+        [$given, $record] = OperationScope::run($operation, static function (Operation $operation) use ($actor, $action, $model, $attributes, $check): array {
             $given  = $model();
             $record = self::stored($given, $actor);
 
             $actor?->authorizeIn($operation, self::resourceOf($action, $record, $attributes));
+
+            if ($check !== null) {
+                $check($record);
+            }
 
             $record->forceFill($attributes)->save();
 
@@ -131,22 +139,30 @@ final class RecordWriter
 
     /**
      * Delete the model the callback returns, once the acting context, when
-     * there is one, is allowed the action on it.
+     * there is one, is allowed the action on it, and the check given passes on
+     * the record about to be deleted.
+     *
+     * @template TModel of \Illuminate\Database\Eloquent\Model
      *
      * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext|null  $actor
      * @param  string  $action
-     * @param  \Closure(): \Illuminate\Database\Eloquent\Model  $model
+     * @param  \Closure(): TModel  $model
+     * @param  (\Closure(TModel): void)|null  $check
      * @return void
      *
      * @throws \Throwable
      */
-    public static function delete(?ActingContext $actor, string $action, \Closure $model): void
+    public static function delete(?ActingContext $actor, string $action, \Closure $model, ?\Closure $check = null): void
     {
-        [$given, $record] = OperationScope::run(Operation::begin($actor, [$action]), static function (Operation $operation) use ($actor, $action, $model): array {
+        [$given, $record] = OperationScope::run(Operation::begin($actor, [$action]), static function (Operation $operation) use ($actor, $action, $model, $check): array {
             $given  = $model();
             $record = self::stored($given, $actor);
 
             $actor?->authorizeIn($operation, OperationResource::definition($action, $record));
+
+            if ($check !== null) {
+                $check($record);
+            }
 
             $record->delete();
 

@@ -787,7 +787,7 @@ final class RoleServiceTest extends TestCase
 
         self::service()->setParent($role, $parent);
 
-        self::assertSame([['roles', $ids], ['roles', [$parent->id]], ['roles', [$parent->id]]], self::roleLocks($locks));
+        self::assertSame([['roles', $ids], ['roles', [$role->id]], ['roles', [$parent->id]], ['roles', [$parent->id]]], self::roleLocks($locks));
     }
 
     /**
@@ -1121,7 +1121,7 @@ final class RoleServiceTest extends TestCase
             Event::fake([PermissionGranted::class]);
 
             $outcome = self::afterFirstRead(
-                static fn (): GrantOutcome => self::service()->grantPermission($role, $permission),
+                static fn (): GrantOutcome => self::service()->grantPermission($role, 'posts:edit'),
                 static fn (Connection $other): bool => $other->table('role_permissions')->insert(['role_id' => $role->id, 'permission_id' => $permission->id]),
             );
 

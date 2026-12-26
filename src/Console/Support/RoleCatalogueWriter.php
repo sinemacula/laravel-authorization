@@ -10,6 +10,7 @@ use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Scopes\TenantScope;
 use SineMacula\Laravel\Authorization\Services\Support\RolePermissionEvents;
 use SineMacula\Laravel\Authorization\Services\Support\RolePermissionTable;
+use SineMacula\Laravel\Authorization\Services\Support\RoleVersions;
 use SineMacula\Laravel\Authorization\Services\Support\StoredRecords;
 use SineMacula\Laravel\Authorization\Support\OperationScope;
 use SineMacula\Laravel\Authorization\Support\PermissionDefinition;
@@ -114,6 +115,12 @@ final readonly class RoleCatalogueWriter
         }
 
         $role->forceSystem()->dispatchRelationChange('permission-change', ...$events);
+
+        if ($events === []) {
+            return;
+        }
+
+        RoleVersions::raise($role);
     }
 
     /**

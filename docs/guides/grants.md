@@ -224,6 +224,46 @@ control character, a line break or a character that overrides or isolates a text
 or changes what its holders may do, and two roles may share one, so show the role's name beside it where that matters,
 and escape it as any other text a user typed. `authorization:sync` never sets or changes it.
 
+**A role's version.** `$role->version` starts at 1 and rises with each change to the role's row or to the permissions it
+carries. `syncPermissions()` raises it once, however many permissions it changes, and a call that changes nothing leaves
+it. `authorization:sync` raises it for a declared role it changes, twice when both its row and its permissions change.
+Compare versions for equality only. To stop two administrators overwriting each other's edits, hand a change the version
+the administrator was shown:
+
+```php
+$roles->rename($editor, 'writer', actor: $actor, expectedVersion: 7);
+```
+
+`rename()`, `describe()`, `setDisplayName()`, `setParent()`, `grantPermission()`, `revokePermission()`,
+`syncPermissions()` and `delete()` all take it. Once the change is allowed, the role is locked and its version compared:
+one at another version is refused with `RoleVersionMismatchException` (code 412) and nothing is written, even when the
+call would change nothing. A role deleted meanwhile is refused too, a delegated change as it is without a version. The
+role you pass in, or are given back, then carries the version as stored.
+
+An edit that makes several calls hands each the version the one before it left on the model, and gives its transaction
+attempts, since calls made one after another can still deadlock with another transaction:
+
+```php
+use Illuminate\Support\Facades\DB;
+
+DB::connection(config('authorization.connection'))->transaction(function () use ($roles, $id, $version, $actor): void {
+    $role = Role::query()->findOrFail($id);
+
+    $roles->rename($role, 'writer', actor: $actor, expectedVersion: $version);
+    $roles->syncPermissions($role, ['posts:edit'], actor: $actor, expectedVersion: $role->version);
+}, 3);
+```
+
+Leave the locking to the package rather than locking the role yourself first: a delegated change locks the actor's
+authority before the role, so a transaction that starts with the role can deadlock with one.
+
+The version covers the role as stored, not everything its holders may do. It does not rise when the role is granted or
+revoked, when a permission's expiry passes or `authorization:prune` removes the expired row, when a permission it
+carried is deleted, when its parent role is edited, or when a policy is attached to the role, detached or edited. Writes
+that bypass the package's services and the model's events, such as `$role->permissions()->attach()`, a bulk update or
+`saveQuietly()`, do not raise it either. A role saved directly, `$role->save()`, raises it in a second statement, so
+make such a save in a transaction.
+
 Grants are idempotent: granting what the grantee holds, with the same expiry, changes nothing, dispatches no event and
 returns `GrantOutcome::UNCHANGED`, and a concurrent duplicate never raises a unique-constraint violation. A role,
 permission or policy deleted before or while it is granted is refused with `InvalidGrantTargetException`, and a grant a
