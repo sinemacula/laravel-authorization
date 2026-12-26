@@ -150,7 +150,8 @@ final class RoleVersionsTest extends TestCase
     }
 
     /**
-     * A change expecting a version of a role deleted meanwhile is refused.
+     * A change expecting a version of a role deleted meanwhile is refused; with
+     * none expected, the model keeps the version it has.
      *
      * @return void
      *
@@ -161,6 +162,10 @@ final class RoleVersionsTest extends TestCase
         $role = self::service()->create('editor');
 
         DB::table('roles')->delete();
+
+        RoleVersions::lock($role, null);
+
+        self::assertSame(1, $role->version);
 
         try {
             self::service()->rename($role, 'writer', expectedVersion: 1);
