@@ -459,7 +459,7 @@ a delegated change's own check. A role check (`hasRole()`, `@role`, `role:`) is 
 |--------------------------------------------------------------------------------|-----------------------------------------------------------------------------------------|
 | `previewFor()` and its admission                                               | A preview decides about another subject as the caller, who uses none of its grants      |
 | `explain()` and `authorization:why`                                            | An explanation runs the check to show it, not to act on it                              |
-| `permissionsFor()` and `heldPermissionsFor()`                                  | A listing of what a subject may do is introspection                                     |
+| `permissionsFor()`, `heldPermissionsFor()` and `attainablePermissionsFor()`    | A listing of what a subject may do is introspection                                     |
 | `whereAuthorized()` and `queryScope()`                                         | A scoped query compiles SQL and decides no record                                       |
 | A review's admission and its reads                                             | Reviewing who holds what is introspection, and must not create the use it reports       |
 | A delegated change's administration stage                                      | Its further checks weigh the change, and a refused change counts nothing it was allowed |

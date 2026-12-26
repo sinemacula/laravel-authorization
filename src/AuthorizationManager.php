@@ -54,8 +54,9 @@ use SineMacula\Laravel\Authorization\Usage\GrantUsageRecorder;
  * current subject or on a scoped clone from `for()`, `forUser()`,
  * `withPolicies()` or `capped()`, or on a preview from `previewFor()`, which
  * decides about another subject as the caller, and the actions a subject may
- * take in a scope, `permissionsFor`, and the same with the requirements each
- * read, `heldPermissionsFor` (see `ListsPermissions`), decided through the same
+ * take in a scope, `permissionsFor`, the same with the requirements each read,
+ * `heldPermissionsFor`, and with those it lacks only an authentication for,
+ * `attainablePermissionsFor` (see `ListsPermissions`), decided through the same
  * path but recording nothing. `check()` is the one decision entry point and
  * `checkMany()` the one bulk entry point, `check()` deciding as `checkMany()`
  * decides a batch of one, so a check is decided the same way however it is
@@ -67,8 +68,8 @@ use SineMacula\Laravel\Authorization\Usage\GrantUsageRecorder;
  * the allows and the implicit deny, each recorded in the decision's trace for
  * audit consumers. A manager from `for()` of a `Subject` naming a tenant or an
  * application decides every check, batch, explanation and query scope there,
- * with the request's scope restored afterwards; `permissionsFor()` and
- * `heldPermissionsFor()` list in the scope they are given.
+ * with the request's scope restored afterwards; the listings list in the scope
+ * they are given.
  *
  * `scopedTo()` is called from the `BuildsScopedManagers` trait alone, which an
  * analysis of this file by itself does not see (hence php:S1144), and so is the

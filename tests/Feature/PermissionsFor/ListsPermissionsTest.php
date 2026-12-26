@@ -9,6 +9,7 @@ use PHPUnit\Framework\Attributes\CoversTrait;
 use SineMacula\Laravel\Authorization\AuthorizationManager;
 use SineMacula\Laravel\Authorization\Concerns\ListsPermissions;
 use SineMacula\Laravel\Authorization\Diagnostics\PackageState;
+use SineMacula\Laravel\Authorization\Evaluation\AttainablePermission;
 use SineMacula\Laravel\Authorization\Evaluation\Decision;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
 use SineMacula\Laravel\Authorization\Evaluation\HeldPermission;
@@ -42,8 +43,9 @@ use Tests\TestCase;
 /**
  * Feature tests for the listings of the authorization manager:
  * `heldPermissionsFor()`, the actions a subject may take in a scope, each with
- * every authentication requirement its decision read, and `permissionsFor()`,
- * the same actions by name, both listed through the one path.
+ * every authentication requirement its decision read, `permissionsFor()`, the
+ * same actions by name, and `attainablePermissionsFor()`, those actions and the
+ * ones lacking only an authentication, all listed through the one path.
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
@@ -494,12 +496,12 @@ final class ListsPermissionsTest extends TestCase
     }
 
     /**
-     * Both listings and a quiet decision refuse while the package refuses, each
+     * Every listing and a quiet decision refuse while the package refuses, each
      * in the method itself, before anything is read.
      *
      * @return void
      */
-    public function testBothListingsRefuseWhileThePackageRefuses(): void
+    public function testEveryListingRefusesWhileThePackageRefuses(): void
     {
         $manager = $this->signIn(self::target('user-1', [self::CREATE]));
         $scope   = AuthorizationScope::current();
@@ -507,9 +509,10 @@ final class ListsPermissionsTest extends TestCase
         $this->refuseThePackage();
 
         $this->assertEachRefused([
-            'permissionsFor'     => static fn (): mixed => $manager->permissionsFor(null, $scope),
-            'heldPermissionsFor' => static fn (): mixed => $manager->heldPermissionsFor(null, $scope),
-            'decideQuietly'      => static fn (): mixed => $manager->decideQuietly(self::CREATE),
+            'permissionsFor'           => static fn (): mixed => $manager->permissionsFor(null, $scope),
+            'heldPermissionsFor'       => static fn (): mixed => $manager->heldPermissionsFor(null, $scope),
+            'attainablePermissionsFor' => static fn (): mixed => $manager->attainablePermissionsFor(null, $scope),
+            'decideQuietly'            => static fn (): mixed => $manager->decideQuietly(self::CREATE),
         ]);
     }
 
@@ -529,6 +532,134 @@ final class ListsPermissionsTest extends TestCase
 
         self::assertNull(PackageState::of($this->container()));
         self::assertListed([[self::CREATE, []]], $manager, null, AuthorizationScope::current());
+    }
+
+    /**
+     * The attainable listing gives each action allowed now with no requirement,
+     * one whose requirement is already met included, and each lacking only an
+     * authentication with what is unmet, in the catalogue's order, and leaves
+     * out one denied for any other reason.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testTheAttainableListingAddsWhatOnlyAnAuthenticationWithholds(): void
+    {
+        $user  = self::target('user-1', [self::DELETE]);
+        $scope = AuthorizationScope::current();
+
+        self::attachStatements($user, 'step-up', [self::requiring(self::CREATE)]);
+
+        $unmet   = new StubRequirementChecker(RequirementResult::unmet(['multifactor']));
+        $manager = $this->signIn($user, checker: $unmet);
+        $listed  = $manager->attainablePermissionsFor(null, $scope);
+
+        self::assertSame([[self::CREATE, false, [['multifactor']]], [self::DELETE, true, []]], self::attained($listed));
+        self::assertEquals($manager->check(self::CREATE)->requirements, $listed[0]->requirements);
+
+        $met = $this->signIn($user, checker: self::meeting())->attainablePermissionsFor(null, $scope);
+
+        self::assertSame([[self::CREATE, true, []], [self::DELETE, true, []]], self::attained($met));
+
+        self::attachStatements($user, 'denied', [['effect' => 'deny', 'actions' => ['posts:*']]]);
+
+        self::assertSame([], $this->signIn($user, checker: $unmet)->attainablePermissionsFor(null, $scope));
+    }
+
+    /**
+     * An action a mandatory requirement gates is attainable, naming the action,
+     * with every part unmet when the checker cannot judge it.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAMandatoryRequirementIsAttainable(): void
+    {
+        $this->app?->make('config')->set('authorization.mandatory_requirements', [self::CREATE => self::MULTIFACTOR]);
+
+        $user = self::target('user-1', [self::CREATE]);
+
+        foreach ([RequirementResult::unmet(['multifactor']), new \RuntimeException('unavailable')] as $answer) {
+            $listed = $this->signIn($user, checker: new StubRequirementChecker($answer))->attainablePermissionsFor(null, AuthorizationScope::current());
+
+            self::assertSame([[self::CREATE, false, [['multifactor']]]], self::attained($listed));
+            self::assertSame(self::CREATE, $listed[0]->requirements[0]->action);
+        }
+    }
+
+    /**
+     * An entry is the decision as it stands: meeting its requirement can apply
+     * a deny guarded by the same one, or reach a mandatory requirement.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testMeetingAnAttainableRequirementMayNotAllowTheAction(): void
+    {
+        $this->app?->make('config')->set('authorization.mandatory_requirements', [self::DELETE => self::PHISHING_RESISTANT]);
+
+        $user  = self::target('user-1', []);
+        $scope = AuthorizationScope::current();
+
+        self::attachStatements($user, 'step-up', [self::requiring(self::CREATE), self::denying(self::CREATE, self::MULTIFACTOR), self::requiring(self::DELETE)]);
+
+        $before = $this->signIn($user, checker: new StubRequirementChecker(RequirementResult::unmet(['multifactor'])))->attainablePermissionsFor(null, $scope);
+        $after  = $this->signIn($user, checker: new StubRequirementChecker(RequirementResult::met(), ['phishing_resistant' => RequirementResult::unmet(['phishing_resistant'])]))
+            ->attainablePermissionsFor(null, $scope);
+
+        self::assertSame([[self::CREATE, false, [['multifactor']]], [self::DELETE, false, [['multifactor']]]], self::attained($before));
+        self::assertSame([[self::DELETE, false, [['phishing_resistant']]]], self::attained($after));
+    }
+
+    /**
+     * A model named has no session, so it meets no requirement, while the
+     * request's own subject and a resolved one keep theirs.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testTheAttainableListingKeepsTheSubjectsSession(): void
+    {
+        $user  = self::target('user-1', []);
+        $scope = AuthorizationScope::current();
+
+        self::attachStatements($user, 'step-up', [self::requiring(self::CREATE)]);
+
+        $manager = $this->signIn($user, checker: self::meeting());
+
+        self::assertSame([[self::CREATE, true, []]], self::attained($manager->attainablePermissionsFor(null, $scope)));
+        self::assertSame([[self::CREATE, true, []]], self::attained($manager->attainablePermissionsFor(new Subject($user, $user, null, null, 'web', 'session-2'), $scope)));
+        self::assertSame([[self::CREATE, false, [['multifactor']]]], self::attained($manager->attainablePermissionsFor($user, $scope)));
+        self::assertSame([], $manager->forUser(null)->attainablePermissionsFor(null, $scope));
+    }
+
+    /**
+     * A preview refuses the attainable listing, whether or not it names a
+     * subject, before anything about the target is decided.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAPreviewRefusesTheAttainableListing(): void
+    {
+        $target  = self::target('target', [self::CREATE]);
+        $preview = $this->signIn(self::previewer())->previewFor($target);
+
+        Event::fake([DecisionEvaluated::class]);
+
+        foreach ([null, $target] as $named) {
+            $refusal = self::refusalOf(static fn (): mixed => $preview->attainablePermissionsFor($named, AuthorizationScope::current()));
+
+            self::assertInstanceOf(InvalidPreviewException::class, $refusal);
+            self::assertStringContainsString('attainablePermissionsFor()', $refusal->getMessage());
+        }
+
+        self::assertSame([], self::dispatchedEvents(DecisionEvaluated::class));
     }
 
     /**
@@ -558,6 +689,20 @@ final class ListsPermissionsTest extends TestCase
     private static function described(array $held): array
     {
         return \array_map(static fn (HeldPermission $permission): array => [$permission->action, $permission->requirements], $held);
+    }
+
+    /**
+     * Return each attainable permission as its action, whether it is allowed
+     * now, and the unmet parts of each requirement.
+     *
+     * @param  list<\SineMacula\Laravel\Authorization\Evaluation\AttainablePermission>  $listed
+     * @return list<array{string, bool, list<list<string>>}>
+     */
+    private static function attained(array $listed): array
+    {
+        $describe = static fn (AttainablePermission $permission): array => [$permission->action, $permission->isAllowed(), \array_column($permission->requirements, 'unmet')];
+
+        return \array_map($describe, $listed);
     }
 
     /**

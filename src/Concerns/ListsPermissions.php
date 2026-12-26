@@ -5,8 +5,10 @@ declare(strict_types = 1);
 namespace SineMacula\Laravel\Authorization\Concerns;
 
 use Illuminate\Container\Container;
+use SineMacula\Laravel\Authorization\Evaluation\AttainablePermission;
 use SineMacula\Laravel\Authorization\Evaluation\CheckInput;
 use SineMacula\Laravel\Authorization\Evaluation\Decision;
+use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
 use SineMacula\Laravel\Authorization\Evaluation\HeldPermission;
 use SineMacula\Laravel\Authorization\Exceptions\InvalidPreviewException;
 use SineMacula\Laravel\Authorization\Subject;
@@ -17,10 +19,11 @@ use SineMacula\Laravel\Authorization\Support\ResourceReferences;
 
 /**
  * The listings of the authorization manager: `permissionsFor()`, the actions a
- * subject may take in a scope, and `heldPermissionsFor()`, the same actions
- * each with the authentication requirements its decision read. Both list
- * through the one path, so they list the same actions, in the same order, and
- * refuse, throw and record alike.
+ * subject may take in a scope, `heldPermissionsFor()`, the same actions each
+ * with the authentication requirements its decision read, and
+ * `attainablePermissionsFor()`, those actions with the ones the subject lacks
+ * only an authentication for. All list through the one path; the first two list
+ * the same actions, in the same order, and refuse, throw and record alike.
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
@@ -91,7 +94,7 @@ trait ListsPermissions
     {
         $this->state?->ensureHealthy();
 
-        return $this->listed('permissionsFor', $subject, $scope, $context, static fn (string $action): string => $action);
+        return $this->listed('permissionsFor', $subject, $scope, $context, static fn (string $action, Decision $decision): ?string => $decision->isAllowed() ? $action : null);
     }
 
     /**
@@ -132,9 +135,47 @@ trait ListsPermissions
     {
         $this->state?->ensureHealthy();
 
-        $held = static fn (string $action, Decision $decision): HeldPermission => new HeldPermission($action, $decision->requirementsRead);
+        $held = static fn (string $action, Decision $decision): ?HeldPermission => $decision->isAllowed() ? new HeldPermission($action, $decision->requirementsRead) : null;
 
         return $this->listed('heldPermissionsFor', $subject, $scope, $context, $held);
+    }
+
+    /**
+     * Return the actions `permissionsFor()` lists and those whose check would
+     * be `insufficient_authentication`, each with its unmet requirements, in
+     * the catalogue's order, for a UI to offer behind a prompt.
+     *
+     * No requirement is assumed met, so an action listed with some may still be
+     * refused, or need another, once they are met. A model named here has no
+     * session and meets none. A preview is refused, its target having no
+     * session to authenticate again in.
+     *
+     * @param  object|null  $subject
+     * @param  \SineMacula\Laravel\Authorization\Support\AuthorizationScope  $scope
+     * @param  array<string, mixed>  $context
+     * @return list<\SineMacula\Laravel\Authorization\Evaluation\AttainablePermission>
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\AttributeProviderFailed
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidPermissionCatalogueException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidPreviewException
+     *
+     * @phpstan-ignore throws.unusedType
+     */
+    public function attainablePermissionsFor(?object $subject, AuthorizationScope $scope, array $context = []): array
+    {
+        $this->state?->ensureHealthy();
+
+        if ($this->preview !== null) {
+            throw InvalidPreviewException::sessionless();
+        }
+
+        $attainable = static function (string $action, Decision $decision): ?AttainablePermission {
+            $isAttainable = $decision->isAllowed() || $decision->reason === DecisionReason::INSUFFICIENT_AUTHENTICATION;
+
+            return $isAttainable ? new AttainablePermission($action, $decision->requirements) : null;
+        };
+
+        return $this->listed('attainablePermissionsFor', $subject, $scope, $context, $attainable);
     }
 
     /**
@@ -166,17 +207,18 @@ trait ListsPermissions
 
     /**
      * Decide every action of the catalogue for the subject in the scope, as
-     * `permissionsFor()` lists them, and return an entry for each action
-     * allowed, in the catalogue's order, made from the action and its decision.
-     * The method named is the listing a preview refuses a subject to.
+     * `permissionsFor()` lists them, and return the entries the callback makes
+     * from each action and its decision, in the catalogue's order, leaving out
+     * the actions it returns null for. The method named is the listing a
+     * preview refuses a subject to.
      *
-     * @template TEntry
+     * @template TEntry of object|string
      *
      * @param  string  $method
      * @param  object|null  $subject
      * @param  \SineMacula\Laravel\Authorization\Support\AuthorizationScope  $scope
      * @param  array<string, mixed>  $context
-     * @param  \Closure(string, \SineMacula\Laravel\Authorization\Evaluation\Decision): TEntry  $entry
+     * @param  \Closure(string, \SineMacula\Laravel\Authorization\Evaluation\Decision): (TEntry|null)  $entry
      * @return list<TEntry>
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidPreviewException
@@ -205,9 +247,9 @@ trait ListsPermissions
             $resource  = ResourceReferences::of($scope->resource);
             $checks    = \array_map(static fn (string $action): CheckInput => new CheckInput($action, $resource, $context), $actions);
             $decisions = $this->batch($preview !== null, false)->decide($about, $checks);
-            $allowed   = \array_filter($decisions, static fn (Decision $decision): bool => $decision->isAllowed());
+            $entries   = \array_map(static fn (int $key): object|string|null => $entry($actions[$key], $decisions[$key]), \array_keys($decisions));
 
-            return \array_map(static fn (int $key): mixed => $entry($actions[$key], $allowed[$key]), \array_keys($allowed));
+            return \array_values(\array_filter($entries, static fn (object|string|null $listed): bool => $listed !== null));
         });
 
         // A preview's target is already the subject of its scope, which is the

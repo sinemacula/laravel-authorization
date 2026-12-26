@@ -7,7 +7,7 @@ namespace SineMacula\Laravel\Authorization\Evaluation;
 /**
  * An authentication requirement that alone kept an allow statement from
  * applying, with the parts of it that are unmet: one candidate of an
- * `insufficient_authentication` decision, which meeting would allow the check.
+ * `insufficient_authentication` decision, which is made again once it is met.
  *
  * It holds the requirement and the part names only: never the statement or the
  * policy that states it, nor any proof.

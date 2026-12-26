@@ -11,8 +11,9 @@ namespace SineMacula\Laravel\Authorization\Exceptions;
  * scope it was admitted in, through a listing in another tenant or application;
  * to decide through policies other than the stored ones, with `withPolicies()`,
  * before or after it is built; to decide without session caps, with
- * `withoutSessionCaps()`, before or after it is built; or to preview a subject
- * that names no record, which no event could name.
+ * `withoutSessionCaps()`, before or after it is built; to list what its target
+ * could do after authenticating again; or to preview a subject that names no
+ * record, which no event could name.
  *
  * Changing either party or the scope would need an admission of its own, a
  * hypothetical policy would answer what the target could never do, and lifting
@@ -68,6 +69,16 @@ final class InvalidPreviewException extends \LogicException
     public static function uncapped(): self
     {
         return new self('A preview keeps the session caps of the caller and the target; withoutSessionCaps() cannot be combined with previewFor().');
+    }
+
+    /**
+     * Refuse a listing of what the target could do after authenticating again.
+     *
+     * @return self
+     */
+    public static function sessionless(): self
+    {
+        return new self('A preview cannot list through attainablePermissionsFor(): its target has no session to authenticate again in.');
     }
 
     /**

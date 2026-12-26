@@ -13,6 +13,7 @@ use SineMacula\Laravel\Authorization\AuthorizationManager;
 use SineMacula\Laravel\Authorization\Cache\ResolutionCache;
 use SineMacula\Laravel\Authorization\Context\CheckContextFactory;
 use SineMacula\Laravel\Authorization\Contracts\SubjectResolver;
+use SineMacula\Laravel\Authorization\Evaluation\AttainablePermission;
 use SineMacula\Laravel\Authorization\Facades\Authorization;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Policy;
@@ -35,8 +36,8 @@ use Tests\TestCase;
  * Query budget of `permissionsFor()`: the subject's grants, roles, policies and
  * boundaries, the guardrails and the resource's policies and attributes are
  * read once for the listing, not once per action, so listing fifty actions
- * costs exactly the queries listing five costs; and a listing keeps what the
- * request has resolved.
+ * costs exactly the queries listing five costs, `attainablePermissionsFor()`
+ * costing the same; and a listing keeps what the request has resolved.
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
@@ -88,6 +89,45 @@ final class PermissionsForQueryBudgetTest extends TestCase
         $fifty = $this->queriesOf(50, $resource);
 
         self::assertCount(\count($five['queries']), $fifty['queries'], "Fifty actions on a resource cost other queries than five:\n" . \implode("\n", $fifty['queries']));
+    }
+
+    /**
+     * The attainable listing costs the queries `permissionsFor()` costs,
+     * whatever the number of actions, of grants and of unmet requirements.
+     *
+     * @return void
+     */
+    public function testTheAttainableListingCostsWhatPermissionsForCosts(): void
+    {
+        $user  = StubGrantee::create(['id' => 'user-1']);
+        $scope = AuthorizationScope::current();
+
+        $this->app?->instance(SubjectResolver::class, new StubSubjectResolver($user));
+        $this->app?->make(ConfigRepository::class)->set('authorization.mandatory_requirements', ['module:*' => ['multifactor' => []]]);
+
+        $attainable = static fn (AuthorizationManager $manager): array => \array_map(
+            static fn (AttainablePermission $permission): string => $permission->action,
+            $manager->attainablePermissionsFor(null, $scope),
+        );
+
+        $user->givePermission(Permission::create(['name' => 'module:action-1']));
+
+        $this->queriesOf(5, $scope);
+
+        $listed = $this->queriesOf(5, $scope);
+        $five   = $this->queriesOf(5, $scope, list: $attainable);
+
+        foreach (\range(2, 50) as $index) {
+            $user->givePermission(Permission::create(['name' => 'module:action-' . $index]));
+        }
+
+        $fifty = $this->queriesOf(50, $scope, list: $attainable);
+
+        self::assertNotSame([], $five['queries']);
+        self::assertSame([[], ['module:action-1']], [$listed['listed'], $five['listed']]);
+        self::assertCount(50, $fifty['listed']);
+        self::assertSame($listed['queries'], $five['queries']);
+        self::assertCount(\count($five['queries']), $fifty['queries'], "Fifty actions cost other queries than five:\n" . \implode("\n", $fifty['queries']));
     }
 
     /**
@@ -231,14 +271,16 @@ final class PermissionsForQueryBudgetTest extends TestCase
     /**
      * Return the queries listing the subject's actions in the scope costs, with
      * a cold cache, out of a catalogue of the given number of actions, with the
-     * resource attribute provider given, or none, and the actions listed.
+     * resource attribute provider given, or none, and the actions listed, by
+     * `permissionsFor()` unless another listing is given.
      *
      * @param  int  $count
      * @param  \SineMacula\Laravel\Authorization\Support\AuthorizationScope  $scope
      * @param  object|null  $provider
+     * @param  (\Closure(\SineMacula\Laravel\Authorization\AuthorizationManager): list<string>)|null  $list
      * @return array{queries: list<string>, listed: list<string>}
      */
-    private function queriesOf(int $count, AuthorizationScope $scope, ?object $provider = null): array
+    private function queriesOf(int $count, AuthorizationScope $scope, ?object $provider = null, ?\Closure $list = null): array
     {
         $definitions = \array_map(static fn (int $index): PermissionDefinition => new PermissionDefinition('module:action-' . $index), \range(1, $count));
 
@@ -258,19 +300,9 @@ final class PermissionsForQueryBudgetTest extends TestCase
 
         $manager = $this->manager();
         $user    = $manager->currentSubject()?->subject;
-        $queries = [];
+        $counted = $this->counted(static fn (): array => $list === null ? $manager->permissionsFor($user, $scope) : $list($manager));
 
-        DB::listen(static function (QueryExecuted $query) use (&$queries): void {
-            $queries[] = $query->sql;
-        });
-
-        $listed = $manager->permissionsFor($user, $scope);
-
-        /** @var \Illuminate\Events\Dispatcher $events */
-        $events = $this->app?->make('events');
-        $events->forget(QueryExecuted::class);
-
-        return ['queries' => $queries, 'listed' => $listed];
+        return ['queries' => $counted['queries'], 'listed' => $counted['result']];
     }
 
     /**
