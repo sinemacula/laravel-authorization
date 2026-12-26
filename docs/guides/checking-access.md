@@ -27,6 +27,7 @@ or about the subject of the scoped manager it is called on:
 | `forgetDecisionsFor($session, $identity)`          | Forgets everything the request or job remembers towards its decisions (see [Forgetting](context.md#forgetting-decisions))              |
 | `permissionsFor($subject, $scope, $context)`       | Lists the actions of the permission catalogue the subject may take in the scope                                                        |
 | `heldPermissionsFor($subject, $scope, $context)`   | Lists the same actions, each a `HeldPermission` naming the authentication requirements its decision read                               |
+| `attainablePermissionsFor($subject, $scope, ...)`  | Lists the same actions and those lacking only an authentication, each an `AttainablePermission` with its unmet requirements            |
 | `for($subject)`                                    | Returns a scoped manager deciding about the model named, in the request's scope, or a `Subject` in its own scope                       |
 | `forUser($user)`                                   | Returns a scoped manager deciding about the subject the resolver translates the user into                                              |
 | `previewFor($subject, $scope)`                     | Returns a preview deciding about the subject as the caller, admitted at every use (see [Preview](preview-and-explanations.md#preview)) |
@@ -593,6 +594,39 @@ request's own, and treat a conditional entry as not unconditionally held: it say
 session, not what it holds in every session, though it may hold it in every session too. A model named as `for()` names
 it has no session, so a requirement made of it is never met: an allow that needs one is not listed, and a deny guarded
 by one does not apply, its action listed as conditional.
+
+**Actions behind a step-up.** `attainablePermissionsFor()` takes the same arguments and lists the actions
+`permissionsFor()` lists and those whose check would be `insufficient_authentication`, so a UI can offer an action behind
+a prompt rather than hide it. Each is a `SineMacula\Laravel\Authorization\Evaluation\AttainablePermission`: its `action`,
+its unmet `requirements` as `UnmetRequirement`s, and `isAllowed()`, true when none is unmet:
+
+```php
+$attainable = Authorization::attainablePermissionsFor(null, AuthorizationScope::current());
+
+$attainable[0]->toArray();
+// ['action' => 'posts:create', 'allowed' => true, 'requirements' => []]
+$attainable[1]->toArray();
+// ['action' => 'posts:delete', 'allowed' => false, 'requirements' => [
+//     ['requirement' => ['multifactor' => ['max_age' => 900]], 'unmet' => ['multifactor'], 'action' => 'posts:delete'],
+// ]]
+```
+
+An action denied for any other reason is left out. Each entry is the decision as it stands, and nothing is decided as if
+a requirement were met, so an action may still be refused once its requirement is:
+
+- a deny guarded by the same requirement applies only once it is met;
+- an allow statement's requirement is asked before the action's
+  [mandatory requirement](context.md#mandatory-requirements), so meeting the first can lead to a second prompt.
+
+Use `requirements` to choose the prompt, not as a plan: several may be alternatives or, for an administration action on
+its operation, all be needed, and the listing does not say which. A mandatory requirement the checker cannot judge is
+listed with every part unmet. An action whose requirement is met already is listed with none, so allowed does not mean
+unconditional: `heldPermissionsFor()` names what was read.
+
+List for the request's subject with null, or for a resolved `Subject` with its session. A model has no session, so every
+action that needs an authentication is listed as unmet, whatever its user has proved. A preview refuses the listing with
+`InvalidPreviewException`, since nobody can authenticate again as its target. It records and dispatches nothing, throws
+what `permissionsFor()` throws, and costs the same queries.
 
 **What it costs.** The actions are decided together, through the path `checkMany()` takes, so the subject is resolved
 once and its grants, roles, policies, boundaries and caps, the guardrails and the resource's tenant, attached policies

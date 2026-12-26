@@ -17,9 +17,12 @@ use SineMacula\Laravel\Authorization\Concerns\ListsPermissions;
 use SineMacula\Laravel\Authorization\Context\CheckContextFactory;
 use SineMacula\Laravel\Authorization\Contracts\SubjectResolver;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
+use SineMacula\Laravel\Authorization\Evaluation\AttainablePermission;
 use SineMacula\Laravel\Authorization\Evaluation\CheckBatch;
 use SineMacula\Laravel\Authorization\Evaluation\Decision;
+use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
 use SineMacula\Laravel\Authorization\Evaluation\HeldPermission;
+use SineMacula\Laravel\Authorization\Evaluation\UnmetRequirement;
 use SineMacula\Laravel\Authorization\Events\AuthorizationFailed;
 use SineMacula\Laravel\Authorization\Events\DecisionEvaluated;
 use SineMacula\Laravel\Authorization\Scopes\TenantScope;
@@ -39,8 +42,10 @@ use Tests\TestCase;
  * `TenantScope::within()`), about the same subject, with the same context,
  * allows; when one of those checks throws, the listing throws what it throws.
  * `heldPermissionsFor()` lists the same actions, each with the requirements the
- * fresh check's decision read, and throws alike. Each listing records nothing:
- * the last decision is the one recorded before it, and no decision event is
+ * fresh check's decision read. `attainablePermissionsFor()` adds the actions
+ * the fresh check refuses as `insufficient_authentication`, each with the
+ * requirements it names. Both throw alike. Each listing records nothing: the
+ * last decision is the one recorded before it, and no decision event is
  * dispatched. Each listing is made with a cold cache and again with the cache
  * it warmed, with and without a persistent store.
  *
@@ -142,16 +147,16 @@ final class ParityPropertyTest extends TestCase
     }
 
     /**
-     * Return the actions of the catalogue, in its order, each once, that a
-     * fresh `check()` in the scope, about the subject, with the context,
-     * allows, each with a cold cache, with the requirements its decision read;
-     * or what the first check that throws throws.
+     * Return the actions of the catalogue, in its order, each once, with the
+     * decision of a fresh `check()` in the scope, about the subject, with the
+     * context, each with a cold cache; or what the first check that throws
+     * throws.
      *
      * @param  \Tests\Integration\PermissionsFor\ListingScenario  $scenario
      * @param  \SineMacula\Laravel\Authorization\Subject|null  $subject
      * @param  \SineMacula\Laravel\Authorization\Support\AuthorizationScope  $scope
      * @param  array<string, mixed>  $context
-     * @return list<array{string, list<string>}>|\Throwable
+     * @return list<array{string, \SineMacula\Laravel\Authorization\Evaluation\Decision}>|\Throwable
      */
     private function singly(ListingScenario $scenario, ?Subject $subject, AuthorizationScope $scope, array $context): array|\Throwable
     {
@@ -171,16 +176,10 @@ final class ParityPropertyTest extends TestCase
 
         try {
             $manager = $scenario->manager();
-            $allowed = [];
+            $decided = [];
 
             foreach ($actions as $action => $definition) {
-                $decision = $this->decisionOf($manager, $definition, $scope, $context);
-
-                if (!$decision->isAllowed()) {
-                    continue;
-                }
-
-                $allowed[] = [$action, $decision->requirementsRead];
+                $decided[] = [$action, $this->decisionOf($manager, $definition, $scope, $context)];
             }
         } catch (\Throwable $exception) {
             return $exception;
@@ -189,7 +188,7 @@ final class ParityPropertyTest extends TestCase
             $app->forgetInstance(ResolvedTenant::class);
         }
 
-        return $allowed;
+        return $decided;
     }
 
     /**
@@ -222,15 +221,16 @@ final class ParityPropertyTest extends TestCase
 
     /**
      * Assert that `permissionsFor()` lists the actions a fresh `check()`
-     * allows, and `heldPermissionsFor()` the same actions with the requirements
-     * each check read, or that both throw what it threw, and that neither
-     * records anything, and return how many listings were compared.
+     * allows, `heldPermissionsFor()` the same actions with the requirements
+     * each check read, and `attainablePermissionsFor()` those and the actions
+     * lacking only an authentication, or that each throws what it threw, and
+     * that none records anything, and return how many listings were compared.
      *
      * @param  \Tests\Integration\PermissionsFor\ListingScenario  $scenario
      * @param  \SineMacula\Laravel\Authorization\Subject|\Tests\Feature\Stubs\StubGrantee|null  $named
      * @param  \SineMacula\Laravel\Authorization\Support\AuthorizationScope  $scope
      * @param  array<string, mixed>  $context
-     * @param  list<array{string, list<string>}>|\Throwable  $single
+     * @param  list<array{string, \SineMacula\Laravel\Authorization\Evaluation\Decision}>|\Throwable  $single
      * @param  string  $cache
      * @return int
      */
@@ -258,6 +258,10 @@ final class ParityPropertyTest extends TestCase
                 static fn (HeldPermission $permission): array => [$permission->action, $permission->requirements],
                 $manager->heldPermissionsFor($named, $scope, $context),
             ));
+            [$attainable, $attainableThrown] = self::listing(static fn (): array => \array_map(
+                static fn (AttainablePermission $permission): array => $permission->toArray(),
+                $manager->attainablePermissionsFor($named, $scope, $context),
+            ));
         } finally {
             $events->forget(DecisionEvaluated::class);
             $events->forget(AuthorizationFailed::class);
@@ -269,7 +273,7 @@ final class ParityPropertyTest extends TestCase
         self::assertSame($before, $manager->lastDecision(), "A listing recorded a decision.\n{$replay}");
 
         if ($single instanceof \Throwable) {
-            foreach ([$thrown, $heldThrown] as $failure) {
+            foreach ([$thrown, $heldThrown, $attainableThrown] as $failure) {
                 self::assertNotNull($failure, "A listing did not throw.\n{$replay}");
                 self::assertSame($single::class, $failure::class, $replay);
                 self::assertSame($single->getMessage(), $failure->getMessage(), $replay);
@@ -280,8 +284,23 @@ final class ParityPropertyTest extends TestCase
 
         self::assertNull($thrown, "The listing threw: {$thrown?->getMessage()}\n{$replay}");
         self::assertNull($heldThrown, "The held listing threw: {$heldThrown?->getMessage()}\n{$replay}");
-        self::assertSame(\array_column($single, 0), $listed, "The listing differs from what check() allows.\n{$replay}");
-        self::assertSame($single, $held, "The held listing differs from what check() allows and read.\n{$replay}");
+        self::assertNull($attainableThrown, "The attainable listing threw: {$attainableThrown?->getMessage()}\n{$replay}");
+
+        $allowed = \array_values(\array_filter($single, static fn (array $decided): bool => $decided[1]->isAllowed()));
+        $gated   = \array_values(\array_filter(
+            $single,
+            static fn (array $decided): bool => $decided[1]->isAllowed() || $decided[1]->reason === DecisionReason::INSUFFICIENT_AUTHENTICATION,
+        ));
+        $read     = \array_map(static fn (array $decided): array => [$decided[0], $decided[1]->requirementsRead], $allowed);
+        $expected = \array_map(static fn (array $decided): array => [
+            'action'       => $decided[0],
+            'allowed'      => $decided[1]->isAllowed(),
+            'requirements' => \array_map(static fn (UnmetRequirement $unmet): array => $unmet->toArray(), $decided[1]->requirements),
+        ], $gated);
+
+        self::assertSame(\array_column($allowed, 0), $listed, "The listing differs from what check() allows.\n{$replay}");
+        self::assertSame($read, $held, "The held listing differs from what check() allows and read.\n{$replay}");
+        self::assertSame($expected, $attainable, "The attainable listing differs from what check() decides.\n{$replay}");
 
         return 1;
     }
