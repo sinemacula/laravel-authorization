@@ -30,10 +30,10 @@ use SineMacula\Laravel\Authorization\Support\ResourceReference;
  * - `digest`: the digest of the document of the policy a descriptor of
  *   `authorization:policy.grantable` names (see `DocumentDigest`), so a right
  *   can be bound to one document;
- * - `change.name`, `change.description`, `change.rank`, `change.parent`,
- *   `change.guard`, `change.category`, `change.digest`, `change.owner_type`,
- *   `change.owner_id`: the proposed change to a definition, a policy document
- *   by its digest alone;
+ * - `change.name`, `change.description`, `change.display_name`, `change.rank`,
+ *   `change.parent`, `change.guard`, `change.category`, `change.digest`,
+ *   `change.owner_type`, `change.owner_id`: the proposed change to a
+ *   definition, a policy document by its digest alone;
  * - `impersonated`, `impersonator_type`, `impersonator_id`: whether the actor
  *   is impersonated, and by whom.
  *
@@ -57,32 +57,33 @@ final readonly class OperationAttributes implements ResourceAttributeProvider
     public function attributes(): array
     {
         return [
-            'action'             => ContextKeyType::STRING,
-            'narrowing'          => ContextKeyType::BOOL,
-            'unchanged'          => ContextKeyType::BOOL,
-            'target_type'        => ContextKeyType::STRING,
-            'target_id'          => ContextKeyType::STRING,
-            'role'               => ContextKeyType::STRING,
-            'permission'         => ContextKeyType::STRING,
-            'policy'             => ContextKeyType::STRING,
-            'grantee_type'       => ContextKeyType::STRING,
-            'grantee_id'         => ContextKeyType::STRING,
-            'application'        => ContextKeyType::STRING,
-            'subtree'            => ContextKeyType::BOOL,
-            'expires_at'         => ContextKeyType::TIME,
-            'digest'             => ContextKeyType::STRING,
-            'change.name'        => ContextKeyType::STRING,
-            'change.description' => ContextKeyType::STRING,
-            'change.rank'        => ContextKeyType::NUMBER,
-            'change.parent'      => ContextKeyType::STRING,
-            'change.guard'       => ContextKeyType::STRING,
-            'change.category'    => ContextKeyType::STRING,
-            'change.digest'      => ContextKeyType::STRING,
-            'change.owner_type'  => ContextKeyType::STRING,
-            'change.owner_id'    => ContextKeyType::STRING,
-            'impersonated'       => ContextKeyType::BOOL,
-            'impersonator_type'  => ContextKeyType::STRING,
-            'impersonator_id'    => ContextKeyType::STRING,
+            'action'              => ContextKeyType::STRING,
+            'narrowing'           => ContextKeyType::BOOL,
+            'unchanged'           => ContextKeyType::BOOL,
+            'target_type'         => ContextKeyType::STRING,
+            'target_id'           => ContextKeyType::STRING,
+            'role'                => ContextKeyType::STRING,
+            'permission'          => ContextKeyType::STRING,
+            'policy'              => ContextKeyType::STRING,
+            'grantee_type'        => ContextKeyType::STRING,
+            'grantee_id'          => ContextKeyType::STRING,
+            'application'         => ContextKeyType::STRING,
+            'subtree'             => ContextKeyType::BOOL,
+            'expires_at'          => ContextKeyType::TIME,
+            'digest'              => ContextKeyType::STRING,
+            'change.name'         => ContextKeyType::STRING,
+            'change.description'  => ContextKeyType::STRING,
+            'change.display_name' => ContextKeyType::STRING,
+            'change.rank'         => ContextKeyType::NUMBER,
+            'change.parent'       => ContextKeyType::STRING,
+            'change.guard'        => ContextKeyType::STRING,
+            'change.category'     => ContextKeyType::STRING,
+            'change.digest'       => ContextKeyType::STRING,
+            'change.owner_type'   => ContextKeyType::STRING,
+            'change.owner_id'     => ContextKeyType::STRING,
+            'impersonated'        => ContextKeyType::BOOL,
+            'impersonator_type'   => ContextKeyType::STRING,
+            'impersonator_id'     => ContextKeyType::STRING,
         ];
     }
 

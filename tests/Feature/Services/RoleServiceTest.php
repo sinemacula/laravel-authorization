@@ -459,6 +459,65 @@ final class RoleServiceTest extends TestCase
     }
 
     /**
+     * A role is created without a display name, and each change of it is
+     * reported. Two roles may share one.
+     *
+     * @return void
+     */
+    public function testARolesDisplayNameIsSetChangedAndCleared(): void
+    {
+        self::assertNull(self::service()->create('shift-lead')->display_name);
+
+        self::role('night-lead');
+        self::service()->setDisplayName('shift-lead', ' Shift Lead ');
+        self::service()->setDisplayName('night-lead', 'Shift Lead');
+
+        self::assertSame(['Shift Lead', 'Shift Lead'], Role::query()->pluck('display_name')->all());
+
+        Event::fake([RoleUpdated::class]);
+
+        self::assertSame('Team Lead', self::service()->setDisplayName('shift-lead', 'Team Lead')->display_name);
+        self::assertNull(self::service()->setDisplayName('shift-lead', '  ')->display_name);
+
+        $changes = \array_map(static fn (RoleUpdated $event): array => $event->changes, self::dispatchedEvents(RoleUpdated::class));
+
+        self::assertSame([
+            ['before' => ['display_name' => 'Shift Lead'], 'after' => ['display_name' => 'Team Lead']],
+            ['before' => ['display_name' => 'Team Lead'], 'after' => ['display_name' => null]],
+        ], $changes);
+    }
+
+    /**
+     * A delegated change of a display name needs the role update right, and is
+     * decided on the name as it would be stored.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testADelegatedDisplayNameIsDecidedAsARoleUpdate(): void
+    {
+        $role    = self::role('shift-lead');
+        $renamer = self::administrator([PackagePermissions::ROLE_RENAME], 'renamer');
+
+        self::assertDelegatedRefusal(DecisionReason::NO_MATCH, static fn (): Role => self::service()->setDisplayName($role, 'Team Lead', $renamer));
+        self::assertNull($role->fresh()?->display_name);
+
+        $admin = StubGrantee::query()->create(['id' => 'updater']);
+
+        app(GrantService::class)->attachPolicy($admin, Policy::query()->create(['name' => 'relabel', 'document' => ['version' => 1, 'statements' => [[
+            'effect'     => 'allow',
+            'actions'    => [PackagePermissions::ROLE_UPDATE],
+            'resources'  => ['*'],
+            'conditions' => ['eq' => ['resource.change.display_name' => 'Team Lead']],
+        ]]]]));
+
+        $admin = ActingContext::for($admin);
+
+        self::assertSame('Team Lead', self::service()->setDisplayName($role, ' Team Lead ', $admin)->display_name);
+    }
+
+    /**
      * A system role keeps its protection through the service.
      *
      * @return void

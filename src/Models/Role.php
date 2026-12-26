@@ -17,6 +17,7 @@ use SineMacula\Laravel\Authorization\Concerns\ValidatesAuthorizationName;
 use SineMacula\Laravel\Authorization\Config\TableNames;
 use SineMacula\Laravel\Authorization\Contracts\SupportsPolicies;
 use SineMacula\Laravel\Authorization\Database\AuthorizationConnection;
+use SineMacula\Laravel\Authorization\Database\DisplayName;
 use SineMacula\Laravel\Authorization\Enums\GranteeKind;
 use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
 use SineMacula\Laravel\Authorization\Exceptions\SystemRoleProtectedException;
@@ -38,6 +39,7 @@ use SineMacula\Laravel\Authorization\Observers\RoleObserver;
  * @property string $name
  * @property string|null $guard
  * @property string|null $description
+ * @property string|null $display_name
  * @property bool $is_system
  * @property string|null $parent_id
  * @property int|null $rank
@@ -61,6 +63,7 @@ class Role extends Model implements SupportsPolicies
         'name',
         'guard',
         'description',
+        'display_name',
         'is_system',
         'parent_id',
         'rank',
@@ -125,16 +128,17 @@ class Role extends Model implements SupportsPolicies
     protected function casts(): array
     {
         return [
-            'name'        => 'string',
-            'guard'       => 'string',
-            'description' => 'string',
-            'is_system'   => 'boolean',
-            'parent_id'   => 'string',
-            'rank'        => 'integer',
-            'tenant_type' => 'string',
-            'tenant_id'   => 'string',
-            'placement'   => GrantPlacement::class,
-            'grantees'    => GranteeKind::class,
+            'name'         => 'string',
+            'guard'        => 'string',
+            'description'  => 'string',
+            'display_name' => DisplayName::class,
+            'is_system'    => 'boolean',
+            'parent_id'    => 'string',
+            'rank'         => 'integer',
+            'tenant_type'  => 'string',
+            'tenant_id'    => 'string',
+            'placement'    => GrantPlacement::class,
+            'grantees'     => GranteeKind::class,
         ];
     }
 

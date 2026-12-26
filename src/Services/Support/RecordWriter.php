@@ -42,14 +42,15 @@ final class RecordWriter
 {
     /** @var array<string, string> The attributes a change to a definition is offered under, by column. */
     private const array CHANGES = [
-        'name'        => 'name',
-        'description' => 'description',
-        'rank'        => 'rank',
-        'guard'       => 'guard',
-        'category'    => 'category',
-        'parent_id'   => 'parent',
-        'owner_type'  => 'owner_type',
-        'owner_id'    => 'owner_id',
+        'name'         => 'name',
+        'description'  => 'description',
+        'display_name' => 'display_name',
+        'rank'         => 'rank',
+        'guard'        => 'guard',
+        'category'     => 'category',
+        'parent_id'    => 'parent',
+        'owner_type'   => 'owner_type',
+        'owner_id'     => 'owner_id',
     ];
 
     /**
