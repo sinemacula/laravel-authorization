@@ -30,6 +30,7 @@ use SineMacula\Laravel\Authorization\Exceptions\InvalidGrantTargetException;
 use SineMacula\Laravel\Authorization\Exceptions\OwnerMismatchException;
 use SineMacula\Laravel\Authorization\Exceptions\RoleHasChildrenException;
 use SineMacula\Laravel\Authorization\Exceptions\RoleHierarchyCycleException;
+use SineMacula\Laravel\Authorization\Exceptions\RoleVersionMismatchException;
 use SineMacula\Laravel\Authorization\Exceptions\SystemRoleProtectedException;
 use SineMacula\Laravel\Authorization\Exceptions\UndeclaredPermissionException;
 use SineMacula\Laravel\Authorization\Exceptions\UnknownPermissionException;
@@ -787,7 +788,7 @@ final class RoleServiceTest extends TestCase
 
         self::service()->setParent($role, $parent);
 
-        self::assertSame([['roles', $ids], ['roles', [$parent->id]], ['roles', [$parent->id]]], self::roleLocks($locks));
+        self::assertSame([['roles', $ids], ['roles', [$role->id]], ['roles', [$parent->id]], ['roles', [$parent->id]]], self::roleLocks($locks));
     }
 
     /**
@@ -1121,7 +1122,7 @@ final class RoleServiceTest extends TestCase
             Event::fake([PermissionGranted::class]);
 
             $outcome = self::afterFirstRead(
-                static fn (): GrantOutcome => self::service()->grantPermission($role, $permission),
+                static fn (): GrantOutcome => self::service()->grantPermission($role, 'posts:edit'),
                 static fn (Connection $other): bool => $other->table('role_permissions')->insert(['role_id' => $role->id, 'permission_id' => $permission->id]),
             );
 
@@ -1805,6 +1806,107 @@ final class RoleServiceTest extends TestCase
     }
 
     /**
+     * A role starts at version one, and each call that changes it raises the
+     * version by one, on the model given and as stored; the same call again
+     * changes nothing and leaves it.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testEachChangeRaisesTheVersionOnce(): void
+    {
+        $role   = self::service()->create('editor');
+        $parent = self::service()->create('author');
+        $admin  = self::administrator(['*']);
+
+        foreach (['posts:read', 'posts:edit', 'posts:delete'] as $name) {
+            Permission::query()->create(['name' => $name]);
+        }
+
+        self::assertSame([1, 1], [$role->version, self::versionOf($role)]);
+
+        $expiry = Carbon::parse('2099-01-01 00:00:00', 'UTC');
+        $calls  = [
+            'rename'            => static fn () => self::service()->rename($role, 'writer'),
+            'describe'          => static fn () => self::service()->describe($role, 'Writes'),
+            'setDisplayName'    => static fn () => self::service()->setDisplayName($role, 'Writer'),
+            'setParent'         => static fn () => self::service()->setParent($role, $parent),
+            'grantPermission'   => static fn () => self::service()->grantPermission($role, 'posts:read'),
+            'a changed expiry'  => static fn () => self::service()->grantPermission($role, 'posts:read', $expiry),
+            'syncPermissions'   => static fn () => self::service()->syncPermissions($role, ['posts:edit', 'posts:delete']),
+            'revokePermission'  => static fn () => self::service()->revokePermission($role, 'posts:edit'),
+            'a delegated sync'  => static fn () => self::service()->syncPermissions($role, ['posts:read'], actor: $admin),
+            'a delegated label' => static fn () => self::service()->describe($role, 'Reads', $admin),
+        ];
+
+        $version = 1;
+
+        foreach ($calls as $name => $call) {
+            $version++;
+
+            $call();
+            self::assertSame([$version, $version], [$role->version, self::versionOf($role)], $name);
+
+            $call();
+            self::assertSame([$version, $version], [$role->version, self::versionOf($role)], "{$name} again");
+            self::assertFalse($role->isDirty(), $name);
+        }
+
+        self::assertSame(1, self::versionOf($parent));
+    }
+
+    /**
+     * Every change is refused at another version than the one expected, even
+     * one that would change nothing, with nothing written, and goes ahead at
+     * the one expected.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAChangeExpectingAnotherVersionIsRefused(): void
+    {
+        $role = self::service()->create('editor');
+        $read = Permission::query()->create(['name' => 'posts:read']);
+
+        self::service()->grantPermission($role, $read);
+
+        $calls = [
+            'rename'           => static fn (int $version) => self::service()->rename($role, 'editor', expectedVersion: $version),
+            'describe'         => static fn (int $version) => self::service()->describe($role, 'Edits', expectedVersion: $version),
+            'setDisplayName'   => static fn (int $version) => self::service()->setDisplayName($role, 'Editor', expectedVersion: $version),
+            'setParent'        => static fn (int $version) => self::service()->setParent($role, null, expectedVersion: $version),
+            'grantPermission'  => static fn (int $version) => self::service()->grantPermission($role, $read, expectedVersion: $version),
+            'syncPermissions'  => static fn (int $version) => self::service()->syncPermissions($role, [], expectedVersion: $version),
+            'revokePermission' => static fn (int $version) => self::service()->revokePermission($role, $read, expectedVersion: $version),
+            'delete'           => static function (int $version) use ($role): void {
+                self::service()->delete($role, expectedVersion: $version);
+            },
+        ];
+
+        foreach ($calls as $name => $call) {
+            $current = self::versionOf($role) ?? 0;
+            $before  = [DB::table('roles')->get()->all(), DB::table('role_permissions')->get()->all()];
+
+            foreach ([$current - 1, $current + 1] as $other) {
+                try {
+                    $call($other);
+                    self::fail("The {$name} was not refused.");
+                } catch (RoleVersionMismatchException $exception) {
+                    self::assertSame(['editor', $other, $current], [$exception->roleName, $exception->expected, $exception->actual], $name);
+                }
+            }
+
+            self::assertEquals($before, [DB::table('roles')->get()->all(), DB::table('role_permissions')->get()->all()], $name);
+
+            $call($current);
+        }
+
+        self::assertNull(self::versionOf($role));
+    }
+
+    /**
      * Run the races outside the test's transaction, so a call sees what another
      * session commits; SQLite, which skips them, keeps its transaction.
      *
@@ -1819,6 +1921,17 @@ final class RoleServiceTest extends TestCase
         $connections = parent::connectionsToTransact();
 
         return $isRaced ? [] : $connections;
+    }
+
+    /**
+     * Return the version stored for the role, or null when it is gone.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
+     * @return int|null
+     */
+    private static function versionOf(Role $role): ?int
+    {
+        return Role::query()->find($role->id)?->version;
     }
 
     /**

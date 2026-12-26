@@ -13,6 +13,7 @@ use SineMacula\Laravel\Authorization\Administration\OperationResource;
 use SineMacula\Laravel\Authorization\Concerns\HasContainerInstance;
 use SineMacula\Laravel\Authorization\Config\ModelClasses;
 use SineMacula\Laravel\Authorization\Contracts\AuthorizableTenant;
+use SineMacula\Laravel\Authorization\Contracts\AuthorizationEvent;
 use SineMacula\Laravel\Authorization\Database\DisplayName;
 use SineMacula\Laravel\Authorization\Database\LiveGrants;
 use SineMacula\Laravel\Authorization\Diagnostics\PackageState;
@@ -27,6 +28,7 @@ use SineMacula\Laravel\Authorization\Scopes\TenantScope;
 use SineMacula\Laravel\Authorization\Services\Support\RecordWriter;
 use SineMacula\Laravel\Authorization\Services\Support\RolePermissionEvents;
 use SineMacula\Laravel\Authorization\Services\Support\RolePermissionTable;
+use SineMacula\Laravel\Authorization\Services\Support\RoleVersions;
 use SineMacula\Laravel\Authorization\Services\Support\StoredRecords;
 use SineMacula\Laravel\Authorization\Support\DeclaredPermissions;
 use SineMacula\Laravel\Authorization\Support\GrantScope;
@@ -116,6 +118,14 @@ use SineMacula\Laravel\Authorization\Support\TenantChain;
  * the operation, with the actor, its mode and the actions, once the write
  * commits; the actor is never read from the authenticated user.
  *
+ * A change to a role, or its deletion, may name the version the caller read.
+ * The role is locked until the transaction ends once the change is decided, and
+ * one at another version is refused with `RoleVersionMismatchException`, even
+ * when the call would change nothing. A role's version rises with each call
+ * that changes its row or its permissions, by one however many permissions
+ * change, and the role given, or returned, carries it (see
+ * `Support\RoleVersions`).
+ *
  * Every operation refuses while the package is not healthy (see
  * `PackageState`), before it reads or writes.
  *
@@ -163,15 +173,19 @@ final class RoleService
      * @param  \SineMacula\Laravel\Authorization\Models\Role|string  $role
      * @param  string  $name
      * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext|null  $actor
+     * @param  int|null  $expectedVersion
      * @return \SineMacula\Laravel\Authorization\Models\Role
      *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\RoleVersionMismatchException
      * @throws \Throwable
      */
-    public function rename(Role|string $role, string $name, ?ActingContext $actor = null): Role
+    public function rename(Role|string $role, string $name, ?ActingContext $actor = null, ?int $expectedVersion = null): Role
     {
         PackageState::guardCurrent();
 
-        return RecordWriter::save($actor, PackagePermissions::ROLE_RENAME, static fn (): Role => self::resolve($role), ['name' => $name]);
+        $attributes = ['name' => $name];
+
+        return RecordWriter::save($actor, PackagePermissions::ROLE_RENAME, static fn (): Role => self::resolve($role), $attributes, RoleVersions::expecting($expectedVersion));
     }
 
     /**
@@ -180,15 +194,19 @@ final class RoleService
      * @param  \SineMacula\Laravel\Authorization\Models\Role|string  $role
      * @param  string|null  $description
      * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext|null  $actor
+     * @param  int|null  $expectedVersion
      * @return \SineMacula\Laravel\Authorization\Models\Role
      *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\RoleVersionMismatchException
      * @throws \Throwable
      */
-    public function describe(Role|string $role, ?string $description, ?ActingContext $actor = null): Role
+    public function describe(Role|string $role, ?string $description, ?ActingContext $actor = null, ?int $expectedVersion = null): Role
     {
         PackageState::guardCurrent();
 
-        return RecordWriter::save($actor, PackagePermissions::ROLE_UPDATE, static fn (): Role => self::resolve($role), ['description' => $description]);
+        $attributes = ['description' => $description];
+
+        return RecordWriter::save($actor, PackagePermissions::ROLE_UPDATE, static fn (): Role => self::resolve($role), $attributes, RoleVersions::expecting($expectedVersion));
     }
 
     /**
@@ -198,17 +216,19 @@ final class RoleService
      * @param  \SineMacula\Laravel\Authorization\Models\Role|string  $role
      * @param  string|null  $displayName
      * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext|null  $actor
+     * @param  int|null  $expectedVersion
      * @return \SineMacula\Laravel\Authorization\Models\Role
      *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\RoleVersionMismatchException
      * @throws \Throwable
      */
-    public function setDisplayName(Role|string $role, ?string $displayName, ?ActingContext $actor = null): Role
+    public function setDisplayName(Role|string $role, ?string $displayName, ?ActingContext $actor = null, ?int $expectedVersion = null): Role
     {
         PackageState::guardCurrent();
 
         $attributes = ['display_name' => DisplayName::normalize($displayName)];
 
-        return RecordWriter::save($actor, PackagePermissions::ROLE_UPDATE, static fn (): Role => self::resolve($role), $attributes);
+        return RecordWriter::save($actor, PackagePermissions::ROLE_UPDATE, static fn (): Role => self::resolve($role), $attributes, RoleVersions::expecting($expectedVersion));
     }
 
     /**
@@ -217,15 +237,17 @@ final class RoleService
      *
      * @param  \SineMacula\Laravel\Authorization\Models\Role|string  $role
      * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext|null  $actor
+     * @param  int|null  $expectedVersion
      * @return void
      *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\RoleVersionMismatchException
      * @throws \Throwable
      */
-    public function delete(Role|string $role, ?ActingContext $actor = null): void
+    public function delete(Role|string $role, ?ActingContext $actor = null, ?int $expectedVersion = null): void
     {
         PackageState::guardCurrent();
 
-        RecordWriter::delete($actor, PackagePermissions::ROLE_DELETE, static fn (): Role => self::resolve($role));
+        RecordWriter::delete($actor, PackagePermissions::ROLE_DELETE, static fn (): Role => self::resolve($role), RoleVersions::expecting($expectedVersion));
     }
 
     /**
@@ -283,16 +305,20 @@ final class RoleService
      * @param  \SineMacula\Laravel\Authorization\Models\Role|string  $role
      * @param  \SineMacula\Laravel\Authorization\Models\Role|string|null  $parent
      * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext|null  $actor
+     * @param  int|null  $expectedVersion
      * @return \SineMacula\Laravel\Authorization\Models\Role
      *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\RoleVersionMismatchException
      * @throws \Throwable
      */
-    public function setParent(Role|string $role, Role|string|null $parent, ?ActingContext $actor = null): Role
+    public function setParent(Role|string $role, Role|string|null $parent, ?ActingContext $actor = null, ?int $expectedVersion = null): Role
     {
         PackageState::guardCurrent();
 
+        $operation = Operation::begin($actor, [PackagePermissions::ROLE_PARENT_SET]);
+
         /** @var \SineMacula\Laravel\Authorization\Models\Role */
-        $model = OperationScope::run(Operation::begin($actor, [PackagePermissions::ROLE_PARENT_SET]), static function (Operation $operation) use ($actor, $role, $parent): Role {
+        $model = OperationScope::run($operation, static function (Operation $operation) use ($actor, $role, $parent, $expectedVersion): Role {
             $model       = self::resolve($role, null, $actor);
             $parentModel = $parent === null ? null : self::resolve($parent, $model->guard);
 
@@ -304,6 +330,8 @@ final class RoleService
                 ->orderBy($model->getKeyName())
                 ->lockForUpdate()
                 ->get();
+
+            RoleVersions::lock($model, $expectedVersion);
 
             $model->parent_id = $parentModel?->id;
             $model->save();
@@ -325,17 +353,24 @@ final class RoleService
      * @param  \SineMacula\Laravel\Authorization\Models\Permission|string  $permission
      * @param  \DateTimeInterface|null  $expiresAt
      * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext|null  $actor
+     * @param  int|null  $expectedVersion
      * @return \SineMacula\Laravel\Authorization\Enums\GrantOutcome
      *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\RoleVersionMismatchException
      * @throws \Throwable
      */
-    public function grantPermission(Role|string $role, Permission|string $permission, ?\DateTimeInterface $expiresAt = null, ?ActingContext $actor = null): GrantOutcome
-    {
+    public function grantPermission(
+        Role|string $role,
+        Permission|string $permission,
+        ?\DateTimeInterface $expiresAt = null,
+        ?ActingContext $actor = null,
+        ?int $expectedVersion = null,
+    ): GrantOutcome {
         PackageState::guardCurrent();
 
         $operation = Operation::begin($actor, [PackagePermissions::PERMISSION_GRANT]);
 
-        $outcome = OperationScope::run($operation, static function (Operation $operation) use ($actor, $role, $permission, $expiresAt): GrantOutcome {
+        [$outcome, $version] = OperationScope::run($operation, static function (Operation $operation) use ($actor, $role, $permission, $expiresAt, $expectedVersion): array {
             $model = self::resolve($role, null, $actor);
 
             OperationScope::pins()?->lockGrantees($model);
@@ -346,17 +381,19 @@ final class RoleService
 
             $actor?->authorizeIn($operation, OperationResource::grant(PackagePermissions::PERMISSION_GRANT, $model, $target, self::scopeOf($model), $expiresAt));
 
+            RoleVersions::lock($model, $expectedVersion);
+
             $model->unsetRelation('permissions');
 
             $change = StoredRecords::written((new RolePermissionTable($model))->grant($target->id, $expiresAt), 'permission', $target, $model);
 
-            $model->dispatchRelationChange('permission-change', ...RolePermissionEvents::granted($operation, $model, $target, $change, $expiresAt));
+            self::changed($model, ...RolePermissionEvents::granted($operation, $model, $target, $change, $expiresAt));
 
-            return $change->outcome;
+            return [$change->outcome, $model->version];
         }, $actor);
 
         if ($role instanceof Role) {
-            $role->unsetRelation('permissions');
+            RoleVersions::carry($role->unsetRelation('permissions'), $version);
         }
 
         return $outcome;
@@ -373,17 +410,19 @@ final class RoleService
      * @param  \SineMacula\Laravel\Authorization\Models\Role|string  $role
      * @param  \SineMacula\Laravel\Authorization\Models\Permission|string  $permission
      * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext|null  $actor
+     * @param  int|null  $expectedVersion
      * @return int
      *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\RoleVersionMismatchException
      * @throws \Throwable
      */
-    public function revokePermission(Role|string $role, Permission|string $permission, ?ActingContext $actor = null): int
+    public function revokePermission(Role|string $role, Permission|string $permission, ?ActingContext $actor = null, ?int $expectedVersion = null): int
     {
         PackageState::guardCurrent();
 
         $operation = Operation::begin($actor, [PackagePermissions::PERMISSION_REVOKE]);
 
-        $revoked = OperationScope::run($operation, static function (Operation $operation) use ($actor, $role, $permission): int {
+        [$revoked, $version] = OperationScope::run($operation, static function (Operation $operation) use ($actor, $role, $permission, $expectedVersion): array {
             $model = self::resolve($role, null, $actor);
 
             OperationScope::pins()?->lockGrantees($model);
@@ -403,18 +442,20 @@ final class RoleService
 
             $actor?->authorizeIn($operation, ...\array_map($revoke, $checked));
 
+            RoleVersions::lock($model, $expectedVersion);
+
             $model->unsetRelation('permissions');
             $model->permissions()->detach(\array_map(static fn (Permission $target): string => $target->id, $revoked));
 
             $events = \array_map(static fn (Permission $target): RolePermissionRevoked => RolePermissionEvents::revoked($operation, $model, $target), $revoked);
 
-            $model->dispatchRelationChange('permission-change', ...$events);
+            self::changed($model, ...$events);
 
-            return \count($revoked);
+            return [\count($revoked), $model->version];
         }, $actor);
 
         if ($role instanceof Role) {
-            $role->unsetRelation('permissions');
+            RoleVersions::carry($role->unsetRelation('permissions'), $version);
         }
 
         return $revoked;
@@ -431,18 +472,24 @@ final class RoleService
      * @param  array<int, \SineMacula\Laravel\Authorization\Models\Permission|string>  $permissions
      * @param  \DateTimeInterface|null  $expiresAt
      * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext|null  $actor
+     * @param  int|null  $expectedVersion
      * @return \SineMacula\Laravel\Authorization\Services\SyncResult
      *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\RoleVersionMismatchException
      * @throws \Throwable
      */
-    public function syncPermissions(Role|string $role, array $permissions, ?\DateTimeInterface $expiresAt = null, ?ActingContext $actor = null): SyncResult
-    {
+    public function syncPermissions(
+        Role|string $role,
+        array $permissions,
+        ?\DateTimeInterface $expiresAt = null,
+        ?ActingContext $actor = null,
+        ?int $expectedVersion = null,
+    ): SyncResult {
         PackageState::guardCurrent();
 
         $operation = Operation::begin($actor, [PackagePermissions::PERMISSION_GRANT, PackagePermissions::PERMISSION_REVOKE]);
 
-        /** @var \SineMacula\Laravel\Authorization\Services\SyncResult */
-        $result = OperationScope::run($operation, static function (Operation $operation) use ($actor, $role, $permissions, $expiresAt): SyncResult {
+        [$result, $version] = OperationScope::run($operation, static function (Operation $operation) use ($actor, $role, $permissions, $expiresAt, $expectedVersion): array {
             $model = self::resolve($role, null, $actor);
 
             // The role's chain and what it carries are locked before they are
@@ -461,6 +508,8 @@ final class RoleService
             $live = $actor === null ? [] : self::heldPermissionIds($model, $now);
 
             $actor?->authorizeIn($operation, ...self::syncChanges($model, $desired, $revoked, $expiresAt, $live));
+
+            RoleVersions::lock($model, $expectedVersion);
 
             $model->unsetRelation('permissions');
             $model->permissions()->detach($revoked);
@@ -485,16 +534,37 @@ final class RoleService
                 $events[] = RolePermissionEvents::revoked($operation, $model, $target);
             }
 
-            $model->dispatchRelationChange('permission-change', ...$events);
+            self::changed($model, ...$events);
 
-            return new SyncResult($changed[GrantOutcome::GRANTED->value] ?? [], $changed[GrantOutcome::REARMED->value] ?? [], $revoked);
+            return [new SyncResult($changed[GrantOutcome::GRANTED->value] ?? [], $changed[GrantOutcome::REARMED->value] ?? [], $revoked), $model->version];
         }, $actor);
 
         if ($role instanceof Role) {
-            $role->unsetRelation('permissions');
+            RoleVersions::carry($role->unsetRelation('permissions'), $version);
         }
 
         return $result;
+    }
+
+    /**
+     * Dispatch the events of a change to the role's permissions, and raise its
+     * version once, however many there are; none means nothing changed.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
+     * @param  \SineMacula\Laravel\Authorization\Contracts\AuthorizationEvent  ...$events
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    private static function changed(Role $role, AuthorizationEvent ...$events): void
+    {
+        $role->dispatchRelationChange('permission-change', ...$events);
+
+        if ($events === []) {
+            return;
+        }
+
+        RoleVersions::raise($role);
     }
 
     /**

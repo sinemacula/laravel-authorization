@@ -18,6 +18,7 @@ use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Observers\Support\RecordChanges;
 use SineMacula\Laravel\Authorization\Scopes\TenantScope;
 use SineMacula\Laravel\Authorization\Services\GrantService;
+use SineMacula\Laravel\Authorization\Services\Support\RoleVersions;
 use SineMacula\Laravel\Authorization\Support\InlinePolicies;
 use SineMacula\Laravel\Authorization\Support\OperationScope;
 use SineMacula\Laravel\Authorization\Support\RecordOwner;
@@ -87,7 +88,8 @@ final class RoleObserver
     }
 
     /**
-     * Capture the changed fields' values before the update, so the paired
+     * Discard a version set on the model, which only a change raises, and
+     * capture the changed fields' values before the update, so the paired
      * `updated` hook can report a complete before/after diff.
      *
      * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
@@ -95,7 +97,22 @@ final class RoleObserver
      */
     public function updating(Role $role): void
     {
+        if ($role->isDirty('version')) {
+            $role->setAttribute('version', $role->getRawOriginal('version'));
+        }
+
         RecordChanges::capture($role);
+    }
+
+    /**
+     * Start the role at its first version.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
+     * @return void
+     */
+    public function creating(Role $role): void
+    {
+        $role->setAttribute('version', 1);
     }
 
     /**
@@ -117,14 +134,16 @@ final class RoleObserver
     }
 
     /**
-     * Report the role updated, with the before/after diff captured in the
-     * paired `updating` hook.
+     * Raise the role's version and report the role updated, with the
+     * before/after diff captured in the paired `updating` hook.
      *
      * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
      * @return void
      */
     public function updated(Role $role): void
     {
+        RoleVersions::raise($role);
+
         OperationScope::dispatch(new RoleUpdated(
             OperationScope::current($role),
             Reference::of($role),
@@ -172,7 +191,8 @@ final class RoleObserver
      * reported as detached. The role is a grantee of its policies, a morph with
      * no foreign key, so the delete does not take those rows with it. With no
      * grant service bound, the delete throws rather than leaving them silently.
-     * A soft delete keeps them, so a restored role has its policies again.
+     * A soft delete keeps them, so a restored role has its policies again, and
+     * raises the version, since the row is still there to be changed.
      *
      * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
      * @return void
@@ -186,6 +206,8 @@ final class RoleObserver
             $grants = GrantService::instance() ?? throw new \LogicException('The authorization grant service is not bound; register the package\'s service provider.');
 
             $grants->revokeAll(Reference::of($role));
+        } else {
+            RoleVersions::raise($role);
         }
 
         /** @var array{grantees?: list<\SineMacula\Laravel\Authorization\Support\Reference>, permissions?: list<\SineMacula\Laravel\Authorization\Support\Reference>} $held */
