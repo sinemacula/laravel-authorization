@@ -108,6 +108,7 @@ use SineMacula\Laravel\Authorization\Services\PolicyService;
 use SineMacula\Laravel\Authorization\Services\PrincipalAccess;
 use SineMacula\Laravel\Authorization\Services\ResourcePolicyService;
 use SineMacula\Laravel\Authorization\Services\RoleExclusionService;
+use SineMacula\Laravel\Authorization\Services\RoleGrantQuery;
 use SineMacula\Laravel\Authorization\Services\RoleService;
 use SineMacula\Laravel\Authorization\Subject;
 use SineMacula\Laravel\Authorization\Support\DeclaredAbilities;
@@ -1484,6 +1485,7 @@ final class AuthorizationServiceProviderTest extends TestCase
             PrincipalAccess::class,
             GrantScopeQuery::class,
             HeldActionQuery::class,
+            RoleGrantQuery::class,
             AccessReview::class,
         ];
 

@@ -1072,3 +1072,39 @@ policies held. Both run on the write connection, outside the cache and without a
 an action and the policies held are read into memory, never the grants. For one consistent answer while grants change,
 ask inside a repeatable-read transaction. Like the grant scope query, it is a trusted service: never call it from an
 endpoint that would show a user what others hold. See [Held actions](../design/held-actions.md) for the design.
+
+## Role grant query
+
+`RoleGrantQuery` lists the role grants of many grantees at once, for a screen such as a page of members:
+
+```php
+use SineMacula\Laravel\Authorization\Services\RoleGrantQuery;
+
+$grants = app(RoleGrantQuery::class)->forTenant($members->keyBy('id')->all(), $organisation);
+
+foreach ($grants[$member->id] as $grant) {
+    $grant->role->displayName ?? $grant->role->name;
+    $grant->tenant;         // where it was granted; null for platform-wide
+    $grant->includeSubtree; // whether it reaches the tenants below
+    $grant->application;    // null for every application
+    $grant->expiresAt;      // null for never
+}
+```
+
+The answers have the keys of the grantees given, models or `Reference`s, and a grantee with no grants has an empty list.
+`$grant->role` is a `GrantedRole` with the role's `id`, `name`, `displayName`, `guard` and the `tenant` that owns it. One
+role granted in two scopes is two entries.
+
+- `forTenant()` lists the grants that apply in the tenant, those made above it or platform-wide that reach it included,
+  and those made below it. A grant in a sibling is never listed.
+- `acrossAllTenants()` lists every grant wherever it was made. Call it only for someone who may see every tenant.
+
+**What is not listed.** Expired grants, break-glass activations, permissions and policies held directly, roles inherited
+through a parent role, and grants to a grantee's identity. The grants of an inactive grantee are listed.
+
+**What it refuses.** More than `RoleGrantQuery::MAX_GRANTEES` grantees, with `TooManyGranteesException`: ask in chunks of
+that size. A grantee that names no record, such as an unsaved model, with `InvalidGranteeException`.
+
+**What it costs.** One query on the write connection, outside the cache, however many grantees and grants there are, and
+for `forTenant()` the tenant tree's own read of the tenant's ancestors. Like the grant scope query, it is a trusted
+service that decides nothing: authorize the caller before showing the answer.
