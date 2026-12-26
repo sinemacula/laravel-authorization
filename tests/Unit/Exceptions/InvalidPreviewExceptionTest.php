@@ -34,6 +34,7 @@ final class InvalidPreviewExceptionTest extends TestCase
             [InvalidPreviewException::rescoped(), 'A preview lists only in the tenant and application it was built for; build a new preview for another scope.'],
             [InvalidPreviewException::hypothetical(), 'A preview decides through the stored policies alone; withPolicies() cannot be combined with previewFor().'],
             [InvalidPreviewException::uncapped(), 'A preview keeps the session caps of the caller and the target; withoutSessionCaps() cannot be combined with previewFor().'],
+            [InvalidPreviewException::sessionless(), 'A preview cannot list through attainablePermissionsFor(): its target has no session to authenticate again in.'],
             [InvalidPreviewException::unidentified(), 'A preview needs a target that names a record, a model or a tenant with a key, so every preview decision can name it.'],
         ];
 

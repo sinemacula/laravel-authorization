@@ -20,8 +20,9 @@ use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionStage;
  * results, never a context or attribute value, so it is safe to log or store.
  *
  * An `insufficient_authentication` denial also carries the requirements that
- * alone kept an allow statement from applying, each with its unmet parts:
- * alternatives, any one of which met would allow the check. A decision that
+ * alone kept it from an allow, each with its unmet parts: alternatives, except
+ * at the administration stage, where several checks may each need one. Meeting
+ * them is no promise of an allow: the check is decided again. A decision that
  * read an authentication requirement carries how long it may be reused: never
  * beyond the instant a met requirement stops being met, nor in another session.
  * It keeps that session only as a non-reversible fingerprint, never the session

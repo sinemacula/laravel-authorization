@@ -380,9 +380,11 @@ and at least one allow statement names the action and the resource with every ot
 requirement unmet. It ranks above `condition_failed`, and deny precedence always wins. A requirement that cannot be
 checked is undecidable, not unmet, so its statement is no candidate and, alone, leaves the check `condition_failed`. The
 decision's `requirements` lists each such statement's requirement with its unmet parts, as an `UnmetRequirement`: they
-are alternatives, any one of which met would allow the check. On a deny statement an unmet requirement is a test that
-does not hold, so the deny does not apply, while one that cannot be checked applies it, as any undecidable test does.
-The trace records the requirement as the key `authentication`, with whether it held, and never a proof.
+are alternatives. Meeting one is no promise of an allow, since the check is decided again: a deny guarded by the same
+requirement then applies, and a [mandatory requirement](#mandatory-requirements) may still be unmet. On a deny statement
+an unmet requirement is a test that does not hold, so the deny does not apply, while one that cannot be checked applies
+it, as any undecidable test does. The trace records the requirement as the key `authentication`, with whether it held,
+and never a proof.
 
 `authorize()`, and the `permission:` and `authorize:` middleware, throw
 `SineMacula\Laravel\Authorization\Exceptions\InsufficientAuthenticationException` for it, except in a preview, which
@@ -470,7 +472,8 @@ requirement alone, and nothing else refuses it once those are met. The refusal t
 action that needed it. Anything else refuses the change for its own reason. As with any step-up, the change is decided
 again afterwards, and may still be refused when a policy denies it once the requirement is met.
 
-`permissionsFor()` leaves out an action whose requirement is unmet, and `whereAuthorized()` judges the action's
+`permissionsFor()` leaves out an action whose requirement is unmet, which `attainablePermissionsFor()` lists with it
+(see [Effective permissions](checking-access.md#effective-permissions)), and `whereAuthorized()` judges the action's
 requirement once when the query is built, never when it runs, keeping no row while it is unmet; the checker must then be
 marked `ScopeInvariant`, or the query is refused. A decision that read one is reused no longer than it stays met.
 

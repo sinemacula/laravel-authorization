@@ -108,7 +108,8 @@ impersonates: the guard, the session, the Gate and Blade stay the caller's.
 11. **Refused on a preview.** On a preview, `for()`, `forActor()`, `forUser()`, `previewFor()`, and `permissionsFor()`
     or `heldPermissionsFor()` naming a subject would change the target, a listing in another tenant or application
     would change the scope, `withPolicies()` would answer through hypothetical policies, and `withoutSessionCaps()`
-    would lift the target's credential caps: each throws `InvalidPreviewException` before anything is decided. A
+    would lift the target's credential caps: each throws `InvalidPreviewException` before anything is decided, and so
+    does `attainablePermissionsFor()`, as the target has no session to authenticate again in. A
     manager carrying a policy override, or built by `withoutSessionCaps()`, cannot build a preview either, so neither
     party is decided through hypothetical policies or without session caps. `capped()` is allowed: it caps the target's
     checks alone, never the previewer's admission, and a cap on the caller's manager still caps the admission.
