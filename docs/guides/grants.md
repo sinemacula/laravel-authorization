@@ -114,7 +114,7 @@ php artisan authorization:sync --dry-run --format=json
 ### Declared roles
 
 A class implementing `RoleProvider`, listed under `role_providers`, declares the platform's built-in roles, each a
-`RoleDefinition` with a stable lower-case UUID, a name, the names of the declared permissions it carries, and optionally
+`RoleDefinition` with a stable key, a name, the names of the declared permissions it carries, and optionally
 a guard, a rank, a description and grant limits:
 
 ```php
@@ -129,7 +129,7 @@ final class PlatformRoles implements RoleProvider
     {
         return [
             new RoleDefinition(
-                id: '0f5a2b1e-6c1d-4f7a-9b3e-2d4c5e6f7a8b',
+                key: 'platform.admin',
                 name: 'platform-admin',
                 permissions: ['posts:edit', 'posts:publish'],
                 rank: 1,
@@ -143,13 +143,43 @@ final class PlatformRoles implements RoleProvider
 ```
 
 `authorization:sync` writes the declared roles after the permissions, in the same transaction and operation. Each role
-is found by its id: one with no row is created as a platform system role, and one whose name, rank or description
+is found by its key: one with no row is created as a platform system role, and one whose name, rank or description
 differs is updated in place, so renaming a declaration renames the role. The permissions a declared role carries
 directly are made exactly the declared ones, granted forever: a missing one is granted, an expiring one made permanent
 and one left out revoked. A permission name is read under the role's guard, else guard-agnostic, and one declared for
 neither fails the sync. Each change goes through `forceSystem()`, so it is reported with `SystemOverrideUsed`. The roles
 are listed in a table of their own, and under `roles` in JSON; `--dry-run` exits with `1` when a role would be added or
 updated.
+
+A key is lower-case words joined by dots, each a letter then letters, digits, `_` or `-`, at most 191 characters in all.
+It is the role's identity, so never change it: a declaration given another key is another role. The role's id is
+generated, and differs between databases, so refer to a declared role by its key:
+
+```php
+$role->catalogue_key === 'platform.admin'; // null for a role that is not declared
+
+$roles = Role::query()->whereIn('catalogue_key', ['platform.admin', 'platform.editor'])->get()->keyBy('catalogue_key');
+```
+
+Only the sync gives a role a key. It cannot be mass assigned, and a save that would add, change or clear one, or stop a
+role with a key being a system role, is refused with `CatalogueKeyProtectedException`, `forceSystem()` included. As with
+system protection, a write that fires no model events is not checked. A copy made with `replicate()` has no key.
+
+Two syncs may run at once, as when two servers deploy together. One the database refuses because of the other starts
+again, up to three times in all, and finds the roles already there; only the try that commits dispatches events.
+
+**Upgrading from 0.7.** A definition took the role's UUID as `id`; it now takes a `key`. After the package's migrations
+and before the first sync, give each role synced under a UUID its key, in a migration of your own:
+
+```php
+DB::connection(config('authorization.connection'))
+    ->table('roles')
+    ->where('id', '0f5a2b1e-6c1d-4f7a-9b3e-2d4c5e6f7a8b')
+    ->update(['catalogue_key' => 'platform.admin']);
+```
+
+The role keeps its id and its grants. Without a key, a role whose name is unchanged fails the sync, and one also renamed
+in code is created again as a second role, with none of the first one's grants.
 
 The grant limits restrict where the role is granted and to whom. `placement` is `any` (the default), `platform`
 (platform-wide only), `tenant` (in a tenant only) or `root_tenant` (in a tenant the bound tree gives no ancestors);
@@ -160,7 +190,7 @@ refused with `RoleGrantLimitException`, a delegated one with `AuthorizationExcep
 `administration.grantee`, and a batch with one refused writes nothing. A sync that would set limits a live grant or
 break-glass activation of the role breaks fails with exit code `2`, naming them; revoke them first.
 
-The sync never adopts a role. A declaration whose id belongs to a tenant's role or a role that is not a system role,
+The sync never adopts a role. A declaration whose key belongs to a tenant's role or a role that is not a system role,
 whose guard differs from its role's, whose name and guard another platform role holds, or whose name a tenant role holds
 for an overlapping guard fails the sync with exit code `2` before anything is written; change such a role in a migration
 of your own. A platform system role no provider declares is listed as `undeclared` and never changed, with or without

@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Console\Support\RoleCatalogueWriter;
 use SineMacula\Laravel\Authorization\Console\Support\RoleDiffBuilder;
@@ -24,6 +25,7 @@ use SineMacula\Laravel\Authorization\Support\OperationScope;
 use SineMacula\Laravel\Authorization\Support\PermissionDefinition;
 use SineMacula\Laravel\Authorization\Support\RoleDefinition;
 use Tests\Concerns\ReadsDispatchedEvents;
+use Tests\Concerns\StoresDeclaredRoles;
 use Tests\TestCase;
 
 /**
@@ -40,10 +42,10 @@ use Tests\TestCase;
 #[CoversClass(RoleCatalogueWriter::class)]
 final class RoleCatalogueWriterTest extends TestCase
 {
-    use ReadsDispatchedEvents;
+    use ReadsDispatchedEvents, StoresDeclaredRoles;
 
-    /** @var string The id of the declared role. */
-    private const string ID = '0f5a2b1e-6c1d-4f7a-9b3e-2d4c5e6f7a8b';
+    /** @var string The key of the declared role. */
+    private const string KEY = 'platform.admin';
 
     /** @var list<class-string> The events the writes dispatch. */
     private const array EVENTS = [
@@ -57,8 +59,8 @@ final class RoleCatalogueWriterTest extends TestCase
 
     /**
      * A role with no row is created as a platform system role under its
-     * declared id, carrying each declared permission forever, and the change to
-     * a system role's permissions is reported as an override.
+     * declared key, carrying each declared permission forever, and the change
+     * to a system role's permissions is reported as an override.
      *
      * @return void
      */
@@ -72,10 +74,11 @@ final class RoleCatalogueWriterTest extends TestCase
 
         $declared = [new PermissionDefinition('posts:edit', guard: 'web'), new PermissionDefinition('posts:read')];
 
-        self::sync(new RoleDefinition(self::ID, 'admin', ['posts:edit', 'posts:read'], 'web', 1, 'Administers', GrantPlacement::ROOT_TENANT), $declared);
+        self::sync(new RoleDefinition(self::KEY, 'admin', ['posts:edit', 'posts:read'], 'web', 1, 'Administers', GrantPlacement::ROOT_TENANT), $declared);
 
-        $role = Role::query()->findOrFail(self::ID);
+        $role = self::stored();
 
+        self::assertTrue(Str::isUuid($role->id));
         self::assertSame(['admin', 'web', 1, 'Administers', true, null], [$role->name, $role->guard, $role->rank, $role->description, $role->is_system, $role->tenant_type]);
         self::assertSame([GrantPlacement::ROOT_TENANT, GranteeKind::ANY], [$role->placement, $role->grantees]);
         self::assertEqualsCanonicalizing([['posts:edit', 'web', null], ['posts:read', null, null]], self::carried());
@@ -93,7 +96,7 @@ final class RoleCatalogueWriterTest extends TestCase
      */
     public function testARoleIsUpdatedAndItsPermissionsMadeTheDeclaredOnes(): void
     {
-        $role    = Role::query()->forceCreate(['id' => self::ID, 'name' => 'admin', 'rank' => 5, 'is_system' => true]);
+        $role    = self::declaredRole(self::KEY, 'admin', ['rank' => 5]);
         $expired = Permission::query()->create(['name' => 'posts:edit']);
         $extra   = Permission::query()->create(['name' => 'posts:purge']);
 
@@ -108,7 +111,9 @@ final class RoleCatalogueWriterTest extends TestCase
 
         $declared = [new PermissionDefinition('posts:edit'), new PermissionDefinition('posts:read')];
 
-        self::sync(new RoleDefinition(self::ID, 'administrator', ['posts:edit', 'posts:read'], rank: 1), $declared);
+        self::sync(new RoleDefinition(self::KEY, 'administrator', ['posts:edit', 'posts:read'], rank: 1), $declared);
+
+        self::assertSame($role->id, self::stored()->id);
 
         $role->refresh();
 
@@ -129,20 +134,20 @@ final class RoleCatalogueWriterTest extends TestCase
      */
     public function testOnlyWhatDiffersIsWritten(): void
     {
-        $role = Role::query()->forceCreate(['id' => self::ID, 'name' => 'admin', 'is_system' => true]);
+        $role = self::declaredRole(self::KEY, 'admin');
 
         Permission::query()->create(['name' => 'posts:edit']);
 
         Event::fake(self::EVENTS);
 
-        self::sync(new RoleDefinition(self::ID, 'admin', ['posts:edit']), [new PermissionDefinition('posts:edit')]);
+        self::sync(new RoleDefinition(self::KEY, 'admin', ['posts:edit']), [new PermissionDefinition('posts:edit')]);
 
         Event::assertNotDispatched(RoleUpdated::class);
         Event::assertDispatchedTimes(PermissionGranted::class, 1);
 
         Event::fake(self::EVENTS);
 
-        self::sync(new RoleDefinition(self::ID, 'admin', ['posts:edit'], description: 'Administers'), [new PermissionDefinition('posts:edit')]);
+        self::sync(new RoleDefinition(self::KEY, 'admin', ['posts:edit'], description: 'Administers'), [new PermissionDefinition('posts:edit')]);
 
         self::assertSame('Administers', $role->refresh()->description);
         Event::assertDispatchedTimes(RoleUpdated::class, 1);
@@ -158,11 +163,11 @@ final class RoleCatalogueWriterTest extends TestCase
      */
     public function testARolesLimitsAreWrittenThroughTheOverride(): void
     {
-        $role = Role::query()->forceCreate(['id' => self::ID, 'name' => 'admin', 'is_system' => true]);
+        $role = self::declaredRole(self::KEY, 'admin');
 
         Event::fake(self::EVENTS);
 
-        self::sync(new RoleDefinition(self::ID, 'admin', placement: GrantPlacement::PLATFORM, grantees: GranteeKind::NON_MACHINE), []);
+        self::sync(new RoleDefinition(self::KEY, 'admin', placement: GrantPlacement::PLATFORM, grantees: GranteeKind::NON_MACHINE), []);
 
         $role->refresh();
 
@@ -178,11 +183,11 @@ final class RoleCatalogueWriterTest extends TestCase
      */
     public function testAnUnchangedRoleIsNotWritten(): void
     {
-        Role::query()->forceCreate(['id' => self::ID, 'name' => 'admin', 'is_system' => true]);
+        self::declaredRole(self::KEY, 'admin');
 
         Event::fake(self::EVENTS);
 
-        self::sync(new RoleDefinition(self::ID, 'admin'), []);
+        self::sync(new RoleDefinition(self::KEY, 'admin'), []);
 
         Event::assertNothingDispatched();
     }
@@ -199,17 +204,17 @@ final class RoleCatalogueWriterTest extends TestCase
 
         Permission::query()->create(['name' => 'posts:edit']);
 
-        self::sync(new RoleDefinition(self::ID, 'editor'), []);
-        self::assertSame(1, Role::query()->findOrFail(self::ID)->version);
+        self::sync(new RoleDefinition(self::KEY, 'editor'), []);
+        self::assertSame(1, self::stored()->version);
 
-        self::sync(new RoleDefinition(self::ID, 'editor', ['posts:edit']), $declared);
-        self::assertSame(2, Role::query()->findOrFail(self::ID)->version);
+        self::sync(new RoleDefinition(self::KEY, 'editor', ['posts:edit']), $declared);
+        self::assertSame(2, self::stored()->version);
 
-        self::sync(new RoleDefinition(self::ID, 'writer', ['posts:edit']), $declared);
-        self::assertSame(3, Role::query()->findOrFail(self::ID)->version);
+        self::sync(new RoleDefinition(self::KEY, 'writer', ['posts:edit']), $declared);
+        self::assertSame(3, self::stored()->version);
 
-        self::sync(new RoleDefinition(self::ID, 'writer', ['posts:edit']), $declared);
-        self::assertSame(3, Role::query()->findOrFail(self::ID)->version);
+        self::sync(new RoleDefinition(self::KEY, 'writer', ['posts:edit']), $declared);
+        self::assertSame(3, self::stored()->version);
     }
 
     /**
@@ -224,6 +229,16 @@ final class RoleCatalogueWriterTest extends TestCase
         OperationScope::run(Operation::begin(), static function () use ($definition, $permissions): void {
             (new RoleCatalogueWriter)->apply((new RoleDiffBuilder)->build([['definition' => $definition, 'permissions' => $permissions]]));
         });
+    }
+
+    /**
+     * Return the declared role as stored.
+     *
+     * @return \SineMacula\Laravel\Authorization\Models\Role
+     */
+    private static function stored(): Role
+    {
+        return Role::query()->where('catalogue_key', self::KEY)->firstOrFail();
     }
 
     /**
@@ -246,7 +261,7 @@ final class RoleCatalogueWriterTest extends TestCase
         /** @var list<array{string, string|null, string|null}> */
         return DB::table('role_permissions')
             ->join('permissions', 'permissions.id', '=', 'role_permissions.permission_id')
-            ->where('role_id', self::ID)
+            ->where('role_id', self::stored()->id)
             ->get(['permissions.name', 'permissions.guard', 'role_permissions.expires_at'])
             ->map(static fn (object $row): array => \array_values((array) $row))
             ->all();

@@ -27,8 +27,8 @@ use Tests\TestCase;
 #[CoversClass(RoleChange::class)]
 final class RoleChangeTest extends TestCase
 {
-    /** @var string The role's id. */
-    private const string ID = '0f5a2b1e-6c1d-4f7a-9b3e-2d4c5e6f7a8b';
+    /** @var string The key of the declared role. */
+    private const string KEY = 'platform.admin';
 
     /**
      * Return a row of each kind, with whether it differs.
@@ -58,7 +58,7 @@ final class RoleChangeTest extends TestCase
     #[DataProvider('rows')]
     public function testTheRoleChangesWhenItsColumnsDiffer(?Role $row, bool $changes): void
     {
-        $change = new RoleChange(new RoleDefinition(self::ID, 'admin', rank: 1, description: 'Administers'), $row, [], []);
+        $change = new RoleChange(new RoleDefinition(self::KEY, 'admin', rank: 1, description: 'Administers'), $row, [], []);
 
         self::assertSame($changes, $change->changesRole());
         self::assertSame($changes, $change->isChanged());
@@ -72,7 +72,7 @@ final class RoleChangeTest extends TestCase
      */
     public function testAPermissionToGrantOrRevokeIsAChange(): void
     {
-        $definition = new RoleDefinition(self::ID, 'admin');
+        $definition = new RoleDefinition(self::KEY, 'admin');
         $row        = new Role(['name' => 'admin']);
 
         self::assertTrue((new RoleChange($definition, $row, [new PermissionDefinition('posts:edit')], []))->isChanged());
@@ -88,8 +88,8 @@ final class RoleChangeTest extends TestCase
      */
     public function testTheLimitsChangeWhenEitherDiffers(): void
     {
-        $limited = new RoleDefinition(self::ID, 'admin', placement: GrantPlacement::ROOT_TENANT, grantees: GranteeKind::NON_MACHINE);
-        $free    = new RoleDefinition(self::ID, 'admin');
+        $limited = new RoleDefinition(self::KEY, 'admin', placement: GrantPlacement::ROOT_TENANT, grantees: GranteeKind::NON_MACHINE);
+        $free    = new RoleDefinition(self::KEY, 'admin');
         $row     = static fn (?GrantPlacement $placement, ?GranteeKind $limit): Role => (new Role)->forceFill(['name' => 'admin', 'placement' => $placement, 'grantees' => $limit]);
 
         self::assertFalse((new RoleChange($free, $row(null, null), [], []))->changesLimits());

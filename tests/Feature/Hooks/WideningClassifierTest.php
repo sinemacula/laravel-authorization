@@ -15,6 +15,7 @@ use SineMacula\Laravel\Authorization\Contracts\TenantTree;
 use SineMacula\Laravel\Authorization\Enums\GrantTarget;
 use SineMacula\Laravel\Authorization\Enums\WideningReason;
 use SineMacula\Laravel\Authorization\Exceptions\UnresolvableRecipientException;
+use SineMacula\Laravel\Authorization\Hooks\GrantedTarget;
 use SineMacula\Laravel\Authorization\Hooks\GrantWidening;
 use SineMacula\Laravel\Authorization\Hooks\ProposedGrant;
 use SineMacula\Laravel\Authorization\Hooks\WideningClassifier;
@@ -521,7 +522,7 @@ final class WideningClassifierTest extends TestCase
      */
     public function testAProposalNoTableAnswersIsClassifiedAsNew(): void
     {
-        $proposal = new ProposedGrant('membership.create', new Reference('memberships', '1'), self::tenant('acct1'), null, true, null);
+        $proposal = new ProposedGrant('membership.create', new GrantedTarget('memberships', '1'), self::tenant('acct1'), null, true, null);
 
         self::assertSame([WideningReason::NEW_TENANT], WideningClassifier::classify(Operation::begin(), self::principal('p1'), [$proposal])?->reasons);
         self::assertNull(WideningClassifier::classify(Operation::begin(), self::principal('p1'), []));

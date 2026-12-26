@@ -54,7 +54,7 @@ final readonly class RoleLimitConflicts
 
                 $named = \implode(', ', \array_slice($breaking, 0, self::NAMED)) . (\count($breaking) > self::NAMED ? ', ...' : '');
 
-                throw new InvalidRoleCatalogueException("role {$change->definition->id}", \count($breaking) . " live grants break its new limits ({$named}); revoke them first.");
+                throw new InvalidRoleCatalogueException("role {$change->definition->key}", \count($breaking) . " live grants break its new limits ({$named}); revoke them first.");
             }
         }
     }

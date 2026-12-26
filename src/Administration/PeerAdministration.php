@@ -20,12 +20,12 @@ use SineMacula\Laravel\Authorization\Support\TenantChain;
  * under `authorization.rank.peer_managed_roles`, by an actor holding that role,
  * passes the rank rule at equal rank (see `OperationConstraints`).
  *
- * The role must be, as stored, a platform role (no owning tenant) whose name
- * and guard match an entry exactly, so a role a tenant defines under the same
- * name never qualifies. The actor must hold that role row itself by an ordinary
- * live grant, never a break-glass activation, in the grant's tenant and
- * application, through its principal or the identity granting to it, read on
- * the write connection. Anything that cannot be read never qualifies.
+ * The role must be, as stored, a platform role (no owning tenant) whose key, or
+ * whose name and guard, match an entry exactly, so a role a tenant defines
+ * under the same name never qualifies. The actor must hold that role row itself
+ * by an ordinary live grant, never a break-glass activation, in the grant's
+ * tenant and application, through its principal or the identity granting to it,
+ * read on the write connection. Anything that cannot be read never qualifies.
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
@@ -58,8 +58,9 @@ final class PeerAdministration
     }
 
     /**
-     * Determine whether the role's stored row is a platform role whose name and
-     * guard match a listed entry byte for byte, whatever the collation.
+     * Determine whether the role's stored row is a platform role whose key, or
+     * name and guard, match a listed entry byte for byte, whatever the
+     * collation.
      *
      * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
      * @return bool
@@ -70,7 +71,8 @@ final class PeerAdministration
         $query  = $role->newQuery()->withoutGlobalScopes()->useWritePdo()->whereKey($role->getKey());
         $stored = TenantChain::whereNullTenant($query, $role->qualifyColumn('tenant_type'), $role->qualifyColumn('tenant_id'))->first();
 
-        return $stored !== null && \in_array(['name' => $stored->name, 'guard' => $stored->guard], $listed, true);
+        return $stored !== null
+            && (\in_array($stored->catalogue_key, $listed, true) || \in_array(['name' => $stored->name, 'guard' => $stored->guard], $listed, true));
     }
 
     /**

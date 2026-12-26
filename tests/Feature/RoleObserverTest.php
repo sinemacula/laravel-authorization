@@ -646,6 +646,27 @@ final class RoleObserverTest extends TestCase
     }
 
     /**
+     * A copy of a declared role has no key, and a role created without one says
+     * so without being read again.
+     *
+     * @return void
+     */
+    public function testACopyOfARoleHasNoCatalogueKey(): void
+    {
+        $role = Role::query()->create(['name' => 'admin']);
+
+        self::assertArrayHasKey('catalogue_key', $role->getAttributes());
+
+        DB::table('roles')->where('id', $role->id)->update(['catalogue_key' => 'platform.admin']);
+
+        $copy = $role->refresh()->replicate()->fill(['name' => 'copy']);
+
+        self::assertTrue($copy->save());
+        self::assertNull($copy->refresh()->catalogue_key);
+        self::assertSame('platform.admin', $role->refresh()->catalogue_key);
+    }
+
+    /**
      * A role starts at version one and an update raises it. A version set on
      * the model is discarded, so a save never rewinds the one stored, and one
      * set alone writes nothing.

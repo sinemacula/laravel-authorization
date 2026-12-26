@@ -17,6 +17,7 @@ use SineMacula\Laravel\Authorization\Exceptions\GrantHookRecursionException;
 use SineMacula\Laravel\Authorization\Exceptions\GrantRefusedException;
 use SineMacula\Laravel\Authorization\Exceptions\NestedGrantException;
 use SineMacula\Laravel\Authorization\Exceptions\TransactionConflictException;
+use SineMacula\Laravel\Authorization\Hooks\GrantedTarget;
 use SineMacula\Laravel\Authorization\Hooks\GrantRemoval;
 use SineMacula\Laravel\Authorization\Hooks\GrantRemovalHooks;
 use SineMacula\Laravel\Authorization\Hooks\GrantTerms;
@@ -39,6 +40,7 @@ use Tests\Concerns\ActsAsAdministrator;
 use Tests\Concerns\RacesDelegatedCalls;
 use Tests\Concerns\RecordsRowLocks;
 use Tests\Concerns\ReportsEveryDecision;
+use Tests\Concerns\StoresDeclaredRoles;
 use Tests\Concerns\UsesAnAuthorizationConnection;
 use Tests\Feature\Stubs\StubGrantee;
 use Tests\Fixtures\RemovalHooks\RecordingRemovalHook;
@@ -62,7 +64,7 @@ use Tests\TestCase;
 #[CoversClass(HookRunner::class)]
 final class RemovalPhaseTest extends TestCase
 {
-    use ActsAsAdministrator, RacesDelegatedCalls, RecordsRowLocks, ReportsEveryDecision, UsesAnAuthorizationConnection;
+    use ActsAsAdministrator, RacesDelegatedCalls, RecordsRowLocks, ReportsEveryDecision, StoresDeclaredRoles, UsesAnAuthorizationConnection;
 
     /**
      * With nothing bound, or the composite holding no hook, nothing is read for
@@ -122,13 +124,52 @@ final class RemovalPhaseTest extends TestCase
 
         $this->app?->offsetUnset(GrantRemovalHook::class);
 
-        $change = new RemovedGrant('authorization:role.grant', Reference::of($role), null, null, new GrantTerms(true, null), new GrantTerms(false, null));
+        $change = new RemovedGrant('authorization:role.grant', GrantedTarget::of($role), null, null, new GrantTerms(true, null), new GrantTerms(false, null));
 
         RemovalPhase::before(Operation::begin(), $user, $propose)->assertWrote([$change]);
 
         $this->expectExceptionObject(DependencyChangedException::removal());
 
         $phase->assertWrote([null, $change]);
+    }
+
+    /**
+     * The hook is handed each declared role's key when everything a grantee
+     * holds is taken away, in as many queries however many roles it holds.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testTheHookSeesEachDeclaredRolesKey(): void
+    {
+        $few  = self::user('few');
+        $many = self::user('many');
+        $hook = $this->hook();
+
+        foreach (\range(1, 8) as $index) {
+            self::grants()->grantRole($many, self::declaredRole("team.role-{$index}", "role-{$index}"));
+        }
+
+        self::grants()->grantRole($few, 'role-1');
+
+        self::grants()->grantRole($many, Role::query()->create(['name' => 'made-by-hand']));
+
+        $read = static function (StubGrantee $grantee): int {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            RemovalPhase::everything(Reference::of($grantee), false);
+
+            return \count(DB::getQueryLog());
+        };
+
+        self::assertSame($read($few), $read($many));
+
+        self::grants()->revokeAll($many);
+
+        $keys = \array_map(static fn (RemovedGrant $change): ?string => $change->target->catalogueKey, $hook->removals[0]->changes);
+
+        self::assertEqualsCanonicalizing([null, ...\array_map(static fn (int $index): string => "team.role-{$index}", \range(1, 8))], $keys);
     }
 
     /**

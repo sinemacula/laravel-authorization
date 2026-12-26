@@ -13,7 +13,7 @@ use SineMacula\Laravel\Authorization\Support\PermissionDefinition;
 /**
  * The difference between the declared roles and the platform's roles.
  *
- * - `add`: declared, with no row of its id.
+ * - `add`: declared, with no row of its key.
  * - `update`: declared, with a row whose name, rank, description, grant limits
  *   or direct permissions differ.
  * - `undeclared`: a platform system role no provider declares; reported and
@@ -22,7 +22,7 @@ use SineMacula\Laravel\Authorization\Support\PermissionDefinition;
  * - `unchanged`: declared, with a row that already matches.
  *
  * @phpstan-type RoleEntry array{
- *     action: string, id: string, name: string, guard: string|null, rank: int|null, description: string|null,
+ *     action: string, key: string|null, id: string|null, name: string, guard: string|null, rank: int|null, description: string|null,
  *     placement: string, grantees: string, grant: list<string>, revoke: list<string>
  * }
  *
@@ -93,10 +93,12 @@ final readonly class RoleDiff
     private static function entry(string $action, Role|RoleChange $role): array
     {
         $described = $role instanceof RoleChange ? $role->definition : $role;
+        $row       = $role instanceof RoleChange ? $role->row : $role;
 
         return [
             'action'      => $action,
-            'id'          => $described->id,
+            'key'         => $role instanceof RoleChange ? $role->definition->key : $role->catalogue_key,
+            'id'          => $row?->id,
             'name'        => $described->name,
             'guard'       => $described->guard,
             'rank'        => $described->rank,

@@ -10,8 +10,9 @@ use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
 /**
  * One platform system role the application declares in code.
  *
- * The id is the role's identity: `authorization:sync` creates the role under it
- * and finds it by it, so a declaration renamed in code renames the row. The
+ * The key is the role's identity: `authorization:sync` creates the role with it
+ * and finds it by it, so a declaration renamed in code renames the row, while
+ * one given another key is another role. The key is never the row's id. The
  * permissions are the names of declared permissions the role carries directly,
  * each read under the role's guard, else guard-agnostic. The placement and the
  * grantees limit where the role may be granted and to whom, on every grant and
@@ -25,7 +26,7 @@ final readonly class RoleDefinition
     /**
      * Create a new role definition.
      *
-     * @param  string  $id
+     * @param  string  $key
      * @param  string  $name
      * @param  list<string>  $permissions
      * @param  string|null  $guard
@@ -36,8 +37,8 @@ final readonly class RoleDefinition
      */
     public function __construct(
 
-        /** The role's UUID, which never changes. */
-        public string $id,
+        /** The role's key, such as `platform.admin`, which never changes. */
+        public string $key,
 
         /** Role name, checked against the package's name rules. */
         public string $name,

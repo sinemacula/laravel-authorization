@@ -22,10 +22,11 @@ final readonly class GrantedRole
      * @param  string|null  $displayName
      * @param  string|null  $guard
      * @param  \SineMacula\Laravel\Authorization\Support\Reference|null  $tenant
+     * @param  string|null  $catalogueKey
      */
     public function __construct(
 
-        /** The role's key. */
+        /** The role's id. */
         public string $id,
 
         /** The role's name. */
@@ -39,5 +40,8 @@ final readonly class GrantedRole
 
         /** The tenant that owns the role; null for the platform. */
         public ?Reference $tenant,
+
+        /** The key a declared role is identified by; null for any other role. */
+        public ?string $catalogueKey = null,
     ) {}
 }

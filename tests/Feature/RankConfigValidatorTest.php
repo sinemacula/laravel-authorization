@@ -27,14 +27,14 @@ final class RankConfigValidatorTest extends TestCase
     private const string PATH = 'authorization.rank.peer_managed_roles';
 
     /**
-     * A list of entries each setting a name and a guard, null among them, is
-     * read as it is; an empty list lists none.
+     * A list of entries each a role key or setting a name and a guard, null
+     * among them, is read as it is; an empty list lists none.
      *
      * @return void
      */
     public function testAListOfNamesAndGuardsIsRead(): void
     {
-        $roles = [['name' => 'owner', 'guard' => 'web'], ['name' => 'owner', 'guard' => null]];
+        $roles = [['name' => 'owner', 'guard' => 'web'], ['name' => 'owner', 'guard' => null], 'platform.owner'];
 
         self::assertSame($roles, RankConfigValidator::roles($roles));
         self::assertSame([], RankConfigValidator::roles([]));
@@ -55,7 +55,8 @@ final class RankConfigValidatorTest extends TestCase
         yield 'null' => [null, self::PATH, 'invalid_type', 'expected a list of roles, got \'null\' (null).'];
         yield 'a name' => ['owner', self::PATH, 'invalid_type', 'expected a list of roles, got \'owner\' (string).'];
         yield 'a map' => [['top' => ['name' => 'owner', 'guard' => null]], self::PATH, 'invalid_type', 'expected a list of roles, got \'array\' (array).'];
-        yield 'an entry that is a name' => [['owner'], self::PATH . '.0', 'invalid_type', 'expected an array, got \'owner\' (string).'];
+        yield 'an entry that is a number' => [[1], self::PATH . '.0', 'invalid_type', 'expected an array, got 1 (int).'];
+        yield 'an entry that is no role key' => [['Owner'], self::PATH . '.0', 'invalid_value', 'expected a role key, such as \'platform.admin\', got \'Owner\' (string).'];
         $tenanted = [['name' => 'owner', 'guard' => null, 'tenant' => 'a']];
 
         yield 'an entry with an unknown key' => [$tenanted, self::PATH . '.0.tenant', 'unknown_key', 'unknown key \'tenant\'; expected one of name, guard.'];

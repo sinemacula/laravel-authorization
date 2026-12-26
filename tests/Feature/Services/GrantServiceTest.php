@@ -61,6 +61,7 @@ use SineMacula\Laravel\Authorization\Exceptions\UnknownPermissionException;
 use SineMacula\Laravel\Authorization\Exceptions\UnknownRoleException;
 use SineMacula\Laravel\Authorization\Exceptions\UnwrittenGrantException;
 use SineMacula\Laravel\Authorization\Facades\Authorization;
+use SineMacula\Laravel\Authorization\Hooks\GrantedTarget;
 use SineMacula\Laravel\Authorization\Hooks\GrantWidening;
 use SineMacula\Laravel\Authorization\Hooks\ProposedGrant;
 use SineMacula\Laravel\Authorization\Models\BreakGlassActivation;
@@ -4375,12 +4376,12 @@ final class GrantServiceTest extends TestCase
     }
 
     /**
-     * Return the name of the role the reference names.
+     * Return the name of the role the target names.
      *
-     * @param  \SineMacula\Laravel\Authorization\Support\Reference  $role
+     * @param  \SineMacula\Laravel\Authorization\Hooks\GrantedTarget  $role
      * @return string
      */
-    private static function nameOf(Reference $role): string
+    private static function nameOf(GrantedTarget $role): string
     {
         $name = Role::query()->withoutGlobalScopes()->findOrFail($role->id)->getAttribute('name');
 

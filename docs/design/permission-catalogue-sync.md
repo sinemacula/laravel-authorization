@@ -152,8 +152,9 @@ php artisan authorization:sync
 
 The JSON output carries `dry_run`, `prune`, a `summary` with a count for each of the six actions, and `permissions`, one
 entry per row with its `action`, `name`, `guard`, `description` and `category`, then `role_summary` and `roles`, one
-entry per role with its `action`, `id`, `name`, `guard`, `rank`, `description`, `placement`, `grantees`, and the names
-of the permissions it is to be granted (`grant`) and revoked (`revoke`).
+entry per role with its `action`, `key` (null for an undeclared role without one), `id` (null for one to add), `name`,
+`guard`, `rank`, `description`, `placement`, `grantees`, and the names of the permissions it is to be granted (`grant`)
+and revoked (`revoke`).
 
 ### Exit Codes
 
@@ -183,16 +184,17 @@ A stale row is drift only under `--prune`, since without it the sync would leave
 ## Declared roles
 
 Classes implementing `RoleProvider`, listed in `authorization.role_providers`, declare the platform's built-in roles as
-`RoleDefinition`s: a stable lower-case UUID, a name, the names of the declared permissions the role carries directly,
+`RoleDefinition`s: a stable key, a name, the names of the declared permissions the role carries directly,
 and an optional guard, rank, description and grant limits. With none configured the sync reads and lists no roles.
 
-1. **Every declaration is checked before anything is written.** A lower-case UUID id, a valid role name, a guard that is
-   null or non-empty, no id or name and guard declared twice, and every permission declared under the role's guard or
+1. **Every declaration is checked before anything is written.** A valid key, a valid role name, a guard that is
+   null or non-empty, no key or name and guard declared twice, and every permission declared under the role's guard or
    guard-agnostic. A failure is `InvalidRoleCatalogueException`, exit code 2.
-2. **The id is the identity.** A declaration with no row of its id creates a platform system role under it; one whose
+2. **The key is the identity.** It is stored in `catalogue_key`, unique, null for any other role, and the row's id is
+   generated. A declaration with no row of its key creates a platform system role with it; one whose
    row's name, rank, description or grant limits differ updates the row in place, so a declaration renamed in code
    renames the role.
-3. **The sync never adopts a role.** A declaration whose id belongs to a tenant's role or to a role that is not a system
+3. **The sync never adopts a role.** A declaration whose key belongs to a tenant's role or to a role that is not a system
    role, whose guard differs from its row's, whose name and guard another platform role holds, or whose name a tenant
    role holds for an overlapping guard (which the role observer would refuse) fails the sync before anything is written.
    Adopting a role, or changing a role's guard, is a migration of the application's own.
@@ -215,6 +217,15 @@ and an optional guard, rank, description and grant limits. With none configured 
    them, before anything is written; revoke them first. Those grants are read under a row lock, and a grant reads the
    limits under a shared lock, so neither is made past the other.
 
+8. **Only the sync writes a key.** It is given as the role is created and never changes. The role observer refuses any
+   other save that adds, changes or clears one, or that stops a role with a key being a system role, `forceSystem()`
+   included (`CatalogueKeys`). Writes that fire no model events are not checked, as with system protection.
+9. **A conflicting sync runs again.** A lock on rows that do not exist yet does not hold two first syncs apart, so one
+   can lose to a unique index or a deadlock. The whole transaction, reads included, is then run again, three tries in
+   all, and finds the other's rows. Inside a transaction the application opened, it is not.
+10. **Key lookups are not cached.** A loaded role carries its key, and any number of keys is one query on a unique
+    index; a cached one could name a role deleted and synced again under another id.
+
 ## Implementation Anchors
 
 - Contract: `src/Contracts/PermissionEnum.php`, `src/Contracts/PermissionProvider.php`
@@ -230,6 +241,8 @@ and an optional guard, rank, description and grant limits. With none configured 
 - Declared roles: `src/Contracts/RoleProvider.php`, `src/Support/RoleDefinition.php`, `src/Support/RoleCatalogue.php`,
   `src/Console/Support/RoleDiffBuilder.php`, `src/Console/Support/RoleDiff.php`, `src/Console/Support/RoleChange.php`,
   `src/Console/Support/RoleCatalogueWriter.php`, `src/Exceptions/InvalidRoleCatalogueException.php`
+- Role keys: `src/Support/CatalogueKey.php`, `src/Services/Support/CatalogueKeys.php`,
+  `src/Exceptions/CatalogueKeyProtectedException.php`
 - Grant limits: `src/Enums/GrantPlacement.php`, `src/Enums/GranteeKind.php`, `src/Support/GrantLimits.php`,
   `src/Console/Support/RoleLimitConflicts.php`, `src/Exceptions/RoleGrantLimitException.php`
 - Command: `src/Console/SyncPermissionsCommand.php`
@@ -251,6 +264,8 @@ and an optional guard, rank, description and grant limits. With none configured 
 - `tests/Feature/ConfigValidatorTest.php`: enums backed by integers are refused at boot.
 - `tests/Feature/RoleCatalogueTest.php`, `tests/Feature/RoleDiffBuilderTest.php`,
   `tests/Feature/RoleCatalogueWriterTest.php`, and the role tests of `SyncPermissionsCommandTest`.
+- `tests/Unit/Support/CatalogueKeyTest.php`, `tests/Feature/Services/CatalogueKeysTest.php`, and
+  `tests/Integration/Catalogue/ConcurrentSyncTest.php`, which races two first syncs on MySQL and PostgreSQL.
 - `tests/Feature/Support/GrantLimitsTest.php`, `tests/Feature/RoleLimitConflictsTest.php`, and the grant limit tests of
   `GrantServiceTest`, `BreakGlassServiceTest` and `OperationConstraintsTest`.
 

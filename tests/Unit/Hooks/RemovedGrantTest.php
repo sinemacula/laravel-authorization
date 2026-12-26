@@ -7,6 +7,7 @@ namespace Tests\Unit\Hooks;
 use Carbon\CarbonImmutable;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
+use SineMacula\Laravel\Authorization\Hooks\GrantedTarget;
 use SineMacula\Laravel\Authorization\Hooks\GrantRemoval;
 use SineMacula\Laravel\Authorization\Hooks\GrantTerms;
 use SineMacula\Laravel\Authorization\Hooks\RemovedGrant;
@@ -56,13 +57,14 @@ final class RemovedGrantTest extends TestCase
      */
     public function testAChangeIsBuiltFromTheTargetAndItsTerms(): void
     {
-        $role = (new Role)->forceFill(['id' => 'role-1']);
+        $role = (new Role)->setRawAttributes(['id' => 'role-1', 'catalogue_key' => 'platform.admin'], true);
         $at   = new \DateTimeImmutable('2026-07-01 12:00:00', new \DateTimeZone('Europe/Paris'));
 
         $removed  = RemovedGrant::of('authorization:role.revoke', $role, null, 'web', [null, true]);
         $narrowed = RemovedGrant::of('authorization:role.grant', $role, null, null, [null, true], [$at, false]);
 
-        self::assertSame([$role->getMorphClass(), 'role-1', 'web'], [$removed->target->type, $removed->target->id, $removed->application]);
+        self::assertEquals(new GrantedTarget($role->getMorphClass(), 'role-1', 'platform.admin'), $removed->target);
+        self::assertSame('web', $removed->application);
         self::assertTrue($removed->isRemoved());
         $kept = $narrowed->kept;
 
@@ -96,6 +98,6 @@ final class RemovedGrantTest extends TestCase
      */
     private static function change(GrantTerms $held, ?GrantTerms $kept = null): RemovedGrant
     {
-        return new RemovedGrant('authorization:role.revoke', new Reference('role', '1'), new Reference('tenant', 'acct1'), null, $held, $kept);
+        return new RemovedGrant('authorization:role.revoke', new GrantedTarget('role', '1'), new Reference('tenant', 'acct1'), null, $held, $kept);
     }
 }
