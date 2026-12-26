@@ -646,6 +646,28 @@ final class RoleObserverTest extends TestCase
     }
 
     /**
+     * A role starts at version one and an update raises it. A version set on
+     * the model is discarded, so a save never rewinds the one stored, and one
+     * set alone writes nothing.
+     *
+     * @return void
+     */
+    public function testAnUpdateRaisesTheVersionAndDiscardsOneSetOnTheModel(): void
+    {
+        $role = Role::query()->create(['name' => 'editor'])->forceFill(['version' => 40, 'description' => 'Edits']);
+
+        self::assertEquals(1, DB::table('roles')->value('version'));
+
+        $role->save();
+        self::assertEquals([2, 2], [$role->version, DB::table('roles')->value('version')]);
+
+        $role->forceFill(['version' => 1])->save();
+        self::assertEquals([2, 2], [$role->version, DB::table('roles')->value('version')]);
+
+        self::assertSame(1, tap((new Role)->forceFill(['name' => 'author', 'version' => 9]))->save()->version);
+    }
+
+    /**
      * Record the class of every role model hydrated from here on.
      *
      * @return \ArrayObject<int, string>

@@ -490,6 +490,38 @@ final class RecordWriterTest extends TestCase
     }
 
     /**
+     * The check runs on the record before it is saved or deleted, and one that
+     * throws leaves it as it was.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAFailedCheckWritesNothing(): void
+    {
+        $role  = Role::query()->create(['name' => 'editor']);
+        $check = static fn (Role $record) => throw new \DomainException($record->name);
+
+        $calls = [
+            static fn () => RecordWriter::save(null, PackagePermissions::ROLE_RENAME, static fn (): Role => $role, ['name' => 'writer'], $check),
+            static function () use ($role, $check): void {
+                RecordWriter::delete(null, PackagePermissions::ROLE_DELETE, static fn (): Role => $role, $check);
+            },
+        ];
+
+        foreach ($calls as $call) {
+            try {
+                $call();
+                self::fail('The check did not stop the write.');
+            } catch (\DomainException $exception) {
+                self::assertSame('editor', $exception->getMessage());
+            }
+        }
+
+        self::assertSame(['editor'], Role::query()->pluck('name')->all());
+    }
+
+    /**
      * Throw a conflict once, from the first role model event of the name, once
      * the write it reports is made and the model it was made on changed, and
      * return the conflicts thrown.

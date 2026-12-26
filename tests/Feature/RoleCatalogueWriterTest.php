@@ -188,6 +188,31 @@ final class RoleCatalogueWriterTest extends TestCase
     }
 
     /**
+     * A sync of the declared roles raises the version of a role it changes, for
+     * its row and for its permissions, and leaves one it does not.
+     *
+     * @return void
+     */
+    public function testACatalogueSyncRaisesTheVersionOfWhatItChanges(): void
+    {
+        $declared = [new PermissionDefinition('posts:edit')];
+
+        Permission::query()->create(['name' => 'posts:edit']);
+
+        self::sync(new RoleDefinition(self::ID, 'editor'), []);
+        self::assertSame(1, Role::query()->findOrFail(self::ID)->version);
+
+        self::sync(new RoleDefinition(self::ID, 'editor', ['posts:edit']), $declared);
+        self::assertSame(2, Role::query()->findOrFail(self::ID)->version);
+
+        self::sync(new RoleDefinition(self::ID, 'writer', ['posts:edit']), $declared);
+        self::assertSame(3, Role::query()->findOrFail(self::ID)->version);
+
+        self::sync(new RoleDefinition(self::ID, 'writer', ['posts:edit']), $declared);
+        self::assertSame(3, Role::query()->findOrFail(self::ID)->version);
+    }
+
+    /**
      * Build the diff for one declaration and write it, as one operation.
      *
      * @param  \SineMacula\Laravel\Authorization\Support\RoleDefinition  $definition

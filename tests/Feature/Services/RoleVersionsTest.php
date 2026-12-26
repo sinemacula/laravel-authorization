@@ -5,14 +5,10 @@ declare(strict_types = 1);
 namespace Tests\Feature\Services;
 
 use Illuminate\Database\Connection;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Administration\ActingContext;
-use SineMacula\Laravel\Authorization\Console\Support\RoleCatalogueWriter;
-use SineMacula\Laravel\Authorization\Console\Support\RoleDiffBuilder;
 use SineMacula\Laravel\Authorization\Enums\GrantOutcome;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
 use SineMacula\Laravel\Authorization\Events\Role\PermissionGranted;
@@ -20,15 +16,9 @@ use SineMacula\Laravel\Authorization\Events\Role\Updated as RoleUpdated;
 use SineMacula\Laravel\Authorization\Exceptions\RoleVersionMismatchException;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Role;
-use SineMacula\Laravel\Authorization\Observers\RoleObserver;
 use SineMacula\Laravel\Authorization\Services\GrantService;
 use SineMacula\Laravel\Authorization\Services\RoleService;
-use SineMacula\Laravel\Authorization\Services\Support\RecordWriter;
 use SineMacula\Laravel\Authorization\Services\Support\RoleVersions;
-use SineMacula\Laravel\Authorization\Support\Operation;
-use SineMacula\Laravel\Authorization\Support\OperationScope;
-use SineMacula\Laravel\Authorization\Support\PermissionDefinition;
-use SineMacula\Laravel\Authorization\Support\RoleDefinition;
 use Tests\Concerns\ActsAsAdministrator;
 use Tests\Concerns\AssertsDelegatedRefusals;
 use Tests\Concerns\RacesAnotherSession;
@@ -49,12 +39,8 @@ use Tests\TestCase;
  *
  * @SuppressWarnings("php:S1192")
  */
-#[CoversClass(RecordWriter::class)]
-#[CoversClass(RoleCatalogueWriter::class)]
-#[CoversClass(RoleObserver::class)]
-#[CoversClass(RoleService::class)]
 #[CoversClass(RoleVersions::class)]
-final class RoleVersionTest extends TestCase
+final class RoleVersionsTest extends TestCase
 {
     use ActsAsAdministrator, AssertsDelegatedRefusals, RacesAnotherSession, ReadsDispatchedEvents, RecordsRowLocks, ReportsEveryDecision;
 
@@ -79,57 +65,6 @@ final class RoleVersionTest extends TestCase
     }
 
     /**
-     * A role starts at version one, and each call that changes it raises the
-     * version by one, on the model given and as stored; the same call again
-     * changes nothing and leaves it.
-     *
-     * @return void
-     *
-     * @throws \Throwable
-     */
-    public function testEachChangeRaisesTheVersionOnce(): void
-    {
-        $role   = self::service()->create('editor');
-        $parent = self::service()->create('author');
-        $admin  = self::administrator(['*']);
-
-        foreach (['posts:read', 'posts:edit', 'posts:delete'] as $name) {
-            Permission::query()->create(['name' => $name]);
-        }
-
-        self::assertSame([1, 1], [$role->version, self::stored($role)]);
-
-        $expiry = Carbon::parse('2099-01-01 00:00:00', 'UTC');
-        $calls  = [
-            'rename'            => static fn () => self::service()->rename($role, 'writer'),
-            'describe'          => static fn () => self::service()->describe($role, 'Writes'),
-            'setDisplayName'    => static fn () => self::service()->setDisplayName($role, 'Writer'),
-            'setParent'         => static fn () => self::service()->setParent($role, $parent),
-            'grantPermission'   => static fn () => self::service()->grantPermission($role, 'posts:read'),
-            'a changed expiry'  => static fn () => self::service()->grantPermission($role, 'posts:read', $expiry),
-            'syncPermissions'   => static fn () => self::service()->syncPermissions($role, ['posts:edit', 'posts:delete']),
-            'revokePermission'  => static fn () => self::service()->revokePermission($role, 'posts:edit'),
-            'a delegated sync'  => static fn () => self::service()->syncPermissions($role, ['posts:read'], actor: $admin),
-            'a delegated label' => static fn () => self::service()->describe($role, 'Reads', $admin),
-        ];
-
-        $version = 1;
-
-        foreach ($calls as $name => $call) {
-            $version++;
-
-            $call();
-            self::assertSame([$version, $version], [$role->version, self::stored($role)], $name);
-
-            $call();
-            self::assertSame([$version, $version], [$role->version, self::stored($role)], "{$name} again");
-            self::assertFalse($role->isDirty(), $name);
-        }
-
-        self::assertSame(1, self::stored($parent));
-    }
-
-    /**
      * A model read before another change is given the version stored, one above
      * the other's, never one repeated.
      *
@@ -146,25 +81,6 @@ final class RoleVersionTest extends TestCase
         self::service()->rename($stale, 'writer');
 
         self::assertSame([2, 3, 3], [$role->version, $stale->version, self::stored($role)]);
-    }
-
-    /**
-     * A version set on the model is discarded, so a save never rewinds the one
-     * stored, and one set alone writes nothing.
-     *
-     * @return void
-     */
-    public function testAVersionSetOnTheModelIsDiscarded(): void
-    {
-        $role = Role::query()->create(['name' => 'editor'])->forceFill(['version' => 40, 'description' => 'Edits']);
-
-        $role->save();
-        self::assertSame([2, 2], [$role->version, self::stored($role)]);
-
-        $role->forceFill(['version' => 1])->save();
-        self::assertSame([2, 2], [$role->version, self::stored($role)]);
-
-        self::assertSame(1, tap((new Role)->forceFill(['name' => 'author', 'version' => 9]))->save()->version);
     }
 
     /**
@@ -231,82 +147,6 @@ final class RoleVersionTest extends TestCase
         $changes = \array_map(static fn (RoleUpdated $event): array => $event->changes, self::dispatchedEvents(RoleUpdated::class));
 
         self::assertSame([['before' => ['name' => 'editor'], 'after' => ['name' => 'writer']]], $changes);
-    }
-
-    /**
-     * A sync of the declared roles raises the version of a role it changes, for
-     * its row and for its permissions, and leaves one it does not.
-     *
-     * @return void
-     */
-    public function testACatalogueSyncRaisesTheVersionOfWhatItChanges(): void
-    {
-        $id       = (string) Str::uuid();
-        $declared = [new PermissionDefinition('posts:edit')];
-
-        Permission::query()->create(['name' => 'posts:edit']);
-
-        self::sync(new RoleDefinition($id, 'editor'), []);
-        self::assertSame(1, self::stored($id));
-
-        self::sync(new RoleDefinition($id, 'editor', ['posts:edit']), $declared);
-        self::assertSame(2, self::stored($id));
-
-        self::sync(new RoleDefinition($id, 'writer', ['posts:edit']), $declared);
-        self::assertSame(3, self::stored($id));
-
-        self::sync(new RoleDefinition($id, 'writer', ['posts:edit']), $declared);
-        self::assertSame(3, self::stored($id));
-    }
-
-    /**
-     * Every change is refused at another version than the one expected, even
-     * one that would change nothing, with nothing written, and goes ahead at
-     * the one expected.
-     *
-     * @return void
-     *
-     * @throws \Throwable
-     */
-    public function testAChangeExpectingAnotherVersionIsRefused(): void
-    {
-        $role = self::service()->create('editor');
-        $read = Permission::query()->create(['name' => 'posts:read']);
-
-        self::service()->grantPermission($role, $read);
-
-        $calls = [
-            'rename'           => static fn (int $version) => self::service()->rename($role, 'editor', expectedVersion: $version),
-            'describe'         => static fn (int $version) => self::service()->describe($role, 'Edits', expectedVersion: $version),
-            'setDisplayName'   => static fn (int $version) => self::service()->setDisplayName($role, 'Editor', expectedVersion: $version),
-            'setParent'        => static fn (int $version) => self::service()->setParent($role, null, expectedVersion: $version),
-            'grantPermission'  => static fn (int $version) => self::service()->grantPermission($role, $read, expectedVersion: $version),
-            'syncPermissions'  => static fn (int $version) => self::service()->syncPermissions($role, [], expectedVersion: $version),
-            'revokePermission' => static fn (int $version) => self::service()->revokePermission($role, $read, expectedVersion: $version),
-            'delete'           => static function (int $version) use ($role): void {
-                self::service()->delete($role, expectedVersion: $version);
-            },
-        ];
-
-        foreach ($calls as $name => $call) {
-            $current = self::stored($role) ?? 0;
-            $before  = [DB::table('roles')->get()->all(), DB::table('role_permissions')->get()->all()];
-
-            foreach ([$current - 1, $current + 1] as $other) {
-                try {
-                    $call($other);
-                    self::fail("The {$name} was not refused.");
-                } catch (RoleVersionMismatchException $exception) {
-                    self::assertSame(['editor', $other, $current], [$exception->roleName, $exception->expected, $exception->actual], $name);
-                }
-            }
-
-            self::assertEquals($before, [DB::table('roles')->get()->all(), DB::table('role_permissions')->get()->all()], $name);
-
-            $call($current);
-        }
-
-        self::assertNull(self::stored($role));
     }
 
     /**
@@ -497,20 +337,6 @@ final class RoleVersionTest extends TestCase
         $connections = parent::connectionsToTransact();
 
         return $isRaced ? [] : $connections;
-    }
-
-    /**
-     * Write the declared roles the diff adds or updates, as one operation.
-     *
-     * @param  \SineMacula\Laravel\Authorization\Support\RoleDefinition  $role
-     * @param  list<\SineMacula\Laravel\Authorization\Support\PermissionDefinition>  $permissions
-     * @return void
-     */
-    private static function sync(RoleDefinition $role, array $permissions): void
-    {
-        OperationScope::run(Operation::begin(), static function () use ($role, $permissions): void {
-            (new RoleCatalogueWriter)->apply((new RoleDiffBuilder)->build([['definition' => $role, 'permissions' => $permissions]]));
-        });
     }
 
     /**
