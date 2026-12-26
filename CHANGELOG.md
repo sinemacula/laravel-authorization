@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.7.0](https://github.com/sinemacula/laravel-authorization/compare/v0.6.1...v0.7.0) (2026-12-26)
+
+
+### Features
+
+* give roles an optional display name ([#305](https://github.com/sinemacula/laravel-authorization/issues/305)) ([a3c77db](https://github.com/sinemacula/laravel-authorization/commit/a3c77dba281d89dcac21f31e5b29a47d35345b4a))
+* list the actions a fresh authentication would open ([#304](https://github.com/sinemacula/laravel-authorization/issues/304)) ([ce7adaa](https://github.com/sinemacula/laravel-authorization/commit/ce7adaac58bd511d49453d5d15f6c139c1903e27))
+* list the role grants of many grantees at once ([#306](https://github.com/sinemacula/laravel-authorization/issues/306)) ([6709395](https://github.com/sinemacula/laravel-authorization/commit/670939553bcaf22a60718a34740cc434f9a57b75))
+* version a role's definition and refuse outdated changes ([#308](https://github.com/sinemacula/laravel-authorization/issues/308)) ([d493aa9](https://github.com/sinemacula/laravel-authorization/commit/d493aa9fdd8e8ae9bd88b0dfa851938e72c9bdba))
+
 ## [0.6.1](https://github.com/sinemacula/laravel-authorization/compare/v0.6.0...v0.6.1) (2026-12-24)
 
 
