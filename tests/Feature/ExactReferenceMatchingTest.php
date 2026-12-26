@@ -269,7 +269,7 @@ final class ExactReferenceMatchingTest extends TestCase
             $references += (int) $exact;
         }
 
-        self::assertSame(44, $references);
+        self::assertSame(45, $references);
     }
 
     /**

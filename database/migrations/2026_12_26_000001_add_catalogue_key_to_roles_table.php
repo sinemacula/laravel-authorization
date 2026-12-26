@@ -5,7 +5,7 @@
  * null for a role the application does not declare in code.
  *
  * The key compares its exact bytes on every database: on MySQL it is collated
- * `utf8mb4_0900_bin`, as the reference columns are (`ExactReferences`).
+ * `utf8mb4_0900_bin`, as every reference column is (`ExactReferences`).
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
@@ -31,15 +31,13 @@ return new class extends Migration {
     {
         $table  = TableNames::get('roles');
         $schema = Schema::connection($this->getConnection());
+        $exact  = new ExactReferences($schema->getConnection());
 
-        $schema->table($table, static function (Blueprint $blueprint) use ($schema, $table): void {
-            $column = $blueprint->string('catalogue_key', CatalogueKey::MAX_LENGTH)->nullable();
-
-            if ($schema->getConnection()->getDriverName() === 'mysql') {
-                $column->charset(ExactReferences::CHARSET)->collation(ExactReferences::COLLATION);
-            }
-
+        $schema->table($table, static function (Blueprint $blueprint) use ($table, $exact): void {
+            $blueprint->string('catalogue_key', CatalogueKey::MAX_LENGTH)->nullable();
             $blueprint->unique('catalogue_key', $table . '_catalogue_key_unique');
+
+            $exact->apply($blueprint);
         });
     }
 
