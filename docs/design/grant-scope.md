@@ -209,7 +209,8 @@ and the removal hooks beside them, called for the grants a call takes away or na
     a grant again that shortens a live grant's expiry or narrows its reach, and `revokeAll()`, a grantee's deletion
     included. `Hooks\GrantRemoval` carries the operation, its client and the grantee as named, never resolved to an
     identity, so a grantee no identity resolves for is never kept from losing its grants; each `Hooks\RemovedGrant`
-    names the action, the target, the tenant, the application, the terms `held` and the terms `kept`, null when taken
+    names the action, the target (a `Hooks\GrantedTarget`, with a declared role's key, read from the role the call
+    has loaded), the tenant, the application, the terms `held` and the terms `kept`, null when taken
     away. Its binding mirrors the grant hook's (`Enums\HookSeam::REMOVAL`): the default `Hooks\GrantRemovalHooks`
     holding none, `authorization.removal_hooks` run first through `Hooks\ListedGrantRemovalHooks`, the shared parts in
     `Hooks\HookRunner`, and with none listed and the default bound nothing is read. `Hooks\RemovalPhase` is the one

@@ -48,7 +48,7 @@ final class ExactReferencesTest extends TestCase
     /**
      * The reference columns are the tenant, the grantee, the resource, an
      * inline policy's owner, who made a grant, who ended a break-glass
-     * activation, and the application.
+     * activation, the application, and a declared role's key.
      *
      * @return void
      */
@@ -57,7 +57,7 @@ final class ExactReferencesTest extends TestCase
         self::assertSame(
             [
                 'tenant_type', 'tenant_id', 'authorizable_type', 'authorizable_id', 'resource_type', 'resource_id', 'owner_type', 'owner_id', 'granted_by_type',
-                'granted_by_id', 'ended_by_type', 'ended_by_id', 'application',
+                'granted_by_id', 'ended_by_type', 'ended_by_id', 'application', 'catalogue_key',
             ],
             ExactReferences::COLUMNS,
         );

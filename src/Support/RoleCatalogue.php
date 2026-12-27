@@ -6,7 +6,6 @@ namespace SineMacula\Laravel\Authorization\Support;
 
 use Illuminate\Contracts\Config\Repository as ConfigRepository;
 use Illuminate\Contracts\Container\Container;
-use Illuminate\Support\Str;
 use SineMacula\Laravel\Authorization\Config\ConfigValidator;
 use SineMacula\Laravel\Authorization\Config\ConfigValue;
 use SineMacula\Laravel\Authorization\Config\ModelClasses;
@@ -17,11 +16,12 @@ use SineMacula\Laravel\Authorization\Exceptions\InvalidRoleCatalogueException;
  * classes in `authorization.role_providers`, each with the declared permissions
  * it carries.
  *
- * Every declaration is checked before anything is written: a lower-case UUID
- * id, a name within the configured role model's name rules, a guard that is
- * null or a non-empty string, no id or name and guard declared twice, and every
- * permission declared, under the role's guard or guard-agnostic. The first that
- * fails is refused with `InvalidRoleCatalogueException`.
+ * Every declaration is checked before anything is written: a key within the
+ * rules (see `CatalogueKey`), a name within the configured role model's name
+ * rules, a guard that is null or a non-empty string, no key or name and guard
+ * declared twice, and every permission declared, under the role's guard or
+ * guard-agnostic. The first that fails is refused with
+ * `InvalidRoleCatalogueException`.
  *
  * @phpstan-type DeclaredRole array{
  *     definition: \SineMacula\Laravel\Authorization\Support\RoleDefinition,
@@ -78,19 +78,19 @@ final readonly class RoleCatalogue
             $declared[$permission->key()] = $permission;
         }
 
-        $roles = $ids = $keys = [];
+        $roles = $keys = $names = [];
 
         foreach ($this->definitions() as [$provider, $definition]) {
             $this->assertValid($provider, $definition);
 
-            $key = PermissionDefinition::keyOf($definition->name, $definition->guard);
+            $name = PermissionDefinition::keyOf($definition->name, $definition->guard);
 
-            if (isset($ids[$definition->id]) || isset($keys[$key])) {
-                throw new InvalidRoleCatalogueException($provider, "'{$definition->name}' ({$definition->id}) shares its id, or its name and guard, with another declared role.");
+            if (isset($keys[$definition->key]) || isset($names[$name])) {
+                throw new InvalidRoleCatalogueException($provider, "'{$definition->name}' ({$definition->key}) shares its key, or its name and guard, with another declared role.");
             }
 
-            $ids[$definition->id] = $keys[$key] = true;
-            $roles[]              = ['definition' => $definition, 'permissions' => self::carried($provider, $definition, $declared)];
+            $keys[$definition->key] = $names[$name] = true;
+            $roles[]                = ['definition' => $definition, 'permissions' => self::carried($provider, $definition, $declared)];
         }
 
         return $roles;
@@ -139,7 +139,7 @@ final readonly class RoleCatalogue
     }
 
     /**
-     * Refuse a definition whose id is not a UUID, whose name breaks the
+     * Refuse a definition whose key breaks the key rules, whose name breaks the
      * configured role model's name rules, or whose guard is an empty string.
      *
      * @param  string  $provider
@@ -154,10 +154,10 @@ final readonly class RoleCatalogue
         $model = ModelClasses::get('role', $this->config);
 
         $reason = match (true) {
-            !Str::isUuid($definition->id) || \strtolower($definition->id) !== $definition->id => "the id of '{$definition->name}' must be a UUID in lower case.",
-            !$model::isValidAuthorizationName($definition->name)                              => "'{$definition->name}' is not a valid role name.",
-            $definition->guard === ''                                                         => "the guard of '{$definition->name}' must be null or a non-empty string.",
-            default                                                                           => null,
+            !CatalogueKey::isValid($definition->key)             => "the key of '{$definition->name}' must be lower-case words joined by dots, such as 'platform.admin'.",
+            !$model::isValidAuthorizationName($definition->name) => "'{$definition->name}' is not a valid role name.",
+            $definition->guard === ''                            => "the guard of '{$definition->name}' must be null or a non-empty string.",
+            default                                              => null,
         };
 
         if ($reason !== null) {

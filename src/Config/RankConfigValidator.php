@@ -7,14 +7,16 @@ namespace SineMacula\Laravel\Authorization\Config;
 use Illuminate\Contracts\Config\Repository;
 use SineMacula\Laravel\Authorization\Diagnostics\Enums\IssueCode;
 use SineMacula\Laravel\Authorization\Exceptions\InvalidAuthorizationConfigException;
+use SineMacula\Laravel\Authorization\Support\CatalogueKey;
 
 /**
  * Validator and reader of `authorization.rank.peer_managed_roles`, the roles
  * whose holders may grant and revoke them at their own rank (see
  * `PeerAdministration`).
  *
- * The setting is a list, empty by default, of entries each setting exactly
- * `name`, a non-empty string, and `guard`, a non-empty string or null for a
+ * The setting is a list, empty by default, of entries each the key of a
+ * declared role (see `RoleDefinition`) or an array setting exactly `name`, a
+ * non-empty string, and `guard`, a non-empty string or null for a
  * guard-agnostic role. Anything else is refused, at boot and whenever the
  * setting is read, so a malformed entry never widens or narrows who may act.
  *
@@ -39,7 +41,7 @@ final class RankConfigValidator
      * the bound one), refusing a malformed setting.
      *
      * @param  \Illuminate\Contracts\Config\Repository|null  $config
-     * @return list<array{name: non-empty-string, guard: non-empty-string|null}>
+     * @return list<array{name: non-empty-string, guard: non-empty-string|null}|string>
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidAuthorizationConfigException
      */
@@ -50,10 +52,10 @@ final class RankConfigValidator
 
     /**
      * Return the roles the value lists, refusing a value that is not a list of
-     * entries each setting exactly a name and a guard.
+     * entries each a role key or setting exactly a name and a guard.
      *
      * @param  mixed  $value
-     * @return list<array{name: non-empty-string, guard: non-empty-string|null}>
+     * @return list<array{name: non-empty-string, guard: non-empty-string|null}|string>
      *
      * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidAuthorizationConfigException
      */
@@ -68,10 +70,31 @@ final class RankConfigValidator
         $roles = [];
 
         foreach ($value as $index => $entry) {
-            $roles[] = self::role(self::PATH . ".{$index}", $entry);
+            $path    = self::PATH . ".{$index}";
+            $roles[] = \is_string($entry) ? self::key($path, $entry) : self::role($path, $entry);
         }
 
         return $roles;
+    }
+
+    /**
+     * Return the role key under the path, refusing one no role can have.
+     *
+     * @param  string  $path
+     * @param  string  $key
+     * @return string
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidAuthorizationConfigException
+     */
+    private static function key(string $path, string $key): string
+    {
+        if (CatalogueKey::isValid($key)) {
+            return $key;
+        }
+
+        $reason = 'expected a role key, such as \'platform.admin\', got ' . ConfigValidator::describe($key) . '.';
+
+        throw new InvalidAuthorizationConfigException($path, $reason, IssueCode::INVALID_VALUE, 'a role key', $key);
     }
 
     /**

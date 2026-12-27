@@ -16,6 +16,7 @@ use SineMacula\Laravel\Authorization\Support\GrantScope;
 use SineMacula\Laravel\Authorization\Support\PackagePermissions;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use Tests\Concerns\ActivatesBreakGlass;
+use Tests\Concerns\StoresDeclaredRoles;
 use Tests\Feature\Stubs\StubGrantee;
 use Tests\TestCase;
 
@@ -31,7 +32,7 @@ use Tests\TestCase;
 #[CoversClass(PeerAdministration::class)]
 final class PeerAdministrationTest extends TestCase
 {
-    use ActivatesBreakGlass;
+    use ActivatesBreakGlass, StoresDeclaredRoles;
 
     /**
      * List the platform `owner` role, with no guard, as peer-managed.
@@ -64,6 +65,28 @@ final class PeerAdministrationTest extends TestCase
 
         self::assertTrue(self::isPeerManaged(PackagePermissions::ROLE_GRANT, $actor, $owner, new GrantScope($tenant)));
         self::assertTrue(self::isPeerManaged(PackagePermissions::ROLE_REVOKE, $actor, $owner, new GrantScope($tenant)));
+    }
+
+    /**
+     * A role listed by its key qualifies whatever it is named, and no role
+     * without that key does.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testARoleListedByItsKeyQualifies(): void
+    {
+        config(['authorization.rank.peer_managed_roles' => ['platform.owner']]);
+
+        $owner = self::declaredRole('platform.owner', 'renamed', ['rank' => 1]);
+        $other = self::role('platform.owner');
+        $actor = self::holder('actor', $owner);
+
+        GrantService::instance()?->grantRole($actor, $other);
+
+        self::assertTrue(self::isPeerManaged(PackagePermissions::ROLE_GRANT, $actor, $owner));
+        self::assertFalse(self::isPeerManaged(PackagePermissions::ROLE_GRANT, $actor, $other));
     }
 
     /**

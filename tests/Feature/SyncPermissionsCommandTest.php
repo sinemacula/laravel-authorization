@@ -5,9 +5,12 @@ declare(strict_types = 1);
 namespace Tests\Feature;
 
 use Illuminate\Config\Repository as ConfigRepository;
+use Illuminate\Database\DeadlockException;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Sleep;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Console\Support\PermissionDiff;
 use SineMacula\Laravel\Authorization\Console\Support\PermissionDiffBuilder;
@@ -65,11 +68,11 @@ final class SyncPermissionsCommandTest extends TestCase
     /** @var string The command's name. */
     private const string COMMAND = 'authorization:sync';
 
-    /** @var string The declared role's id. */
-    private const string ROLE = '0f5a2b1e-6c1d-4f7a-9b3e-2d4c5e6f7a8b';
+    /** @var string The declared role's key. */
+    private const string ROLE = 'platform.admin';
 
-    /** @var string Another declared role's id. */
-    private const string OTHER_ROLE = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+    /** @var string Another declared role's key. */
+    private const string OTHER_ROLE = 'platform.editor';
 
     /**
      * Declare the catalogue enum and the configurable provider, emptied.
@@ -658,11 +661,13 @@ final class SyncPermissionsCommandTest extends TestCase
 
         $output = Artisan::output();
 
-        self::assertMatchesRegularExpression('/\|\s+Action\s+\|\s+Role\s+\|\s+Guard\s+\|\s+Rank\s+\|\s+Placement\s+\|\s+Grantees\s+\|\s+Grant\s+\|\s+Revoke\s+\|/', $output);
-        self::assertMatchesRegularExpression('/\|\s+add\s+\|\s+admin\s+\|\s+\(any\)\s+\|\s+1\s+\|\s+any\s+\|\s+any\s+\|\s+posts:create, posts:archive\s+\|\s+\|/', $output);
+        $rows = \preg_replace('/ +/', ' ', $output);
+
+        self::assertStringContainsString('| Action | Key | Role | Guard | Rank | Placement | Grantees | Grant | Revoke |', (string) $rows);
+        self::assertStringContainsString('| add | platform.admin | admin | (any) | 1 | any | any | posts:create, posts:archive | |', (string) $rows);
         self::assertStringContainsString('. Roles: add: 1, update: 0, undeclared: 0, unchanged: 0.', $output);
 
-        $role = Role::query()->findOrFail(self::ROLE);
+        $role = Role::query()->where('catalogue_key', self::ROLE)->firstOrFail();
 
         self::assertTrue($role->is_system);
         self::assertEqualsCanonicalizing(['posts:archive', 'posts:create'], $role->getPermissionNames());
@@ -710,7 +715,7 @@ final class SyncPermissionsCommandTest extends TestCase
 
         $dryRun = self::listedRoles();
 
-        self::assertNull(Role::query()->find(self::ROLE));
+        self::assertFalse(Role::query()->where('catalogue_key', self::ROLE)->exists());
         self::assertSame(0, Artisan::call(self::COMMAND, ['--format' => 'json']));
         self::assertSame($dryRun, self::listedRoles());
         self::assertSame([['add', 'admin', ['posts:create'], []]], $dryRun);
@@ -821,6 +826,122 @@ final class SyncPermissionsCommandTest extends TestCase
 
         self::assertCount(1, \array_unique($operations));
         self::assertTrue(self::refersTo(self::dispatchedEvents(RolePermissionGranted::class)[0]->operation->actor, new Reference(StubGrantee::class, 'admin-1')));
+    }
+
+    /**
+     * A sync a concurrent write makes the database refuse is run again from its
+     * reads, and reports only the try that committed.
+     *
+     * @return void
+     */
+    public function testAConflictingSyncIsRunAgain(): void
+    {
+        Sleep::fake();
+
+        $this->useAnAuthorizationConnection();
+        $this->declareRoles(new RoleDefinition(self::ROLE, 'admin', ['posts:create']));
+
+        $tries = self::failRoleWrites(new UniqueConstraintViolationException('authorization', 'insert', [], new \Exception('unique')), new DeadlockException('deadlock'));
+
+        Event::fake([PermissionCreated::class, RoleCreated::class]);
+
+        self::assertSame(0, Artisan::call(self::COMMAND));
+        self::assertCount(3, $tries);
+        self::assertSame(1, Role::query()->count());
+
+        Event::assertDispatchedTimes(RoleCreated::class, 1);
+        Event::assertDispatchedTimes(PermissionCreated::class, 4 + self::packageCount());
+        Sleep::assertSequence([Sleep::for(100)->milliseconds(), Sleep::for(100)->milliseconds()]);
+    }
+
+    /**
+     * A sync that conflicts on every try fails, with nothing written.
+     *
+     * @return void
+     */
+    public function testASyncThatKeepsConflictingFails(): void
+    {
+        Sleep::fake();
+
+        $this->useAnAuthorizationConnection();
+        $this->declareRoles(new RoleDefinition(self::ROLE, 'admin'));
+
+        $tries = self::failRoleWrites(...\array_fill(0, 3, new DeadlockException('deadlock')));
+
+        self::assertSame(2, Artisan::call(self::COMMAND));
+        self::assertStringContainsString('Nothing was synced: deadlock', Artisan::output());
+        self::assertCount(3, $tries);
+        self::assertSame([], self::platformRows());
+    }
+
+    /**
+     * A failure that is no conflict, or a conflict inside a transaction the
+     * application opened, is not tried again.
+     *
+     * @return void
+     */
+    public function testOnlyAConflictOfItsOwnTransactionIsRunAgain(): void
+    {
+        Sleep::fake();
+
+        $this->useAnAuthorizationConnection();
+        $this->declareRoles(new RoleDefinition(self::ROLE, 'admin'));
+
+        $tries = self::failRoleWrites(new \RuntimeException('broken'), new DeadlockException('deadlock'));
+
+        self::assertSame(2, Artisan::call(self::COMMAND));
+        self::assertCount(1, $tries);
+
+        self::authorizationConnection()->transaction(static fn () => self::assertSame(2, Artisan::call(self::COMMAND)));
+        self::assertCount(2, $tries);
+    }
+
+    /**
+     * A listener that conflicts once the sync has committed does not run it
+     * again.
+     *
+     * @return void
+     */
+    public function testAConflictAfterTheCommitIsNotRunAgain(): void
+    {
+        Sleep::fake();
+
+        $this->useAnAuthorizationConnection();
+        $this->declareRoles(new RoleDefinition(self::ROLE, 'admin'));
+
+        $tries = self::failRoleWrites();
+
+        Event::listen(RoleCreated::class, static fn (): never => throw new DeadlockException('listener'));
+
+        self::assertSame(2, Artisan::call(self::COMMAND));
+        self::assertCount(1, $tries);
+        self::assertSame(1, Role::query()->count());
+        Sleep::assertNeverSlept();
+    }
+
+    /**
+     * Throw each exception in turn as a role is created, then let it be; return
+     * a list with an entry for each role creation tried.
+     *
+     * @param  \Throwable  ...$exceptions
+     * @return \ArrayObject<int, true>
+     */
+    private static function failRoleWrites(\Throwable ...$exceptions): \ArrayObject
+    {
+        /** @var \ArrayObject<int, true> $tries */
+        $tries = new \ArrayObject;
+
+        Role::creating(static function () use ($tries, &$exceptions): void {
+            $tries->append(true);
+
+            $exception = \array_shift($exceptions);
+
+            if ($exception !== null) {
+                throw $exception;
+            }
+        });
+
+        return $tries;
     }
 
     /**

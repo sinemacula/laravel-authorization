@@ -21,6 +21,7 @@ use SineMacula\Laravel\Authorization\Support\Reference;
 use Tests\Concerns\ActivatesBreakGlass;
 use Tests\Concerns\ActsAsTenant;
 use Tests\Concerns\RefusesThePackage;
+use Tests\Concerns\StoresDeclaredRoles;
 use Tests\Concerns\UsesAnAuthorizationConnection;
 use Tests\Feature\Stubs\StubGrantee;
 use Tests\Feature\Stubs\StubSecondGrantee;
@@ -44,7 +45,7 @@ use Tests\TestCase;
 #[CoversClass(GrantedRole::class)]
 final class RoleGrantQueryTest extends TestCase
 {
-    use ActivatesBreakGlass, ActsAsTenant, RefusesThePackage, UsesAnAuthorizationConnection;
+    use ActivatesBreakGlass, ActsAsTenant, RefusesThePackage, StoresDeclaredRoles, UsesAnAuthorizationConnection;
 
     /**
      * For a tenant, a grantee's grants are listed when they apply in it or are
@@ -112,7 +113,7 @@ final class RoleGrantQueryTest extends TestCase
         $user   = self::grantee('user');
         $expiry = Carbon::parse('2099-01-02 03:04:05', 'Europe/Paris');
         $lead   = Role::create(['name' => 'shift-lead', 'display_name' => 'Shift Lead', 'guard' => 'web', 'tenant_type' => 'tenant', 'tenant_id' => 'org1']);
-        $plain  = Role::create(['name' => 'plain']);
+        $plain  = self::declaredRole('team.plain', 'plain');
 
         $user->assignRole($plain);
         self::insertGrant($user, $lead, ['tenant_type' => 'tenant', 'tenant_id' => 'acct1', 'include_subtree' => false, 'application' => 'admin', 'expires_at' => $expiry->utc()]);
@@ -120,7 +121,7 @@ final class RoleGrantQueryTest extends TestCase
 
         $role   = new GrantedRole($lead->id, 'shift-lead', 'Shift Lead', 'web', self::tenant('org1'));
         $listed = [
-            new RoleGrant(new GrantedRole($plain->id, 'plain', null, null, null), null, true, null, null),
+            new RoleGrant(new GrantedRole($plain->id, 'plain', null, null, null, 'team.plain'), null, true, null, null),
             new RoleGrant($role, self::tenant('acct1'), false, 'admin', $expiry->utc()->toImmutable()),
             new RoleGrant($role, self::tenant('team1'), true, null, null),
         ];

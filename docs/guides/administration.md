@@ -190,8 +190,8 @@ the same decision, weighs the operation's constraints, in this order, and can on
   against the rank the role would give the grantee, so it never leaves the grantee equal to or senior to the actor. An
   unranked grantee is the most junior, an unranked actor acts on no one, two unranked sides are equal and refused, and
   with `authorization.rank.enabled` off rank is no constraint. Equal rank passes for one case only: a grant or
-  revocation of a platform role listed under `authorization.rank.peer_managed_roles` by its `name` and `guard`, by an
-  actor that holds that role itself through an ordinary live grant (not a break-glass activation) in the grant's tenant
+  revocation of a platform role listed under `authorization.rank.peer_managed_roles` by its key, or its `name` and `guard`,
+  by an actor that holds that role itself through an ordinary live grant (not a break-glass activation) in the grant's tenant
   and application. So the holders of a top role can add and remove each other, while a grantee more senior than the
   actor is still refused, a role a tenant owns never qualifies, and every other rule still applies. The list is empty by
   default; keeping at least one holder of such a role is the application's job.
@@ -523,8 +523,8 @@ was given.
 a `GrantWidening`, an immutable value with no model and no mutable date in it: the operation's id and whether the call
 is trusted, the actor, the actor's identity and any impersonator, the identity whose scope widens and the grantee the
 rows are written for (`isToIdentity()` tells them apart), each widening grant as a `ProposedGrant` (the action, the
-target by reference, the tenant, the application, the reach and the expiry as an immutable UTC instant, with its
-reasons), every reason of the call once, and when the proposal was observed:
+target with a declared role's key, the tenant, the application, the reach and the expiry as an immutable UTC instant,
+with its reasons), every reason of the call once, and when the proposal was observed:
 
 ```php
 use SineMacula\Laravel\Authorization\Contracts\GrantHook;
@@ -650,6 +650,7 @@ hook refuses stops the import, with what was written before it kept.
   use Illuminate\Support\Str;
   use SineMacula\Laravel\Authorization\Contracts\GrantHook;
   use SineMacula\Laravel\Authorization\Enums\WideningReason;
+  use SineMacula\Laravel\Authorization\Hooks\GrantedTarget;
   use SineMacula\Laravel\Authorization\Hooks\GrantWidening;
   use SineMacula\Laravel\Authorization\Hooks\ProposedGrant;
   use SineMacula\Laravel\Authorization\Support\Reference;
@@ -671,7 +672,7 @@ hook refuses stops the import, with what was written before it kept.
           grantee: Reference::of($principal),
           changes: [new ProposedGrant(
               action: 'membership.create',
-              target: Reference::of($membership),
+              target: new GrantedTarget($membership->getMorphClass(), (string) $membership->getKey()),
               tenant: Reference::of($tenant),
               application: null,
               includeSubtree: false,
@@ -712,7 +713,8 @@ owner role". What the invariant means stays the application's; the package only 
 is handed a `GrantRemoval`: the operation's id, whether the call is trusted, the actor, the actor's identity, any
 impersonator, the grantee as it is named (never resolved to an identity, so a grantee no identity resolves for can
 still lose its grants), each change as a `RemovedGrant`, when the proposal was observed, and the client as for the
-grant hook. A `RemovedGrant` names the action, the target by reference, the tenant and the application, the grant as
+grant hook. A `RemovedGrant` names the action, the target by its `type` and `id`, with the `catalogueKey` of a
+[declared role](grants.md#declared-roles), the tenant and the application, the grant as
 `held` (its reach and expiry) and what is `kept` of it, null when it is taken away (`isRemoved()`).
 
 ```php
@@ -728,7 +730,7 @@ final class KeepsAnOwner implements GrantRemovalHook
         $db = DB::connection(config('authorization.connection'));
 
         foreach ($removal->changes as $change) {
-            if ($change->target->id !== $this->ownerRoleId() || $change->tenant === null) {
+            if ($change->target->catalogueKey !== 'tenant.owner' || $change->tenant === null) {
                 continue;
             }
 
@@ -1119,8 +1121,8 @@ foreach ($grants[$member->id] as $grant) {
 ```
 
 The answers have the keys of the grantees given, models or `Reference`s, and a grantee with no grants has an empty list.
-`$grant->role` is a `GrantedRole` with the role's `id`, `name`, `displayName`, `guard` and the `tenant` that owns it. One
-role granted in two scopes is two entries.
+`$grant->role` is a `GrantedRole` with the role's `id`, `name`, `displayName`, `guard`, the `tenant` that owns it and,
+for a [declared role](grants.md#declared-roles), its `catalogueKey`. One role granted in two scopes is two entries.
 
 - `forTenant()` lists the grants that apply in the tenant, those made above it or platform-wide that reach it included,
   and those made below it. A grant in a sibling is never listed.

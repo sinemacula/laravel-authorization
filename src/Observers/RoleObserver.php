@@ -18,6 +18,7 @@ use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Observers\Support\RecordChanges;
 use SineMacula\Laravel\Authorization\Scopes\TenantScope;
 use SineMacula\Laravel\Authorization\Services\GrantService;
+use SineMacula\Laravel\Authorization\Services\Support\CatalogueKeys;
 use SineMacula\Laravel\Authorization\Services\Support\RoleVersions;
 use SineMacula\Laravel\Authorization\Support\InlinePolicies;
 use SineMacula\Laravel\Authorization\Support\OperationScope;
@@ -88,15 +89,21 @@ final class RoleObserver
     }
 
     /**
-     * Discard a version set on the model, which only a change raises, and
-     * capture the changed fields' values before the update, so the paired
-     * `updated` hook can report a complete before/after diff.
+     * Keep the catalogue key to the sync (see `CatalogueKeys`), here rather
+     * than on save so an increment is checked too, discard a version set on the
+     * model, which only a change raises, and capture the changed fields' values
+     * before the update, so the paired `updated` hook can report a complete
+     * before/after diff.
      *
      * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
      * @return void
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\CatalogueKeyProtectedException
      */
     public function updating(Role $role): void
     {
+        CatalogueKeys::assertKept($role);
+
         if ($role->isDirty('version')) {
             $role->setAttribute('version', $role->getRawOriginal('version'));
         }
@@ -105,14 +112,32 @@ final class RoleObserver
     }
 
     /**
-     * Start the role at its first version.
+     * Leave the catalogue key off a copy of the role.
      *
      * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
      * @return void
      */
+    public function replicating(Role $role): void
+    {
+        $role->setAttribute('catalogue_key', null);
+    }
+
+    /**
+     * Refuse a catalogue key the sync did not give, and start the role at its
+     * first version, its key set even when null, so the created model says
+     * whether it has one.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
+     * @return void
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\CatalogueKeyProtectedException
+     */
     public function creating(Role $role): void
     {
+        CatalogueKeys::assertAssigned($role);
+
         $role->setAttribute('version', 1);
+        $role->setAttribute('catalogue_key', $role->getAttribute('catalogue_key'));
     }
 
     /**

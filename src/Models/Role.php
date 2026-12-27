@@ -37,6 +37,7 @@ use SineMacula\Laravel\Authorization\Observers\RoleObserver;
  *
  * @property string $id
  * @property string $name
+ * @property string|null $catalogue_key
  * @property string|null $guard
  * @property string|null $description
  * @property string|null $display_name
@@ -129,18 +130,19 @@ class Role extends Model implements SupportsPolicies
     protected function casts(): array
     {
         return [
-            'name'         => 'string',
-            'guard'        => 'string',
-            'description'  => 'string',
-            'display_name' => DisplayName::class,
-            'is_system'    => 'boolean',
-            'parent_id'    => 'string',
-            'rank'         => 'integer',
-            'version'      => 'integer',
-            'tenant_type'  => 'string',
-            'tenant_id'    => 'string',
-            'placement'    => GrantPlacement::class,
-            'grantees'     => GranteeKind::class,
+            'name'          => 'string',
+            'catalogue_key' => 'string',
+            'guard'         => 'string',
+            'description'   => 'string',
+            'display_name'  => DisplayName::class,
+            'is_system'     => 'boolean',
+            'parent_id'     => 'string',
+            'rank'          => 'integer',
+            'version'       => 'integer',
+            'tenant_type'   => 'string',
+            'tenant_id'     => 'string',
+            'placement'     => GrantPlacement::class,
+            'grantees'      => GranteeKind::class,
         ];
     }
 

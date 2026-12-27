@@ -7,6 +7,7 @@ namespace Tests\Unit\Hooks;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SineMacula\Laravel\Authorization\Enums\WideningReason;
+use SineMacula\Laravel\Authorization\Hooks\GrantedTarget;
 use SineMacula\Laravel\Authorization\Hooks\GrantWidening;
 use SineMacula\Laravel\Authorization\Hooks\ProposedGrant;
 use SineMacula\Laravel\Authorization\Support\Operation;
@@ -114,6 +115,6 @@ final class GrantWideningTest extends TestCase
      */
     private static function change(array $reasons): ProposedGrant
     {
-        return new ProposedGrant('authorization:role.grant', new Reference('roles', '1'), null, null, true, null, $reasons);
+        return new ProposedGrant('authorization:role.grant', new GrantedTarget('roles', '1'), null, null, true, null, $reasons);
     }
 }

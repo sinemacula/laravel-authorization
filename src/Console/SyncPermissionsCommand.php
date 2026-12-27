@@ -5,6 +5,8 @@ declare(strict_types = 1);
 namespace SineMacula\Laravel\Authorization\Console;
 
 use Illuminate\Console\Command;
+use Illuminate\Database\UniqueConstraintViolationException;
+use SineMacula\Laravel\Authorization\Administration\ConflictRetries;
 use SineMacula\Laravel\Authorization\Config\ConfigValidator;
 use SineMacula\Laravel\Authorization\Config\ModelClasses;
 use SineMacula\Laravel\Authorization\Console\Support\ActorOption;
@@ -13,6 +15,7 @@ use SineMacula\Laravel\Authorization\Console\Support\PermissionDiffBuilder;
 use SineMacula\Laravel\Authorization\Console\Support\RoleCatalogueWriter;
 use SineMacula\Laravel\Authorization\Console\Support\RoleDiff;
 use SineMacula\Laravel\Authorization\Console\Support\RoleDiffBuilder;
+use SineMacula\Laravel\Authorization\Database\AuthorizationConnection;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Scopes\TenantScope;
 use SineMacula\Laravel\Authorization\Support\Operation;
@@ -46,6 +49,10 @@ use SineMacula\Laravel\Authorization\Support\TenantChain;
  * Every declaration is checked, and every conflict with the stored roles found,
  * before anything is written.
  *
+ * Two syncs running at once can conflict. The one the database refuses is run
+ * again from the start, its reads included, up to three times in all, and then
+ * finds what the other wrote; nothing is dispatched for a try rolled back.
+ *
  * The sync is one operation: every event its writes dispatch shares one
  * operation id and is dispatched once the transaction commits.
  * `--actor={morphType}:{key}` names the actor making the change, which those
@@ -76,6 +83,12 @@ final class SyncPermissionsCommand extends Command
     /** @var int Exit code on a fatal error. */
     private const int EXIT_FATAL = 2;
 
+    /** @var int How many times the sync is tried in all when it conflicts with another write. */
+    private const int TRIES = 3;
+
+    /** @var int Milliseconds waited before the sync is tried again. */
+    private const int RETRY_DELAY = 100;
+
     /** @var list<string> Accepted values of `--format`. */
     private const array FORMATS = ['table', 'json'];
 
@@ -93,6 +106,9 @@ final class SyncPermissionsCommand extends Command
 
     /** @var string The console command description. */
     protected $description = 'Sync the permission catalogue and the system roles declared by the configured enums and providers to the database';
+
+    /** @var bool Whether the sync has committed, after which a failure is never a conflict to try again. */
+    private bool $isCommitted = false;
 
     /**
      * Execute the console command.
@@ -121,7 +137,7 @@ final class SyncPermissionsCommand extends Command
             $definitions = $catalogue->definitions();
             $declared    = $roles->isDeclared() ? $roles->roles($definitions) : null;
 
-            [$diff, $roleDiff] = $this->reconcile($definitions, $declared, $builder, ActorOption::parse($this->option('actor')));
+            [$diff, $roleDiff] = $this->reconciled($definitions, $declared, $builder, ActorOption::parse($this->option('actor')));
         } catch (\Throwable $exception) {
             $this->error('Nothing was synced: ' . $exception->getMessage());
 
@@ -133,6 +149,35 @@ final class SyncPermissionsCommand extends Command
         $format === 'json' ? $this->renderJson($entries, $roleDiff) : $this->renderTable($entries, $roleDiff);
 
         return $this->exitCode($entries, $roleDiff);
+    }
+
+    /**
+     * Reconcile the declarations with the stored rows, again when a concurrent
+     * write made the database refuse the try, unless the application opened the
+     * transaction, which only it can restart.
+     *
+     * @formatter:off
+     *
+     * @param  list<\SineMacula\Laravel\Authorization\Support\PermissionDefinition>  $definitions
+     * @param  list<DeclaredRole>|null  $roles
+     * @param  \SineMacula\Laravel\Authorization\Console\Support\PermissionDiffBuilder  $builder
+     * @param  \SineMacula\Laravel\Authorization\Support\Reference|null  $actor
+     * @return array{\SineMacula\Laravel\Authorization\Console\Support\PermissionDiff, \SineMacula\Laravel\Authorization\Console\Support\RoleDiff|null}
+     *
+     * @throws \Throwable
+     */
+    private function reconciled(array $definitions, ?array $roles, PermissionDiffBuilder $builder, ?Reference $actor): array
+    {
+        $isOutermost = AuthorizationConnection::connection()->transactionLevel() === 0;
+
+        return retry(
+            self::TRIES,
+            fn (): array => $this->reconcile($definitions, $roles, $builder, $actor),
+            self::RETRY_DELAY,
+            fn (\Throwable $exception): bool => $isOutermost
+                && !$this->isCommitted
+                && ($exception instanceof UniqueConstraintViolationException || ConflictRetries::isConcurrencyError($exception)),
+        );
     }
 
     /**
@@ -156,8 +201,15 @@ final class SyncPermissionsCommand extends Command
     {
         $model = $this->permissionModel();
 
+        $this->isCommitted = false;
+
         /** @var array{\SineMacula\Laravel\Authorization\Console\Support\PermissionDiff, \SineMacula\Laravel\Authorization\Console\Support\RoleDiff|null} */
         return OperationScope::run(Operation::begin($actor), function () use ($definitions, $roles, $builder, $model): array {
+            // Registered first, so it runs before any event's listeners.
+            AuthorizationConnection::connection()->afterCommit(function (): void {
+                $this->isCommitted = true;
+            });
+
             /** @var list<\SineMacula\Laravel\Authorization\Models\Permission> $rows */
             $rows = TenantChain::whereNullTenant($model->newQueryWithoutScope(TenantScope::class), 'tenant_type', 'tenant_id')->get()->all();
 
@@ -275,9 +327,10 @@ final class SyncPermissionsCommand extends Command
 
         if ($roles !== null) {
             $this->table(
-                ['Action', 'Role', 'Guard', 'Rank', 'Placement', 'Grantees', 'Grant', 'Revoke'],
+                ['Action', 'Key', 'Role', 'Guard', 'Rank', 'Placement', 'Grantees', 'Grant', 'Revoke'],
                 \array_map(static fn (array $entry): array => [
                     $entry['action'],
+                    $entry['key'] ?? '',
                     $entry['name'],
                     $entry['guard'] ?? '(any)',
                     $entry['rank']  ?? '',

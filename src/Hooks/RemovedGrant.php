@@ -12,8 +12,8 @@ use SineMacula\Laravel\Authorization\Support\Reference;
  * One live grant a call takes away, or narrows when `kept` says what stays of
  * it, as a removal hook sees it.
  *
- * It is an immutable value of references and immutable instants in UTC, like
- * `ProposedGrant`.
+ * It is an immutable value of references, the target's key and immutable
+ * instants in UTC, like `ProposedGrant`.
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
@@ -24,7 +24,7 @@ final readonly class RemovedGrant
      * Create a new removed grant.
      *
      * @param  string  $action
-     * @param  \SineMacula\Laravel\Authorization\Support\Reference  $target
+     * @param  \SineMacula\Laravel\Authorization\Hooks\GrantedTarget  $target
      * @param  \SineMacula\Laravel\Authorization\Support\Reference|null  $tenant
      * @param  string|null  $application
      * @param  \SineMacula\Laravel\Authorization\Hooks\GrantTerms  $held
@@ -36,7 +36,7 @@ final readonly class RemovedGrant
         public string $action,
 
         /** The role, permission or policy granted. */
-        public Reference $target,
+        public GrantedTarget $target,
 
         /** The tenant the grant holds in, or null for platform-wide. */
         public ?Reference $tenant,
@@ -69,7 +69,7 @@ final readonly class RemovedGrant
     {
         $terms = static fn (array $terms): GrantTerms => new GrantTerms($terms[1], $terms[0] === null ? null : CarbonImmutable::instance($terms[0])->utc());
 
-        return new self($action, Reference::of($target), $tenant, $application, $terms($held), $kept === null ? null : $terms($kept));
+        return new self($action, GrantedTarget::of($target), $tenant, $application, $terms($held), $kept === null ? null : $terms($kept));
     }
 
     /**

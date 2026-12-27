@@ -47,6 +47,9 @@ final class BreakGlassActivationsMigrationTest extends TestCase
     /** @var string The migration adding the version a role is created with. */
     private const string VERSION_MIGRATION = '2026_12_25_000002_add_version_to_roles_table';
 
+    /** @var string The migration adding the catalogue key a role is created with. */
+    private const string KEY_MIGRATION = '2026_12_26_000001_add_catalogue_key_to_roles_table';
+
     /** @var list<string> The columns the table has, in order. */
     private const array COLUMNS = [
         'id', 'role_id', 'authorizable_type', 'authorizable_id', 'granted_by_type', 'granted_by_id', 'tenant_type', 'tenant_id', 'include_subtree', 'application',
@@ -73,6 +76,7 @@ final class BreakGlassActivationsMigrationTest extends TestCase
 
         self::runMigration(self::ROLES_MIGRATION, 'up');
         self::runMigration(self::VERSION_MIGRATION, 'up');
+        self::runMigration(self::KEY_MIGRATION, 'up');
         self::runMigration(self::MIGRATION, 'up');
     }
 

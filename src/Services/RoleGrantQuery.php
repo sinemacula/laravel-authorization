@@ -55,7 +55,8 @@ use SineMacula\Laravel\Authorization\Support\TenantChain;
  *     role_display_name: string|null,
  *     role_guard: string|null,
  *     role_tenant_type: string|null,
- *     role_tenant_id: string|null
+ *     role_tenant_id: string|null,
+ *     role_catalogue_key: string|null
  * }
  */
 final readonly class RoleGrantQuery
@@ -192,7 +193,7 @@ final readonly class RoleGrantQuery
             ))
             ->addSelect(\array_map(
                 static fn (string $column): string => $roles . '.' . $column . ' as role_' . $column,
-                ['name', 'display_name', 'guard', 'tenant_type', 'tenant_id'],
+                ['name', 'display_name', 'guard', 'tenant_type', 'tenant_id', 'catalogue_key'],
             ))
             ->orderBy($roles . '.name')
             ->orderBy($table . '.role_id')
@@ -210,7 +211,14 @@ final readonly class RoleGrantQuery
     private static function grant(object $row): RoleGrant
     {
         return new RoleGrant(
-            new GrantedRole($row->role_id, $row->role_name, $row->role_display_name, $row->role_guard, self::tenant($row->role_tenant_type, $row->role_tenant_id)),
+            new GrantedRole(
+                $row->role_id,
+                $row->role_name,
+                $row->role_display_name,
+                $row->role_guard,
+                self::tenant($row->role_tenant_type, $row->role_tenant_id),
+                $row->role_catalogue_key,
+            ),
             self::tenant($row->tenant_type, $row->tenant_id),
             (bool) $row->include_subtree,
             $row->application,

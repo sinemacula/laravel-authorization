@@ -8,6 +8,7 @@ use SineMacula\Laravel\Authorization\Config\ModelClasses;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Scopes\TenantScope;
+use SineMacula\Laravel\Authorization\Services\Support\CatalogueKeys;
 use SineMacula\Laravel\Authorization\Services\Support\RolePermissionEvents;
 use SineMacula\Laravel\Authorization\Services\Support\RolePermissionTable;
 use SineMacula\Laravel\Authorization\Services\Support\RoleVersions;
@@ -20,7 +21,7 @@ use SineMacula\Laravel\Authorization\Support\TenantChain;
  * Writes the declared roles a role diff adds or updates, inside the sync's
  * operation and transaction, once the permission catalogue is written.
  *
- * A role is created as a platform system role under its declared id through the
+ * A role is created as a platform system role with its declared key through the
  * configured role model, so its observer runs. A role's name, rank, description
  * and grant limits, and the permissions it carries directly, are changed
  * through `forceSystem()`, so each change is reported with
@@ -71,7 +72,9 @@ final readonly class RoleCatalogueWriter
         if ($change->row === null) {
             /** @var class-string<\SineMacula\Laravel\Authorization\Models\Role> $class */
             $class = ModelClasses::get('role');
-            $role  = (new $class)->forceFill(['id' => $definition->id, 'guard' => $definition->guard, 'is_system' => true, ...$columns]);
+            $role  = (new $class)->forceFill(['guard' => $definition->guard, 'is_system' => true, ...$columns]);
+
+            CatalogueKeys::assign($role, $definition->key);
 
             $role->save();
 

@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Contracts\GrantRemovalHook;
 use SineMacula\Laravel\Authorization\Exceptions\GrantRefusedException;
+use SineMacula\Laravel\Authorization\Hooks\GrantedTarget;
 use SineMacula\Laravel\Authorization\Hooks\GrantRemoval;
 use SineMacula\Laravel\Authorization\Hooks\GrantTerms;
 use SineMacula\Laravel\Authorization\Hooks\RemovalPhase;
@@ -160,7 +161,7 @@ final class ConcurrentRevocationTest extends TestCase
      */
     private static function removalOf(StubGrantee $grantee, Role $role, StubTenant $tenant): GrantRemoval
     {
-        $change = new RemovedGrant('authorization:role.revoke', Reference::of($role), Reference::of($tenant), null, new GrantTerms(true, null));
+        $change = new RemovedGrant('authorization:role.revoke', GrantedTarget::of($role), Reference::of($tenant), null, new GrantTerms(true, null));
 
         return GrantRemoval::of(Operation::begin(), Reference::of($grantee), [$change], CarbonImmutable::now('UTC'));
     }

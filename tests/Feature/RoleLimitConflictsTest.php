@@ -33,8 +33,8 @@ final class RoleLimitConflictsTest extends TestCase
 {
     use RecordsRowLocks;
 
-    /** @var string The id of the declared role. */
-    private const string ID = '0f5a2b1e-6c1d-4f7a-9b3e-2d4c5e6f7a8b';
+    /** @var string The key of the declared role. */
+    private const string KEY = 'platform.admin';
 
     /**
      * A live grant, or an unexpired activation, the new limits refuse is named
@@ -58,7 +58,7 @@ final class RoleLimitConflictsTest extends TestCase
 
         self::activate($role, StubGrantee::class, 'responder');
 
-        $change  = new RoleChange(new RoleDefinition(self::ID, 'admin', placement: GrantPlacement::PLATFORM, grantees: GranteeKind::NON_MACHINE), $role, [], []);
+        $change  = new RoleChange(new RoleDefinition(self::KEY, 'admin', placement: GrantPlacement::PLATFORM, grantees: GranteeKind::NON_MACHINE), $role, [], []);
         $grantee = StubGrantee::class;
 
         try {
@@ -67,7 +67,7 @@ final class RoleLimitConflictsTest extends TestCase
             self::fail('The change was not refused.');
         } catch (InvalidRoleCatalogueException $exception) {
             self::assertSame(
-                'Invalid role declared by role ' . self::ID . ': 7 live grants break its new limits ('
+                'Invalid role declared by role ' . self::KEY . ': 7 live grants break its new limits ('
                 . "{$grantee}:a in team:a, {$grantee}:b in team:b, {$grantee}:c in team:c, {$grantee}:d in team:d, {$grantee}:e in team:e, ...); "
                 . 'revoke them first.',
                 $exception->getMessage(),
@@ -93,7 +93,7 @@ final class RoleLimitConflictsTest extends TestCase
 
         $this->expectExceptionMessage('5 live grants break its new limits (user:a in team:a, user:b in team:b, user:c in team:c, user:d in team:d, user:e in team:e); revoke');
 
-        RoleLimitConflicts::assertNone([new RoleChange(new RoleDefinition(self::ID, 'admin', placement: GrantPlacement::PLATFORM), $role, [], [])]);
+        RoleLimitConflicts::assertNone([new RoleChange(new RoleDefinition(self::KEY, 'admin', placement: GrantPlacement::PLATFORM), $role, [], [])]);
     }
 
     /**
@@ -109,12 +109,12 @@ final class RoleLimitConflictsTest extends TestCase
 
         self::grant($role, StubGrantee::class, 'kept', null, null);
 
-        $definition = new RoleDefinition(self::ID, 'admin', placement: GrantPlacement::PLATFORM);
+        $definition = new RoleDefinition(self::KEY, 'admin', placement: GrantPlacement::PLATFORM);
         $assert     = static fn (RoleChange ...$changes): \Closure => static function () use ($changes): void {
             RoleLimitConflicts::assertNone(\array_values($changes));
         };
 
-        self::assertSame([], $this->lockedTables($assert(new RoleChange($definition, null, [], []), new RoleChange(new RoleDefinition(self::ID, 'admin'), $role, [], []))));
+        self::assertSame([], $this->lockedTables($assert(new RoleChange($definition, null, [], []), new RoleChange(new RoleDefinition(self::KEY, 'admin'), $role, [], []))));
         self::assertSame(['authorizable_roles', 'break_glass_activations'], $this->lockedTables($assert(new RoleChange($definition, $role, [], []))));
     }
 
@@ -148,7 +148,7 @@ final class RoleLimitConflictsTest extends TestCase
      */
     private static function role(): Role
     {
-        return Role::query()->forceCreate(['id' => self::ID, 'name' => 'admin', 'is_system' => true]);
+        return Role::query()->forceCreate(['name' => 'admin', 'is_system' => true]);
     }
 
     /**

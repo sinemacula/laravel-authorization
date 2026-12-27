@@ -37,15 +37,18 @@ final class RoleDiffTest extends TestCase
      */
     public function testListsAndCountsEveryRoleByAction(): void
     {
+        $owns = ['name' => 'owner', 'guard' => 'api', 'rank' => 0, 'description' => 'Owns', 'placement' => GrantPlacement::PLATFORM];
+        $row  = (new Role)->forceFill(['id' => '4', 'catalogue_key' => 'd', ...$owns]);
+
         $admin     = new RoleDefinition('a', 'admin', ['posts:edit'], 'web', 1, 'Administers', GrantPlacement::ROOT_TENANT, GranteeKind::NON_MACHINE);
         $add       = new RoleChange($admin, null, [new PermissionDefinition('posts:edit')], []);
-        $update    = new RoleChange(new RoleDefinition('b', 'editor'), new Role(['name' => 'editor']), [], [new Permission(['name' => 'posts:purge'])]);
-        $unchanged = new RoleChange(new RoleDefinition('c', 'viewer'), new Role(['name' => 'viewer']), [], []);
-        $row       = (new Role)->forceFill(['id' => 'd', 'name' => 'owner', 'guard' => 'api', 'rank' => 0, 'description' => 'Owns', 'placement' => GrantPlacement::PLATFORM]);
+        $update    = new RoleChange(new RoleDefinition('b', 'editor'), (new Role)->forceFill(['id' => '2', 'name' => 'editor']), [], [new Permission(['name' => 'posts:purge'])]);
+        $unchanged = new RoleChange(new RoleDefinition('c', 'viewer'), (new Role)->forceFill(['id' => '3', 'name' => 'viewer']), [], []);
         $diff      = new RoleDiff([$add], [$update], [$row], [$unchanged]);
         $defaults  = [
             'action'      => '',
-            'id'          => '',
+            'key'         => null,
+            'id'          => null,
             'name'        => '',
             'guard'       => null,
             'rank'        => null,
@@ -60,7 +63,7 @@ final class RoleDiffTest extends TestCase
         self::assertSame([
             $entry([
                 'action'      => 'add',
-                'id'          => 'a',
+                'key'         => 'a',
                 'name'        => 'admin',
                 'guard'       => 'web',
                 'rank'        => 1,
@@ -69,9 +72,9 @@ final class RoleDiffTest extends TestCase
                 'grantees'    => 'non_machine',
                 'grant'       => ['posts:edit'],
             ]),
-            $entry(['action' => 'update', 'id' => 'b', 'name' => 'editor', 'revoke' => ['posts:purge']]),
-            $entry(['action' => 'undeclared', 'id' => 'd', 'name' => 'owner', 'guard' => 'api', 'rank' => 0, 'description' => 'Owns', 'placement' => 'platform']),
-            $entry(['action' => 'unchanged', 'id' => 'c', 'name' => 'viewer']),
+            $entry(['action' => 'update', 'key' => 'b', 'id' => '2', 'name' => 'editor', 'revoke' => ['posts:purge']]),
+            $entry(['action' => 'undeclared', 'key' => 'd', 'id' => '4', 'name' => 'owner', 'guard' => 'api', 'rank' => 0, 'description' => 'Owns', 'placement' => 'platform']),
+            $entry(['action' => 'unchanged', 'key' => 'c', 'id' => '3', 'name' => 'viewer']),
         ], $diff->entries());
 
         self::assertSame(['add' => 1, 'update' => 1, 'undeclared' => 1, 'unchanged' => 1], $diff->summary());

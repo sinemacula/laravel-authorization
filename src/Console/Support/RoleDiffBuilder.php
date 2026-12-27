@@ -15,11 +15,12 @@ use SineMacula\Laravel\Authorization\Support\TenantChain;
 
 /**
  * Compares the declared roles with the stored roles, on the write connection
- * outside every tenant scope. The rows of the declared ids, and the permissions
- * they carry, are read under a row lock, so they hold until the sync commits.
+ * outside every tenant scope. The rows of the declared keys, and the
+ * permissions they carry, are read under a row lock, so they hold until the
+ * sync commits.
  *
- * A declaration is matched with the row of its id, which must be a platform
- * system role of the same guard. A declaration whose id another kind of row
+ * A declaration is matched with the row of its key, which must be a platform
+ * system role of the same guard. A declaration whose key another kind of row
  * holds, whose guard differs from its row's, whose name and guard another
  * platform role holds, or which takes a name a tenant role holds for an
  * overlapping guard, which the role observer would refuse, is refused with
@@ -50,19 +51,21 @@ final readonly class RoleDiffBuilder
     public function build(array $roles): RoleDiff
     {
         $definitions = \array_column($roles, 'definition');
-        $byId        = self::keyed(self::query()->whereKey(\array_column($definitions, 'id'))->lockForUpdate()->get()->all(), static fn (Role $row): string => $row->id);
+        $declared    = self::query()->whereIn('catalogue_key', \array_column($definitions, 'key'))->lockForUpdate()->get()->all();
+        $rows        = self::keyed($declared, static fn (Role $row): string => (string) $row->catalogue_key);
+        $ids         = \array_values(\array_map(static fn (Role $row): string => $row->id, $rows));
         $platform    = TenantChain::whereNullTenant(self::query(), 'tenant_type', 'tenant_id')->get()->all();
-        $byKey       = self::keyed($platform, self::keyOf(...));
+        $byName      = self::keyed($platform, self::keyOf(...));
         $tenantRoles = self::query()->whereNotNull('tenant_type')->whereIn('name', \array_column($definitions, 'name'))->get()->all();
-        $held        = self::held(\array_keys($byId));
+        $held        = self::held($ids);
         $add         = $update = $unchanged = [];
 
         foreach ($roles as ['definition' => $definition, 'permissions' => $permissions]) {
-            $row = $byId[$definition->id] ?? null;
+            $row = $rows[$definition->key] ?? null;
 
-            self::assertSyncable($definition, $row, $byKey[PermissionDefinition::keyOf($definition->name, $definition->guard)] ?? null, $tenantRoles);
+            self::assertSyncable($definition, $row, $byName[PermissionDefinition::keyOf($definition->name, $definition->guard)] ?? null, $tenantRoles);
 
-            $change = self::change($definition, $row, $permissions, $held[$definition->id] ?? []);
+            $change = self::change($definition, $row, $permissions, $row === null ? [] : $held[$row->id] ?? []);
 
             match (true) {
                 $row === null        => $add[]       = $change,
@@ -71,7 +74,7 @@ final readonly class RoleDiffBuilder
             };
         }
 
-        $undeclared = \array_values(\array_filter($platform, static fn (Role $row): bool => $row->is_system && !isset($byId[$row->id])));
+        $undeclared = \array_values(\array_filter($platform, static fn (Role $row): bool => $row->is_system && !\in_array($row->id, $ids, true)));
 
         \usort($undeclared, static fn (Role $left, Role $right): int => \strcmp(self::keyOf($left), self::keyOf($right)));
 
@@ -110,15 +113,15 @@ final readonly class RoleDiffBuilder
         $name   = $definition->name;
         $guard  = $definition->guard;
         $reason = match (true) {
-            $row    !== null && ($row->tenant_type !== null || !$row->is_system) => 'its id belongs to a role that is not a platform system role.',
+            $row    !== null && ($row->tenant_type !== null || !$row->is_system) => 'its key belongs to a role that is not a platform system role.',
             $row    !== null && ($row->guard ?? '') !== ($guard ?? '')           => 'its guard differs from the stored role\'s; change a role\'s guard in a migration.',
-            $holder !== null && $holder->id !== $definition->id                  => "another platform role holds the name '{$name}' for its guard.",
+            $holder !== null && $holder->id !== $row?->id                        => "another platform role holds the name '{$name}' for its guard.",
             self::isTakenByATenant($definition, $tenantRoles)                    => "a tenant role holds the name '{$name}' for an overlapping guard.",
             default                                                              => null,
         };
 
         if ($reason !== null) {
-            throw new InvalidRoleCatalogueException("role {$definition->id}", $reason);
+            throw new InvalidRoleCatalogueException("role {$definition->key}", $reason);
         }
     }
 

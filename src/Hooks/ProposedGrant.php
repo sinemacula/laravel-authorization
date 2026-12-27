@@ -29,7 +29,7 @@ final readonly class ProposedGrant
      * Create a new proposed grant.
      *
      * @param  string  $action
-     * @param  \SineMacula\Laravel\Authorization\Support\Reference  $target
+     * @param  \SineMacula\Laravel\Authorization\Hooks\GrantedTarget  $target
      * @param  \SineMacula\Laravel\Authorization\Support\Reference|null  $tenant
      * @param  string|null  $application
      * @param  bool  $includeSubtree
@@ -42,7 +42,7 @@ final readonly class ProposedGrant
         public string $action,
 
         /** The role, permission or policy granted. */
-        public Reference $target,
+        public GrantedTarget $target,
 
         /** The tenant the grant holds in, or null for platform-wide. */
         public ?Reference $tenant,
@@ -76,7 +76,7 @@ final readonly class ProposedGrant
     {
         $expiry = $expiresAt === null ? null : CarbonImmutable::instance($expiresAt)->utc();
 
-        return new self($kind->grantAction(), Reference::of($target), $scope->tenant, $scope->application, $scope->includeSubtree, $expiry);
+        return new self($kind->grantAction(), GrantedTarget::of($target), $scope->tenant, $scope->application, $scope->includeSubtree, $expiry);
     }
 
     /**

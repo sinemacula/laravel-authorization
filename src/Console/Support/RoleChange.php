@@ -31,7 +31,7 @@ final readonly class RoleChange
         /** The declaration. */
         public RoleDefinition $definition,
 
-        /** The row with the declaration's id; null for a role to create. */
+        /** The row with the declaration's key; null for a role to create. */
         public ?Role $row,
 
         /** Declared permissions the row does not carry forever, to grant. */

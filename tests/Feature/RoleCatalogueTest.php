@@ -31,11 +31,11 @@ use Tests\TestCase;
 #[CoversClass(RoleDefinition::class)]
 final class RoleCatalogueTest extends TestCase
 {
-    /** @var string A role's id. */
-    private const string ID = '0f5a2b1e-6c1d-4f7a-9b3e-2d4c5e6f7a8b';
+    /** @var string The key of the declared role. */
+    private const string KEY = 'platform.admin';
 
-    /** @var string Another role's id. */
-    private const string OTHER = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d';
+    /** @var string Another declared role's key. */
+    private const string OTHER = 'platform.owner';
 
     /**
      * Declare the configurable provider, emptied.
@@ -79,7 +79,7 @@ final class RoleCatalogueTest extends TestCase
         $edit     = new PermissionDefinition('posts:edit');
 
         ConfigurableRoleProvider::$roles = [
-            new RoleDefinition(self::ID, 'admin', ['posts:edit', 'posts:read', 'posts:edit'], 'web'),
+            new RoleDefinition(self::KEY, 'admin', ['posts:edit', 'posts:read', 'posts:edit'], 'web'),
             new RoleDefinition(self::OTHER, 'admin', ['posts:edit']),
         ];
 
@@ -96,20 +96,22 @@ final class RoleCatalogueTest extends TestCase
      */
     public static function refusals(): iterable
     {
-        $shared = '\'admin\' (' . self::OTHER . ') shares its id, or its name and guard, with another declared role.';
+        $shared = '\'admin\' (' . self::OTHER . ') shares its key, or its name and guard, with another declared role.';
+
+        $key     = 'the key of \'admin\' must be lower-case words joined by dots, such as \'platform.admin\'.';
+        $missing = '\'admin\' carries \'posts:edit\', which is not declared for its guard.';
 
         yield 'not a definition' => [['admin'], [], 'roles() must return ' . RoleDefinition::class . ' instances, got string.'];
-        yield 'an id that is no UUID' => [[new RoleDefinition('admin-1', 'admin')], [], 'the id of \'admin\' must be a UUID in lower case.'];
-        yield 'an id in upper case' => [[new RoleDefinition(\strtoupper(self::ID), 'admin')], [], 'the id of \'admin\' must be a UUID in lower case.'];
-        yield 'an invalid name' => [[new RoleDefinition(self::ID, 'an admin')], [], '\'an admin\' is not a valid role name.'];
-        yield 'an empty guard' => [[new RoleDefinition(self::ID, 'admin', guard: '')], [], 'the guard of \'admin\' must be null or a non-empty string.'];
-        yield 'an id declared twice' => [[new RoleDefinition(self::OTHER, 'editor'), new RoleDefinition(self::OTHER, 'admin')], [], $shared];
-        yield 'a name declared twice for a guard' => [[new RoleDefinition(self::ID, 'admin', guard: 'web'), new RoleDefinition(self::OTHER, 'admin', guard: 'web')], [], $shared];
-        yield 'an undeclared permission' => [[new RoleDefinition(self::ID, 'admin', ['posts:edit'])], [], '\'admin\' carries \'posts:edit\', which is not declared for its guard.'];
+        yield 'an invalid key' => [[new RoleDefinition('Platform Admin', 'admin')], [], $key];
+        yield 'an invalid name' => [[new RoleDefinition(self::KEY, 'an admin')], [], '\'an admin\' is not a valid role name.'];
+        yield 'an empty guard' => [[new RoleDefinition(self::KEY, 'admin', guard: '')], [], 'the guard of \'admin\' must be null or a non-empty string.'];
+        yield 'a key declared twice' => [[new RoleDefinition(self::OTHER, 'editor'), new RoleDefinition(self::OTHER, 'admin')], [], $shared];
+        yield 'a name declared twice for a guard' => [[new RoleDefinition(self::KEY, 'admin', guard: 'web'), new RoleDefinition(self::OTHER, 'admin', guard: 'web')], [], $shared];
+        yield 'an undeclared permission' => [[new RoleDefinition(self::KEY, 'admin', ['posts:edit'])], [], $missing];
         yield 'a permission of another guard' => [
-            [new RoleDefinition(self::ID, 'admin', ['posts:edit'])],
+            [new RoleDefinition(self::KEY, 'admin', ['posts:edit'])],
             [new PermissionDefinition('posts:edit', guard: 'web')],
-            '\'admin\' carries \'posts:edit\', which is not declared for its guard.',
+            $missing,
         ];
     }
 

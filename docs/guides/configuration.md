@@ -224,7 +224,8 @@ is a boot for `authorization:check`, which reports every issue while the package
 - `cache.prefix` is a string that is not empty, `cache.ttl` a whole number of seconds of at least 1, and
   `cache.token_ttl` null or a whole number of seconds of at least 1.
 - `hierarchy.enabled` and `rank.enabled` are switches, checked as `gate.enabled` is. `rank.peer_managed_roles` is a list
-  of entries each setting exactly `name`, a non-empty string, and `guard`, a non-empty string or null.
+  of entries, each a declared role's key or an array setting exactly `name`, a non-empty string, and `guard`, a
+  non-empty string or null.
 - `mandatory_requirements` maps action names or patterns, each a non-blank string, to the operand of an
   `authentication_requirement` condition or to null (see [Mandatory requirements](context.md#mandatory-requirements)).
   `authorization:check` lists each entry with what it requires, and names a pattern an earlier `prefix*` pattern
