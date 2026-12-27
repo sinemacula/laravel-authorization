@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.8.0](https://github.com/sinemacula/laravel-authorization/compare/v0.7.0...v0.8.0) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* `RoleDefinition` takes a `key` in place of `id`, and a hook's grant target is a `GrantedTarget`. Give each role already synced under a UUID its `catalogue_key` before the first sync.
+
+### Features
+
+* identify declared roles by a key instead of a UUID ([3ce060f](https://github.com/sinemacula/laravel-authorization/commit/3ce060ffc079753be90ceb04d1742bc7ced254bc))
+
 ## [0.7.0](https://github.com/sinemacula/laravel-authorization/compare/v0.6.1...v0.7.0) (2026-12-26)
 
 
