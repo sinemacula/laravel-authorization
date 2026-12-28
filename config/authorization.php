@@ -66,7 +66,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Database connection
+    | Database Connection
     |---------------------------------------------------------------------------
     |
     | The connection the package's tables live on. Every package model and
@@ -153,7 +153,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Permission enums
+    | Permission Enums
     |---------------------------------------------------------------------------
     |
     | String-backed enums implementing `PermissionEnum`; each case's value is
@@ -184,7 +184,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Permission providers
+    | Permission Providers
     |---------------------------------------------------------------------------
     |
     | Class-strings implementing `PermissionProvider`. Each provider returns
@@ -208,7 +208,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Role providers
+    | Role Providers
     |---------------------------------------------------------------------------
     |
     | Class-strings implementing `RoleProvider`. Each provider returns
@@ -256,7 +256,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Log channel
+    | Log Channel
     |---------------------------------------------------------------------------
     |
     | The log channel the package writes its warnings and debug lines to: a
@@ -270,7 +270,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Policy store
+    | Policy Store
     |---------------------------------------------------------------------------
     |
     | Optional class implementing `PolicyStore`. When set, the manager loads
@@ -286,7 +286,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Policy limits
+    | Policy Limits
     |---------------------------------------------------------------------------
     |
     | Caps on a policy document, so a policy cannot be made expensive to store
@@ -315,7 +315,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Query scoping
+    | Query Scoping
     |---------------------------------------------------------------------------
     |
     | `whereAuthorized()` and the model-level `AuthorizedScope` keep a query to
@@ -350,7 +350,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Bulk checks
+    | Bulk Checks
     |---------------------------------------------------------------------------
     |
     | `checkMany()`, `canEach()` and `filterAuthorized()` decide many checks at
@@ -408,7 +408,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Subject and resource attributes
+    | Subject and Resource Attributes
     |---------------------------------------------------------------------------
     |
     | The `subject` and `resource` namespaces hold the check's subject and
@@ -441,7 +441,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Subject resolver
+    | Subject Resolver
     |---------------------------------------------------------------------------
     |
     | A class implementing `SubjectResolver`, which answers who every check
@@ -468,7 +468,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Tenant tree
+    | Tenant Tree
     |---------------------------------------------------------------------------
     |
     | A class implementing `TenantTree`, which answers a tenant's ancestors,
@@ -489,7 +489,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Identity directory
+    | Identity Directory
     |---------------------------------------------------------------------------
     |
     | A class implementing `IdentityDirectory`, which lists the principals an
@@ -512,7 +512,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Application access
+    | Application Access
     |---------------------------------------------------------------------------
     |
     | The permission each application requires before a principal may use it,
@@ -537,7 +537,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Resource tenant resolver
+    | Resource Tenant Resolver
     |---------------------------------------------------------------------------
     |
     | A class implementing `ResourceTenantResolver`, which answers which tenant
@@ -558,7 +558,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Authentication requirement checker
+    | Authentication Requirement Checker
     |---------------------------------------------------------------------------
     |
     | A class implementing `AuthenticationRequirementChecker`, which judges an
@@ -584,7 +584,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Mandatory authentication requirements
+    | Mandatory Authentication Requirements
     |---------------------------------------------------------------------------
     |
     | The authentication requirement every check of an action must meet once
@@ -608,7 +608,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Session policies
+    | Session Policies
     |---------------------------------------------------------------------------
     |
     | A check may be capped: by the scopes of the subject's
@@ -645,7 +645,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Resolution cache
+    | Resolution Cache
     |---------------------------------------------------------------------------
     |
     | Two-tier cache for what a grantee's roles, permissions, policies and
@@ -686,7 +686,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Role hierarchy
+    | Role Hierarchy
     |---------------------------------------------------------------------------
     |
     | Controls whether the role parent-child hierarchy affects permission and
@@ -708,7 +708,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Role rank / seniority
+    | Role Rank / Seniority
     |---------------------------------------------------------------------------
     |
     | Controls whether rank-based seniority checks are active. When enabled
@@ -739,7 +739,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Delegated administration
+    | Delegated Administration
     |---------------------------------------------------------------------------
     |
     | A delegated change to a shared definition (a permission added to a role,
@@ -776,7 +776,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Access reviews
+    | Access Reviews
     |---------------------------------------------------------------------------
     |
     | An access review (`Reviews\AccessReview`) lists who holds a role,
@@ -799,7 +799,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Grant usage tracking
+    | Grant Usage Tracking
     |---------------------------------------------------------------------------
     |
     | Opt-in tracking of which grants are used, for the unused-grant review
@@ -830,7 +830,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Break-glass
+    | Break-Glass
     |---------------------------------------------------------------------------
     |
     | Opt-in emergency access: a principal with the break-glass right grants
@@ -866,7 +866,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Decision events
+    | Decision Events
     |---------------------------------------------------------------------------
     |
     | Which decisions `DecisionEvaluated` reports. `denials` reports every
@@ -900,7 +900,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Grant hooks
+    | Grant Hooks
     |---------------------------------------------------------------------------
     |
     | Classes implementing `GrantHook`, in the order they run, each built from
@@ -929,7 +929,7 @@ return [
 
     /*
     |---------------------------------------------------------------------------
-    | Removal hooks
+    | Removal Hooks
     |---------------------------------------------------------------------------
     |
     | Classes implementing `GrantRemovalHook`, in the order they run, each
