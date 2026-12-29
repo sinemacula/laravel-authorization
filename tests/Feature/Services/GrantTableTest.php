@@ -379,7 +379,9 @@ final class GrantTableTest extends TestCase
         DB::table('roles')->where('id', $role->id)->delete();
 
         self::assertNull(self::table()->grant($role->id, null));
-        self::assertNull(self::table(tenant: self::tenant(), includeSubtree: false)->rearmWithReach($role->id, null));
+        $node = self::table(tenant: self::tenant(), includeSubtree: false);
+
+        self::assertSame([$role->id => null], $node->rearmEachWithReach([$role->id], [], null, Carbon::now(), [$role->id => false]));
         self::assertSame([], self::rows());
     }
 
@@ -983,7 +985,8 @@ final class GrantTableTest extends TestCase
         self::assertSame([$role->id => true], $table->reaches([$role->id], true));
         self::assertSame(['authorizable_roles', 'authorizable_roles'], \array_column($locks->getArrayCopy(), 0));
 
-        $change = self::table(tenant: self::tenant(), includeSubtree: false)->rearmWithReach($role->id, null);
+        $node   = self::table(tenant: self::tenant(), includeSubtree: false);
+        $change = $node->rearmEachWithReach([$role->id], [$role->id], null, Carbon::now(), [$role->id => false])[$role->id];
 
         self::assertSame([GrantOutcome::REACH_CHANGED, true], [$change?->outcome, $change?->previousReach]);
     }
@@ -1057,33 +1060,6 @@ final class GrantTableTest extends TestCase
     }
 
     /**
-     * A writer of the same rows with the given reach writes that reach, in the
-     * same scope, for the same grantee and actor, and leaves the writer it was
-     * made from writing its own.
-     *
-     * @return void
-     */
-    public function testAWriterOfTheSameRowsCanWriteTheOtherReach(): void
-    {
-        $role  = self::role();
-        $other = self::role('viewer');
-        $actor = new Reference('stub_grantee', 'admin');
-        $below = new GrantTable(DB::connection(), 'authorizable_roles', 'role_id', 'stub_grantee', 'user-1', $actor, self::tenant(), true, 'admin');
-        $node  = $below->reaching(false);
-
-        $node->grant($role->id, null);
-        $below->grant($other->id, null);
-
-        self::assertEquals([$role->id => false, $other->id => true], self::reaches());
-        self::assertEqualsCanonicalizing([[$role->id, 'stub_grantee', 'admin'], [$other->id, 'stub_grantee', 'admin']], self::grantors());
-        $scopes = DB::table('authorizable_roles')->distinct()->get(['tenant_type', 'tenant_id', 'application']);
-
-        self::assertSame([['stub_tenant', 'tenant-a', 'admin']], $scopes->map(static fn (object $row): array => \array_values((array) $row))->all());
-        self::assertSame(GrantOutcome::REACH_CHANGED, $node->reaching(true)->grant($role->id, null)?->outcome);
-        self::assertSame(['user-1', 'user-1'], DB::table('authorizable_roles')->pluck('authorizable_id')->all());
-    }
-
-    /**
      * The expiry a row carries after a write is the one it kept when only its
      * reach changed, else the one it was written with.
      *
@@ -1101,6 +1077,35 @@ final class GrantTableTest extends TestCase
             self::assertSame($written, (new GrantChange($outcome, $kept))->expiryAfter($written), $outcome->value);
             self::assertNull((new GrantChange($outcome, $kept))->expiryAfter(null), $outcome->value);
         }
+    }
+
+    /**
+     * Rows written with reaches of their own are stored together, in the order
+     * given, each with its own, and any other with the writer's; those held
+     * with the other reach change theirs.
+     *
+     * @return void
+     */
+    public function testRowsWithReachesOfTheirOwnAreWrittenInTheOrderGiven(): void
+    {
+        $ids   = \array_map(static fn (string $name): string => self::role($name)->id, ['first', 'second', 'third']);
+        $table = self::table(tenant: self::tenant());
+
+        DB::enableQueryLog();
+
+        $table->rearmEachWithReach($ids, [], null, Carbon::now(), [$ids[1] => false, $ids[2] => true]);
+
+        self::assertCount(1, DB::getQueryLog());
+        self::assertSame($ids, \array_values(\array_filter(DB::getQueryLog()[0]['bindings'], static fn (mixed $value): bool => \in_array($value, $ids, true))));
+        self::assertEquals([$ids[0] => true, $ids[1] => false, $ids[2] => true], self::reaches());
+
+        $changes = $table->rearmEachWithReach($ids, $ids, null, Carbon::now(), [$ids[1] => true, $ids[2] => false]);
+
+        self::assertSame(
+            [GrantOutcome::UNCHANGED, GrantOutcome::REACH_CHANGED, GrantOutcome::REACH_CHANGED],
+            \array_map(static fn (?GrantChange $change): ?GrantOutcome => $change?->outcome, \array_values($changes)),
+        );
+        self::assertEquals([$ids[0] => true, $ids[1] => true, $ids[2] => false], self::reaches());
     }
 
     /**
@@ -1126,7 +1131,7 @@ final class GrantTableTest extends TestCase
         Carbon::setTestNow('2026-07-01 12:30:00');
 
         $node   = self::table(grantedBy: $actor, tenant: self::tenant(), includeSubtree: false);
-        $change = $node->rearmWithReach($held->id, $another);
+        $change = $node->rearmEachWithReach([$held->id], [$held->id], $another, Carbon::now(), [$held->id => false])[$held->id];
 
         self::assertSame(GrantOutcome::REACH_CHANGED, $change?->outcome);
         self::assertSame('2026-07-02 12:00:00', $change->previousExpiresAt?->format('Y-m-d H:i:s'));
@@ -1134,11 +1139,12 @@ final class GrantTableTest extends TestCase
         self::assertSame(['2026-07-02 12:00:00'], self::expiries());
         self::assertSame([self::NOW, '2026-07-01 12:30:00'], [self::rows()[0]['created_at'], self::rows()[0]['updated_at']]);
         self::assertSame([[$held->id, 'stub_grantee', 'admin']], self::grantors());
-        self::assertSame(GrantOutcome::UNCHANGED, $node->rearmWithReach($held->id, $another)?->outcome);
-        self::assertSame(GrantOutcome::GRANTED, $node->rearmWithReach($fresh->id, null)?->outcome);
+        self::assertSame(GrantOutcome::UNCHANGED, $node->rearmEachWithReach([$held->id], [$held->id], $another, Carbon::now(), [$held->id => false])[$held->id]->outcome);
+        self::assertSame(GrantOutcome::GRANTED, $node->rearmEachWithReach([$fresh->id], [], null, Carbon::now(), [$fresh->id => false])[$fresh->id]?->outcome);
         self::assertEquals([$held->id => false, $fresh->id => false], self::reaches());
 
-        $change = self::table(tenant: self::tenant())->rearmWithReach($held->id, $another, Carbon::parse('2026-07-03 12:00:00'));
+        $later  = Carbon::parse('2026-07-03 12:00:00');
+        $change = self::table(tenant: self::tenant())->rearmEachWithReach([$held->id], [$held->id], $another, $later, [$held->id => true])[$held->id];
 
         self::assertSame(GrantOutcome::REARMED, $change?->outcome);
         self::assertEquals([$held->id => true, $fresh->id => false], self::reaches());

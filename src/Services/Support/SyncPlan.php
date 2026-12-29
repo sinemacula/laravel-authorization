@@ -177,10 +177,11 @@ final readonly class SyncPlan
         $changed = [];
         $written = [];
         $pairs   = ExclusionGuard::pairsFor($this->kind, \array_keys($this->keep));
+        $changes = $this->rearm($expiresAt, $now);
 
         foreach ($this->keep as $model) {
             $id     = GrantChanges::key($model);
-            $change = StoredRecords::written($this->rearm($id, $expiresAt, $now), $this->kind->value, $model, $grantee);
+            $change = StoredRecords::written($changes[$id], $this->kind->value, $model, $grantee);
             $events = [...$events, ...$this->kind->changeEvents($operation, $grantee, $model, $this->scopeOf($id), $change, $change->expiryAfter($expiresAt))];
 
             // A row decided as held live is never written back: one gone by the
@@ -220,19 +221,19 @@ final readonly class SyncPlan
     }
 
     /**
-     * Re-arm the kept row of the key as of the instant given: with the reach
-     * its entry names, changing that of a live row held with the other, else
-     * leaving a live row as it is; null when no row could be written.
+     * Re-arm the kept rows as of the instant given, and return the change of
+     * each, keyed by key: one whose entry names a reach with it, changing that
+     * of a live row held with the other, any other leaving a live row as it is;
+     * null when no row could be written.
      *
-     * @param  string  $id
      * @param  \DateTimeInterface|null  $expiresAt
      * @param  \Illuminate\Support\Carbon  $now
-     * @return \SineMacula\Laravel\Authorization\Services\Support\GrantChange|null
+     * @return array<array-key, \SineMacula\Laravel\Authorization\Services\Support\GrantChange|null>
      */
-    private function rearm(string $id, ?\DateTimeInterface $expiresAt, Carbon $now): ?GrantChange
+    private function rearm(?\DateTimeInterface $expiresAt, Carbon $now): array
     {
-        $reach = $this->reaches[$id] ?? null;
+        $reaches = \array_map(static fn (GrantScope $scope): bool => $scope->includeSubtree, $this->reaches);
 
-        return $reach === null ? $this->table->rearm($id, $expiresAt, $now) : $this->table->reaching($reach->includeSubtree)->rearmWithReach($id, $expiresAt, $now);
+        return $this->table->rearmEachWithReach($this->kept(), $this->held, $expiresAt, $now, $reaches);
     }
 }

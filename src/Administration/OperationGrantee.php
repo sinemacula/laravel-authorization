@@ -108,7 +108,7 @@ final class OperationGrantee
             return null;
         }
 
-        $model = (new $class)->newQueryWithoutScopes()->useWritePdo()->find($grantee->id);
+        $model = SharedReads::once(['model', $class, $grantee->id], static fn (): mixed => (new $class)->newQueryWithoutScopes()->useWritePdo()->find($grantee->id));
 
         return $model instanceof Model ? $model : null;
     }

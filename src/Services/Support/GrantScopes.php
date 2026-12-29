@@ -136,8 +136,13 @@ final class GrantScopes
      */
     public static function commonOwner(GrantTarget $kind, ?string $guard, array $targets): ?Reference
     {
-        $owners = \array_map(static fn (mixed $target): ?Reference => Reference::tenantOf($kind->resolve($target, $guard)), $targets);
-        $first  = $owners[0] ?? null;
+        $owners = [];
+
+        foreach (SyncTargets::resolve($kind, $targets, $guard) as $index => $models) {
+            $owners[$index] = Reference::tenantOf($models[0]);
+        }
+
+        $first = $owners[0] ?? null;
 
         foreach ($owners as $owner) {
             if (!self::isSameTenant($owner, $first)) {

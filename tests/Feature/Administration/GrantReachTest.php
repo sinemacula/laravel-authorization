@@ -240,7 +240,7 @@ final class GrantReachTest extends TestCase
             $this->app?->instance(TenantTree::class, $tree);
 
             try {
-                GrantReach::of(new GrantScope(new Reference('tenant', 'parent')));
+                GrantReach::below(new Reference('tenant', 'parent'));
 
                 self::fail('A subtree row without its type or key was read.');
             } catch (\UnexpectedValueException $exception) {

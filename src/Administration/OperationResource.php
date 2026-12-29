@@ -110,22 +110,24 @@ final readonly class OperationResource implements AuthorizableResource
      * set: the target (a role, permission or policy) handed to the grantee in
      * the scope, until the expiry or forever. It may widen what the grantee may
      * do, so it never only narrows, unless it only shortens or narrows a grant
-     * the grantee holds live in the scope (see `Narrowing::isShortening()`).
+     * the grantee holds live in the scope (see `Narrowing::isShortening()`),
+     * which is not read when the caller has just read that it holds none.
      *
      * @param  string  $action
      * @param  \Illuminate\Database\Eloquent\Model|\SineMacula\Laravel\Authorization\Support\Reference  $grantee
      * @param  \Illuminate\Database\Eloquent\Model  $target
      * @param  \SineMacula\Laravel\Authorization\Support\GrantScope  $scope
      * @param  \DateTimeInterface|null  $expiresAt
+     * @param  bool  $isHeld
      * @return self
      */
-    public static function grant(string $action, Model|Reference $grantee, Model $target, GrantScope $scope, ?\DateTimeInterface $expiresAt = null): self
+    public static function grant(string $action, Model|Reference $grantee, Model $target, GrantScope $scope, ?\DateTimeInterface $expiresAt = null, bool $isHeld = true): self
     {
         $reference  = Reference::of($grantee);
         $change     = new OperationChange($reference, $target, $scope, $expiresAt);
         $attributes = [...self::grantAttributes($reference, $target, $scope), 'expires_at' => $change->expiresAt?->format(\DATE_ATOM)];
 
-        return new self($action, Narrowing::isShortening($action, $change), $scope->tenant, $attributes, $change);
+        return new self($action, $isHeld && Narrowing::isShortening($action, $change), $scope->tenant, $attributes, $change);
     }
 
     /**

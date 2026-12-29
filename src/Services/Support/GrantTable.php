@@ -58,6 +58,7 @@ final readonly class GrantTable extends ExpiringGrants
      * @param  \SineMacula\Laravel\Authorization\Support\Reference|null  $tenant
      * @param  bool  $includeSubtree
      * @param  string|null  $application
+     * @param  array<array-key, bool>  $reaches
      */
     public function __construct(
 
@@ -87,6 +88,9 @@ final readonly class GrantTable extends ExpiringGrants
 
         /** The application the grants hold in; null for every application. */
         private ?string $application = null,
+
+        /** Whether each grant written with a reach of its own also holds below the tenant, keyed by key. */
+        private array $reaches = [],
     ) {}
 
     /**
@@ -104,24 +108,42 @@ final readonly class GrantTable extends ExpiringGrants
     #[\Override]
     public function grant(string $id, ?\DateTimeInterface $expiresAt): ?GrantChange
     {
-        return $this->withReach($id, parent::grant($id, $expiresAt));
+        return $this->withReach([$id => parent::grant($id, $expiresAt)])[$id];
     }
 
     /**
-     * Re-arm the given row as `rearm()` does, with the writer's reach, and
-     * change the reach of a live row held with the other, keeping its expiry:
-     * what a sync does for a row listed with a reach of its own. A changed
-     * reach is reported as `REACH_CHANGED`, with the expiry the row keeps; null
-     * when no row could be written.
+     * Re-arm each of the given rows as `rearmEach()` does, writing each listed
+     * with a reach of its own with it, and change the reach of such a row held
+     * live with the other, keeping its expiry, as a sync does. A changed reach
+     * is reported as `REACH_CHANGED`, with the expiry the row keeps.
      *
-     * @param  string  $id
+     * @param  list<string>  $ids
+     * @param  list<string>  $held
      * @param  \DateTimeInterface|null  $expiresAt
-     * @param  \Illuminate\Support\Carbon|null  $now
-     * @return \SineMacula\Laravel\Authorization\Services\Support\GrantChange|null
+     * @param  \Illuminate\Support\Carbon  $now
+     * @param  array<array-key, bool>  $reaches
+     * @return array<array-key, \SineMacula\Laravel\Authorization\Services\Support\GrantChange|null>
+     *
+     * @throws \Throwable
      */
-    public function rearmWithReach(string $id, ?\DateTimeInterface $expiresAt, ?Carbon $now = null): ?GrantChange
+    public function rearmEachWithReach(array $ids, array $held, ?\DateTimeInterface $expiresAt, Carbon $now, array $reaches): array
     {
-        return $this->withReach($id, $this->rearm($id, $expiresAt, $now));
+        $table = new self(
+            $this->connection,
+            $this->table,
+            $this->column,
+            $this->granteeType,
+            $this->granteeId,
+            $this->grantedBy,
+            $this->tenant,
+            $this->includeSubtree,
+            $this->application,
+            $reaches,
+        );
+
+        $changes = $table->rearmEach($ids, $held, $expiresAt, $now);
+
+        return \array_replace($changes, $table->withReach(\array_intersect_key($changes, $reaches)));
     }
 
     /**
@@ -139,28 +161,13 @@ final readonly class GrantTable extends ExpiringGrants
         // PostgreSQL refuses a row lock on a distinct read.
         $query = $isLocked ? $this->inScope()->lockForUpdate() : $this->inScope()->distinct();
 
-        return \array_values(\array_unique(self::keys($query, $this->column, $ids)));
-    }
+        if ($ids !== null) {
+            $query->whereIn($this->column, $ids);
+        }
 
-    /**
-     * Return the writer of the same rows that writes the given reach.
-     *
-     * @param  bool  $includeSubtree
-     * @return self
-     */
-    public function reaching(bool $includeSubtree): self
-    {
-        return new self(
-            $this->connection,
-            $this->table,
-            $this->column,
-            $this->granteeType,
-            $this->granteeId,
-            $this->grantedBy,
-            $this->tenant,
-            $includeSubtree,
-            $this->application,
-        );
+        $keys = \array_map(static fn (mixed $key): string => \is_scalar($key) ? (string) $key : '', $query->pluck($this->column)->all());
+
+        return \array_values(\array_unique($keys));
     }
 
     /**
@@ -242,7 +249,7 @@ final readonly class GrantTable extends ExpiringGrants
     public function reaches(array $ids, bool $isLocked = false): array
     {
         $reaches = [];
-        $query   = self::lockedIf($this->inScope(), $isLocked)->whereIn($this->column, $ids);
+        $query   = $this->inScope()->when($isLocked, static fn (Builder $query): Builder => $query->lockForUpdate())->whereIn($this->column, $ids);
 
         foreach ($query->get([$this->column . self::AS_TARGET, 'include_subtree']) as $row) {
             /** @var array{target_id: string, include_subtree: bool|int|string} $columns */
@@ -275,7 +282,9 @@ final readonly class GrantTable extends ExpiringGrants
         $malformed = [];
         $selected  = [$this->column . self::AS_TARGET, 'tenant_type', 'tenant_id', 'include_subtree', 'application', 'expires_at'];
 
-        foreach (self::lockedIf($this->grantee(), $isLocked)->get($selected) as $row) {
+        $query = $this->grantee()->when($isLocked, static fn (Builder $query): Builder => $query->lockForUpdate());
+
+        foreach ($query->get($selected) as $row) {
             /** @var array{target_id: string, tenant_type: string|null, tenant_id: string|null, include_subtree: bool|int|string, application: string|null, expires_at: mixed} $columns */
             $columns = (array) $row;
             $type    = $columns['tenant_type'];
@@ -348,81 +357,138 @@ final readonly class GrantTable extends ExpiringGrants
     #[\Override]
     protected function store(string $id, ?Carbon $expiresAt): bool
     {
+        return self::inserted($this->connection, fn (): bool => $this->connection->table($this->table)->insertOrIgnore($this->newRow($id, $expiresAt)) === 1);
+    }
+
+    /**
+     * Insert every row in the scope, and report whether they were inserted.
+     *
+     * @param  non-empty-list<string>  $ids
+     * @param  \Illuminate\Support\Carbon|null  $expiresAt
+     * @return bool
+     *
+     * @throws \Throwable
+     */
+    #[\Override]
+    protected function storeAll(array $ids, ?Carbon $expiresAt): bool
+    {
+        return self::insertedAll($this->connection, $this->table, \array_map(fn (string $id): array => $this->newRow($id, $expiresAt), $ids));
+    }
+
+    /**
+     * Read the expiry and the reach of the rows in the scope under a row lock,
+     * leaving out any that is not there.
+     *
+     * @param  non-empty-list<string>  $ids
+     * @return array<array-key, \SineMacula\Laravel\Authorization\Services\Support\GrantChange>
+     */
+    #[\Override]
+    protected function lockedRows(array $ids): array
+    {
+        $held = [];
+
+        foreach ($this->inScope()->whereIn($this->column, $ids)->lockForUpdate()->get([$this->column . self::AS_TARGET, 'expires_at', 'include_subtree']) as $row) {
+            /** @var array{target_id: string, expires_at: mixed, include_subtree: bool|int|string} $columns */
+            $columns = (array) $row;
+
+            $held[$columns['target_id']] = new GrantChange(GrantOutcome::UNCHANGED, UtcDateTime::toUtc($columns['expires_at']), (bool) $columns['include_subtree']);
+        }
+
+        return $held;
+    }
+
+    /**
+     * Write the new expiry, the reach, and the actor making the grant again, to
+     * the rows in the scope.
+     *
+     * @param  non-empty-list<string>  $ids
+     * @param  \Illuminate\Support\Carbon|null  $expiresAt
+     * @return void
+     */
+    #[\Override]
+    protected function writeExpiry(array $ids, ?Carbon $expiresAt): void
+    {
+        $this->write($ids, ['expires_at' => $expiresAt]);
+    }
+
+    /**
+     * Write the reach, the actor making the grant again, and the further
+     * columns given, to the rows in the scope.
+     *
+     * @param  non-empty-list<string>  $ids
+     * @param  array<string, \Illuminate\Support\Carbon|null>  $columns
+     * @return void
+     */
+    private function write(array $ids, array $columns = []): void
+    {
+        foreach ([true, false] as $reach) {
+            $reaching = \array_filter($ids, fn (string $id): bool => ($this->reaches[$id] ?? $this->includeSubtree) === $reach);
+
+            if ($reaching === []) {
+                continue;
+            }
+
+            $this->inScope()->whereIn($this->column, $reaching)->update([
+                'include_subtree' => $reach,
+                'granted_by_type' => $this->grantedBy?->type,
+                'granted_by_id'   => $this->grantedBy?->id,
+                'updated_at'      => Carbon::now(),
+                ...$columns,
+            ]);
+        }
+    }
+
+    /**
+     * Return the columns of a new row in the scope.
+     *
+     * @param  string  $id
+     * @param  \Illuminate\Support\Carbon|null  $expiresAt
+     * @return array<string, mixed>
+     */
+    private function newRow(string $id, ?Carbon $expiresAt): array
+    {
         $now = Carbon::now();
 
-        return self::inserted($this->connection, fn (): bool => $this->connection->table($this->table)->insertOrIgnore([
+        return [
             $this->column       => $id,
             'authorizable_type' => $this->granteeType,
             'authorizable_id'   => $this->granteeId,
             'tenant_type'       => $this->tenant?->type,
             'tenant_id'         => $this->tenant?->id,
-            'include_subtree'   => $this->includeSubtree,
+            'include_subtree'   => $this->reaches[$id] ?? $this->includeSubtree,
             'application'       => $this->application,
             'expires_at'        => $expiresAt,
             'granted_by_type'   => $this->grantedBy?->type,
             'granted_by_id'     => $this->grantedBy?->id,
             'created_at'        => $now,
             'updated_at'        => $now,
-        ]) === 1);
+        ];
     }
 
     /**
-     * Read the expiry and the reach of the row in the scope under a row lock,
-     * or null when it is not there.
+     * Return the changes, or, for each that left a held row as it was but the
+     * row holds with the other reach than the writer's, write the writer's
+     * reach to it, keeping its expiry, and report the reach changed.
      *
-     * @param  string  $id
-     * @return \SineMacula\Laravel\Authorization\Services\Support\GrantChange|null
+     * @param  array<array-key, \SineMacula\Laravel\Authorization\Services\Support\GrantChange|null>  $changes
+     * @return array<array-key, \SineMacula\Laravel\Authorization\Services\Support\GrantChange|null>
      */
-    #[\Override]
-    protected function lockedRow(string $id): ?GrantChange
+    private function withReach(array $changes): array
     {
-        $row = $this->inScope()->where($this->column, $id)->lockForUpdate()->first(['expires_at', 'include_subtree']);
+        $isOther = fn (?GrantChange $change, int|string $id): bool => $change?->outcome === GrantOutcome::UNCHANGED
+            && $change->previousReach !== ($this->reaches[$id] ?? $this->includeSubtree);
+        $others = \array_filter($changes, $isOther, \ARRAY_FILTER_USE_BOTH);
 
-        if ($row === null) {
-            return null;
+        if ($others === []) {
+            return $changes;
         }
 
-        return new GrantChange(GrantOutcome::UNCHANGED, UtcDateTime::toUtc($row->expires_at), (bool) $row->include_subtree);
-    }
+        $this->write(\array_map(\strval(...), \array_keys($others)));
 
-    /**
-     * Write the new expiry, the reach, and the actor making the grant again, to
-     * the row in the scope.
-     *
-     * @param  string  $id
-     * @param  \Illuminate\Support\Carbon|null  $expiresAt
-     * @return void
-     */
-    #[\Override]
-    protected function writeExpiry(string $id, ?Carbon $expiresAt): void
-    {
-        $this->inScope()->where($this->column, $id)->update([
-            'include_subtree' => $this->includeSubtree,
-            'expires_at'      => $expiresAt,
-            'granted_by_type' => $this->grantedBy?->type,
-            'granted_by_id'   => $this->grantedBy?->id,
-            'updated_at'      => Carbon::now(),
-        ]);
-    }
-
-    /**
-     * Return the change, or, when it left a held row as it was but the row
-     * holds with the other reach than the writer's, write the writer's reach to
-     * it, keeping its expiry, and report the reach changed.
-     *
-     * @param  string  $id
-     * @param  \SineMacula\Laravel\Authorization\Services\Support\GrantChange|null  $change
-     * @return \SineMacula\Laravel\Authorization\Services\Support\GrantChange|null
-     */
-    private function withReach(string $id, ?GrantChange $change): ?GrantChange
-    {
-        if ($change?->outcome !== GrantOutcome::UNCHANGED || $change->previousReach === $this->includeSubtree) {
-            return $change;
-        }
-
-        $this->writeExpiry($id, $change->previousExpiresAt);
-
-        return new GrantChange(GrantOutcome::REACH_CHANGED, $change->previousExpiresAt, $change->previousReach);
+        return \array_replace($changes, \array_map(
+            static fn (?GrantChange $change): GrantChange => new GrantChange(GrantOutcome::REACH_CHANGED, $change?->previousExpiresAt, $change?->previousReach),
+            $others,
+        ));
     }
 
     /**
@@ -440,36 +506,6 @@ final readonly class GrantTable extends ExpiringGrants
         }
 
         return $query->where('tenant_type', $this->tenant->type)->where('tenant_id', $this->tenant->id);
-    }
-
-    /**
-     * Return the granted keys the query reads, among the given ones when a list
-     * is given.
-     *
-     * @param  \Illuminate\Database\Query\Builder  $query
-     * @param  string  $column
-     * @param  list<string>|null  $ids
-     * @return list<string>
-     */
-    private static function keys(Builder $query, string $column, ?array $ids): array
-    {
-        if ($ids !== null) {
-            $query->whereIn($column, $ids);
-        }
-
-        return \array_values(\array_map(static fn (mixed $key): string => \is_scalar($key) ? (string) $key : '', $query->pluck($column)->all()));
-    }
-
-    /**
-     * Return the query, under a row lock when asked.
-     *
-     * @param  \Illuminate\Database\Query\Builder  $query
-     * @param  bool  $isLocked
-     * @return \Illuminate\Database\Query\Builder
-     */
-    private static function lockedIf(Builder $query, bool $isLocked): Builder
-    {
-        return $isLocked ? $query->lockForUpdate() : $query;
     }
 
     /**

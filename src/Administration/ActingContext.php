@@ -6,6 +6,7 @@ namespace SineMacula\Laravel\Authorization\Administration;
 
 use Illuminate\Database\Eloquent\Model;
 use SineMacula\Laravel\Authorization\AuthorizationManager;
+use SineMacula\Laravel\Authorization\Cache\ResolutionCache;
 use SineMacula\Laravel\Authorization\Evaluation\Decision;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionStage;
@@ -265,7 +266,9 @@ final readonly class ActingContext
      * Inside a delegated operation's work, the concurrency protocol runs around
      * the decisions (see `DependencyPins`): the actor's authority and what the
      * changes change are locked and pinned before the first is decided, the
-     * holders a change reaches as they are read, and once every change is
+     * holders a change reaches as they are read, what the actor resolves to is
+     * read once for them all (see `ResolutionCache::batch()`), and what their
+     * constraints read alike too (see `SharedReads`), and once every change is
      * allowed, all of it is read again and the operation is tried again when
      * anything changed.
      *
@@ -285,9 +288,16 @@ final readonly class ActingContext
 
         $pins?->lockChanges(...$changes);
 
-        foreach ($changes as $change) {
-            $this->authorize($change->actedBy($this->impersonator, $operation->id));
-        }
+        $decide = function () use ($changes, $operation): void {
+            foreach ($changes as $change) {
+                $this->authorize($change->actedBy($this->impersonator, $operation->id));
+            }
+        };
+
+        $cache = ResolutionCache::instance();
+        $batch = $cache === null ? $decide : static fn () => $cache->batch($decide);
+
+        $pins === null ? $batch() : $pins->shared->during($batch);
 
         $pins?->validate();
     }

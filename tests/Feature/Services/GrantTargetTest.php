@@ -188,7 +188,7 @@ final class GrantTargetTest extends TestCase
 
     /**
      * Given a tenant, a name answers the rows visible there, the tenant's own
-     * first, and `heldOrFirst()` and `resolve()` read the same rows.
+     * first, and `resolve()` reads the same rows.
      *
      * @return void
      */
@@ -202,27 +202,7 @@ final class GrantTargetTest extends TestCase
 
         self::assertSame([$owned->id, $platform->id], $keys(GrantTarget::ROLE->named('editor', null, $scope)));
         self::assertSame([$platform->id], $keys(GrantTarget::ROLE->named('editor', null)));
-        self::assertSame([$platform->id], $keys(GrantTarget::ROLE->heldOrFirst('editor', null, [$platform->id], $scope)));
         self::assertSame($owned->id, GrantTarget::ROLE->resolve('editor', null, $scope)->getKey());
-    }
-
-    /**
-     * `heldOrFirst()` returns every held row of the name, in the order the
-     * lookup ranks them, and the first row only when none is held.
-     *
-     * @return void
-     */
-    public function testHeldOrFirstKeepsTheHeldRowsOfTheName(): void
-    {
-        $agnostic = Permission::query()->create(['name' => 'posts:edit']);
-        $web      = Permission::query()->create(['name' => 'posts:edit', 'guard' => 'web']);
-        $api      = Permission::query()->create(['name' => 'posts:edit', 'guard' => 'api']);
-        $keys     = static fn (array $models): array => \array_map(static fn ($model): mixed => $model->getKey(), $models);
-
-        self::assertSame([$agnostic->id], $keys(GrantTarget::PERMISSION->heldOrFirst('posts:edit', 'web', [$agnostic->id, $api->id])));
-        self::assertSame([$web->id, $agnostic->id], $keys(GrantTarget::PERMISSION->heldOrFirst('posts:edit', 'web', [$agnostic->id, $web->id])));
-        self::assertSame([$web->id], $keys(GrantTarget::PERMISSION->heldOrFirst('posts:edit', 'web', [$api->id])));
-        self::assertSame([$web->id], $keys(GrantTarget::PERMISSION->heldOrFirst('posts:edit', 'web', [])));
     }
 
     /**

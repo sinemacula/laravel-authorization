@@ -34,6 +34,9 @@ use SineMacula\Laravel\Authorization\Enums\GrantOutcome;
  */
 abstract readonly class ExpiringGrants
 {
+    /** @var int How many rows one insert stores, within every driver's limit on bound values. */
+    private const int ROWS_PER_INSERT = 200;
+
     /**
      * Grant the given row with the given expiry.
      *
@@ -79,11 +82,54 @@ abstract readonly class ExpiringGrants
         $now ??= Carbon::now('UTC');
         $held = $this->written($id, $expiresAt);
 
-        if ($held?->outcome !== GrantOutcome::UNCHANGED || !self::hasExpired($held->previousExpiresAt, $now) || self::isSameInstant($held->previousExpiresAt, $expiresAt)) {
+        if ($held?->outcome !== GrantOutcome::UNCHANGED || !self::isRearmed($held, $expiresAt, $now)) {
             return $held;
         }
 
         return $this->rewrite($id, $held, $expiresAt, $now);
+    }
+
+    /**
+     * Re-arm each of the given rows as `rearm()` does one, and return the
+     * change of each, keyed by key: null for the first no row could be written
+     * for, which ends the call, so a caller refuses that one, as it would have
+     * had each been written alone.
+     *
+     * The rows among the held keys are read back together under a row lock, and
+     * the others stored together. Where a concurrent call stored one of those
+     * first, or removed a held one, or one was deleted, none is stored that
+     * way, and each is written on its own, which tells the rows this call
+     * stored from the rest.
+     *
+     * @param  list<string>  $ids
+     * @param  list<string>  $held
+     * @param  \DateTimeInterface|null  $expiresAt
+     * @param  \Illuminate\Support\Carbon  $now
+     * @return array<array-key, \SineMacula\Laravel\Authorization\Services\Support\GrantChange|null>
+     *
+     * @throws \Throwable
+     */
+    public function rearmEach(array $ids, array $held, ?\DateTimeInterface $expiresAt, Carbon $now): array
+    {
+        $expiresAt = UtcDateTime::toUtc($expiresAt);
+        $missing   = \array_values(\array_diff($ids, $held));
+        $kept      = \array_values(\array_intersect($ids, $held));
+        $changes   = $kept === [] ? [] : $this->rearmHeld($kept, $expiresAt, $now);
+        $ordered   = [];
+
+        if ($missing !== [] && \count($changes) === \count($kept) && $this->storeAll($missing, $expiresAt)) {
+            $changes += \array_fill_keys($missing, new GrantChange(GrantOutcome::GRANTED));
+        }
+
+        foreach ($ids as $id) {
+            $ordered[$id] = $changes[$id] ?? $this->rearm($id, $expiresAt, $now);
+
+            if ($ordered[$id] === null) {
+                break;
+            }
+        }
+
+        return $ordered;
     }
 
     /**
@@ -97,23 +143,36 @@ abstract readonly class ExpiringGrants
     abstract protected function store(string $id, ?Carbon $expiresAt): bool;
 
     /**
-     * Read the held row under a row lock, as a write that left it as it was:
-     * its expiry and, for grants that carry one, its reach; null when it is not
-     * there.
+     * Store every row with the given expiry, in one savepoint, and report
+     * whether they were stored: all of them, or none when any is held already
+     * or cannot be stored.
      *
-     * @param  string  $id
-     * @return \SineMacula\Laravel\Authorization\Services\Support\GrantChange|null
+     * @param  non-empty-list<string>  $ids
+     * @param  \Illuminate\Support\Carbon|null  $expiresAt
+     * @return bool
+     *
+     * @throws \Throwable
      */
-    abstract protected function lockedRow(string $id): ?GrantChange;
+    abstract protected function storeAll(array $ids, ?Carbon $expiresAt): bool;
 
     /**
-     * Write the new expiry to the held row.
+     * Read the held rows of the keys under a row lock, keyed by key, each as a
+     * write that left it as it was: its expiry and, for grants that carry one,
+     * its reach. One that is not there is left out.
      *
-     * @param  string  $id
+     * @param  non-empty-list<string>  $ids
+     * @return array<array-key, \SineMacula\Laravel\Authorization\Services\Support\GrantChange>
+     */
+    abstract protected function lockedRows(array $ids): array;
+
+    /**
+     * Write the new expiry to the held rows.
+     *
+     * @param  non-empty-list<string>  $ids
      * @param  \Illuminate\Support\Carbon|null  $expiresAt
      * @return void
      */
-    abstract protected function writeExpiry(string $id, ?Carbon $expiresAt): void;
+    abstract protected function writeExpiry(array $ids, ?Carbon $expiresAt): void;
 
     /**
      * Run the insert in a savepoint on the connection, and report whether it
@@ -142,6 +201,56 @@ abstract readonly class ExpiringGrants
     }
 
     /**
+     * Insert the rows in a savepoint, a few hundred to a statement, and report
+     * whether they were stored: all of them, or none when an integrity
+     * constraint refused any (see `inserted()`).
+     *
+     * @param  \Illuminate\Database\Connection  $connection
+     * @param  string  $table
+     * @param  non-empty-list<array<string, mixed>>  $rows
+     * @return bool
+     *
+     * @throws \Illuminate\Database\QueryException
+     * @throws \Throwable
+     */
+    protected static function insertedAll(Connection $connection, string $table, array $rows): bool
+    {
+        return self::inserted($connection, static function () use ($connection, $table, $rows): bool {
+            foreach (\array_chunk($rows, self::ROWS_PER_INSERT) as $chunk) {
+                $connection->table($table)->insert($chunk);
+            }
+
+            return true;
+        });
+    }
+
+    /**
+     * Re-arm the held rows of the keys together, read under a row lock, and
+     * return the change of each, keyed by key, leaving out any not there.
+     *
+     * @param  non-empty-list<string>  $ids
+     * @param  \Illuminate\Support\Carbon|null  $expiresAt
+     * @param  \Illuminate\Support\Carbon  $now
+     * @return array<array-key, \SineMacula\Laravel\Authorization\Services\Support\GrantChange>
+     */
+    private function rearmHeld(array $ids, ?Carbon $expiresAt, Carbon $now): array
+    {
+        $rows    = $this->lockedRows($ids);
+        $expired = \array_filter($rows, static fn (GrantChange $row): bool => self::isRearmed($row, $expiresAt, $now));
+
+        if ($expired === []) {
+            return $rows;
+        }
+
+        $this->writeExpiry(\array_map(\strval(...), \array_keys($expired)), $expiresAt);
+
+        return \array_replace($rows, \array_map(
+            static fn (GrantChange $row): GrantChange => new GrantChange(GrantOutcome::REARMED, $row->previousExpiresAt, $row->previousReach),
+            $expired,
+        ));
+    }
+
+    /**
      * Store the row, else read the held row under a row lock, storing afresh,
      * once, a held row a concurrent call removed in between; null when neither
      * leaves a row.
@@ -157,7 +266,7 @@ abstract readonly class ExpiringGrants
                 return new GrantChange(GrantOutcome::GRANTED);
             }
 
-            $held = $this->lockedRow($id);
+            $held = \array_values($this->lockedRows([$id]))[0] ?? null;
 
             if ($held !== null) {
                 return $held;
@@ -179,11 +288,25 @@ abstract readonly class ExpiringGrants
      */
     private function rewrite(string $id, GrantChange $held, ?Carbon $expiresAt, Carbon $now): GrantChange
     {
-        $this->writeExpiry($id, $expiresAt);
+        $this->writeExpiry([$id], $expiresAt);
 
         $outcome = self::hasExpired($held->previousExpiresAt, $now) ? GrantOutcome::REARMED : GrantOutcome::EXPIRY_CHANGED;
 
         return new GrantChange($outcome, $held->previousExpiresAt, $held->previousReach);
+    }
+
+    /**
+     * Determine whether a re-arm writes the held row: its grant had expired at
+     * the instant given, at another instant than the new expiry.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Services\Support\GrantChange  $held
+     * @param  \Illuminate\Support\Carbon|null  $expiresAt
+     * @param  \Illuminate\Support\Carbon  $now
+     * @return bool
+     */
+    private static function isRearmed(GrantChange $held, ?Carbon $expiresAt, Carbon $now): bool
+    {
+        return self::hasExpired($held->previousExpiresAt, $now) && !self::isSameInstant($held->previousExpiresAt, $expiresAt);
     }
 
     /**

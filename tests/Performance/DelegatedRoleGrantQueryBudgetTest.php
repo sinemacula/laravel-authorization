@@ -38,6 +38,20 @@ use Tests\TestCase;
 final class DelegatedRoleGrantQueryBudgetTest extends TestCase
 {
     /**
+     * Freeze time, since what is live is read as of now, so no call reads more
+     * for running across a second.
+     *
+     * @return void
+     */
+    #[\Override]
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->freezeTime();
+    }
+
+    /**
      * A role carrying thirty permissions, or a policy allowing thirty actions,
      * costs as many queries to grant as one carrying three, held or explicitly
      * grantable.

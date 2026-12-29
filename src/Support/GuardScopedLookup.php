@@ -81,16 +81,46 @@ final class GuardScopedLookup
     }
 
     /**
-     * Build the query for the rows that answer the name under the given guard,
-     * ordered by precedence.
+     * Return the rows that answer each of the names, keyed by name, each as
+     * `allForGuard()` returns them, read in one query; a name no row answers is
+     * left out. A database that compares names more loosely than PHP can answer
+     * a name with a row of another spelling: where one may have, nothing is
+     * returned, and each name is to be asked alone.
      *
      * @param  class-string<\Illuminate\Database\Eloquent\Model>  $class
-     * @param  string  $name
+     * @param  list<string>  $names
+     * @param  string  $guard
+     * @param  \SineMacula\Laravel\Authorization\Support\Reference|\SineMacula\Laravel\Authorization\Support\TenantChain|null  $tenant
+     * @return array<array-key, non-empty-list<\Illuminate\Database\Eloquent\Model>>
+     */
+    public static function eachForGuard(string $class, array $names, string $guard, Reference|TenantChain|null $tenant = null): array
+    {
+        $found = [];
+
+        foreach (self::queryForGuard($class, $names, $guard, $tenant)->get() as $row) {
+            /** @var string $name */
+            $name = $row->getAttribute('name');
+
+            $found[$name][] = $row;
+        }
+
+        $isLoose = \array_diff(\array_map(\strval(...), \array_keys($found)), $names) !== []
+            || \count(\array_unique(\array_map(\strtolower(...), $names)))            !== \count($names);
+
+        return $isLoose ? [] : $found;
+    }
+
+    /**
+     * Build the query for the rows that answer the name, or any of the names,
+     * under the given guard, ordered by precedence.
+     *
+     * @param  class-string<\Illuminate\Database\Eloquent\Model>  $class
+     * @param  list<string>|string  $name
      * @param  string  $guard
      * @param  \SineMacula\Laravel\Authorization\Support\Reference|\SineMacula\Laravel\Authorization\Support\TenantChain|null  $tenant
      * @return \Illuminate\Database\Eloquent\Builder<\Illuminate\Database\Eloquent\Model>
      */
-    private static function queryForGuard(string $class, string $name, string $guard, Reference|TenantChain|null $tenant = null): Builder
+    private static function queryForGuard(string $class, array|string $name, string $guard, Reference|TenantChain|null $tenant = null): Builder
     {
         $instance = new $class;
         $grammar  = $instance->getConnection()->getQueryGrammar();
@@ -104,7 +134,7 @@ final class GuardScopedLookup
         }
 
         // @phpstan-ignore staticMethod.dynamicCall
-        $query->where($column('name'), $name)
+        $query->whereIn($column('name'), (array) $name)
             ->where(static function (Builder $query) use ($column, $guard): void {
                 // @phpstan-ignore staticMethod.dynamicCall
                 $query->where($column('guard'), $guard)->orWhereNull($column('guard'));
