@@ -38,7 +38,6 @@ use Tests\TestCase;
 final class StoredRecordsTest extends TestCase
 {
     use CatchesRefusals, RecordsRowLocks;
-    use RecordsRowLocks;
 
     /**
      * The row is read again by its key, as a new instance, discarding what the
