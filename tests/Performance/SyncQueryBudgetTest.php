@@ -185,7 +185,7 @@ final class SyncQueryBudgetTest extends TestCase
 
             $byRole[] = self::queriesOf($roles($user, $count));
 
-            self::assertSame($count, DB::table('authorizable_permissions')->where('authorizable_id', $user->id)->count());
+            self::assertSame($count, DB::table('authorizable_permissions')->where('authorizable_id', $user->getKey())->count());
         }
 
         self::assertFlat($costs, self::DELEGATED_GRANTEE_BUDGET);

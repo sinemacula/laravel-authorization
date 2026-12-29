@@ -100,6 +100,31 @@ final class SharedReadsTest extends TestCase
     }
 
     /**
+     * The same query on two connections is read on each.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAQueryIsReadOnEachConnection(): void
+    {
+        config()->set('database.connections.elsewhere', ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']);
+
+        DB::connection('elsewhere')->statement('create table roles (id varchar primary key, name varchar)');
+        DB::connection('elsewhere')->table('roles')->insert(['id' => '1', 'name' => 'elsewhere']);
+
+        $names = static function (?string $connection): array {
+            $query = DB::connection($connection)->table('roles')->select('name');
+
+            return SharedReads::rows($query, static fn (): array => $query->get()->all());
+        };
+
+        self::delegated(static function () use ($names): void {
+            OperationScope::delegatedPins()->shared->during(static fn () => self::assertEquals([[], [(object) ['name' => 'elsewhere']]], [$names(null), $names('elsewhere')]));
+        });
+    }
+
+    /**
      * Ask one question twice and another once, each answered null, and return
      * how many were read.
      *

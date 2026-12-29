@@ -1109,6 +1109,30 @@ final class GrantTableTest extends TestCase
     }
 
     /**
+     * Held rows are read in one query, and one listed with no reach of its own
+     * keeps the reach it holds with.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAHeldRowWithNoReachOfItsOwnKeepsItsReach(): void
+    {
+        $ids = \array_map(static fn (string $name): string => self::role($name)->id, ['first', 'second']);
+
+        self::table(tenant: self::tenant(), includeSubtree: false)->rearmEach($ids, [], null, Carbon::now());
+
+        DB::enableQueryLog();
+
+        $changes = self::table(tenant: self::tenant())->rearmEachWithReach($ids, $ids, null, Carbon::now(), [$ids[1] => false]);
+
+        self::assertCount(1, DB::getQueryLog());
+        self::assertSame($ids, \array_keys($changes));
+        self::assertSame([GrantOutcome::UNCHANGED, GrantOutcome::UNCHANGED], [$changes[$ids[0]]?->outcome, $changes[$ids[1]]?->outcome]);
+        self::assertEquals([$ids[0] => false, $ids[1] => false], self::reaches());
+    }
+
+    /**
      * Re-arming with the reach grants a row not held with the writer's reach,
      * changes the reach alone of a live row held with the other, keeping its
      * expiry and its row, reported with that expiry and recording the actor,

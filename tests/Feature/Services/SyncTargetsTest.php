@@ -99,15 +99,44 @@ final class SyncTargetsTest extends TestCase
      */
     public function testNamesApartOnlyInCaseAreResolvedAlone(): void
     {
-        $lower = Role::query()->create(['name' => 'editor']);
-        $upper = Role::query()->create(['name' => 'Editor']);
-        $found = \iterator_to_array(SyncTargets::resolve(GrantTarget::ROLE, ['Editor', 'editor'], null));
+        Role::query()->create(['name' => 'editor', 'guard' => 'web']);
+        Role::query()->create(['name' => 'Editor']);
 
-        self::assertSame([$upper->id, $lower->id], [$found[0][0]->getKey(), $found[1][0]->getKey()]);
+        $alone = static fn (string $name): mixed => GrantTarget::ROLE->named($name, 'web', null)[0]->getKey();
+        $found = \iterator_to_array(SyncTargets::resolve(GrantTarget::ROLE, ['Editor', 'editor'], 'web'));
+
+        self::assertSame([$alone('Editor'), $alone('editor')], [$found[0][0]->getKey(), $found[1][0]->getKey()]);
 
         $this->expectException(InvalidGrantTargetException::class);
 
         \iterator_to_array(SyncTargets::resolve(GrantTarget::POLICY, ['editor'], null));
+    }
+
+    /**
+     * Each target keeps its key in the list, and a name listed twice is read
+     * once, under the guard given rather than the default.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testTargetsKeepTheirKeysAndTheGuardGiven(): void
+    {
+        Role::query()->create(['name' => 'editor', 'guard' => 'web']);
+
+        $api   = Role::query()->create(['name' => 'editor', 'guard' => 'api']);
+        $actor = ActingContext::for(StubGrantee::query()->create(['id' => 'actor']));
+
+        DB::enableQueryLog();
+
+        $trusted = \iterator_to_array(SyncTargets::resolve(GrantTarget::ROLE, [3 => 'editor', 7 => $api, 9 => 'editor'], 'api'));
+
+        self::assertCount(1, DB::getQueryLog());
+
+        $delegated = \iterator_to_array(SyncTargets::resolve(GrantTarget::ROLE, [3 => 'editor', 7 => $api], 'api', actor: $actor));
+
+        self::assertSame([[3, 7, 9], [3, 7]], [\array_keys($trusted), \array_keys($delegated)]);
+        self::assertSame($api->id, $trusted[3][0]->getKey());
     }
 
     /**

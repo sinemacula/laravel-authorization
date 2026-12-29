@@ -487,6 +487,20 @@ final class GrantTargetTest extends TestCase
     }
 
     /**
+     * Only a saved model of the target's own kind is one of its targets.
+     *
+     * @return void
+     */
+    public function testOnlyASavedModelOfItsKindIsATarget(): void
+    {
+        $role       = Role::query()->create(['name' => 'editor']);
+        $permission = Permission::query()->create(['name' => 'posts:edit']);
+        $isTarget   = static fn (mixed $target): bool => GrantTarget::ROLE->isTarget($target);
+
+        self::assertSame([true, false, false, false], [$isTarget($role), $isTarget(new Role), $isTarget($permission), $isTarget('editor')]);
+    }
+
+    /**
      * Return the configuration repository.
      *
      * @return \Illuminate\Config\Repository

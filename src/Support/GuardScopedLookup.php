@@ -104,8 +104,8 @@ final class GuardScopedLookup
             $found[$name][] = $row;
         }
 
-        $isLoose = \array_diff(\array_map(\strval(...), \array_keys($found)), $names) !== []
-            || \count(\array_unique(\array_map(\strtolower(...), $names)))            !== \count($names);
+        $isLoose = \array_diff(\array_keys($found), $names)                !== []
+            || \count(\array_unique(\array_map(\strtolower(...), $names))) !== \count($names);
 
         return $isLoose ? [] : $found;
     }

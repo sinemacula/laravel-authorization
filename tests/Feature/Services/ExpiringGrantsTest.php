@@ -291,6 +291,33 @@ final class ExpiringGrantsTest extends TestCase
     }
 
     /**
+     * The held rows listed are read in one query and, when live, left as they
+     * are, and a held row that is not listed is left alone, expired or not.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testOnlyTheHeldRowsListedAreReArmed(): void
+    {
+        [$table, $first, $second] = self::grants();
+        $unlisted                 = Permission::query()->create(['name' => 'posts:create']);
+
+        $table->grant($first->id, null);
+        $table->grant($second->id, null);
+        $table->grant($unlisted->id, Carbon::parse('2026-07-01 11:00:00'));
+
+        DB::enableQueryLog();
+
+        $changes = $table->rearmEach([$first->id, $second->id], [$unlisted->id, $first->id, $second->id], null, Carbon::parse(self::NOW));
+
+        self::assertCount(1, DB::getQueryLog());
+        self::assertSame([$first->id, $second->id], \array_keys($changes));
+        self::assertSame(GrantOutcome::UNCHANGED, $changes[$first->id]?->outcome);
+        self::assertSame('2026-07-01 11:00:00', DB::table('role_permissions')->where('permission_id', $unlisted->id)->value('expires_at'));
+    }
+
+    /**
      * Where a concurrent call stores one of several rows first, only the others
      * are reported as granted, and that one as it was found.
      *

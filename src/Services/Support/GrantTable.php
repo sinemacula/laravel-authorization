@@ -415,7 +415,7 @@ final readonly class GrantTable extends ExpiringGrants
      * Write the reach, the actor making the grant again, and the further
      * columns given, to the rows in the scope.
      *
-     * @param  non-empty-list<string>  $ids
+     * @param  list<string>  $ids
      * @param  array<string, \Illuminate\Support\Carbon|null>  $columns
      * @return void
      */
@@ -478,10 +478,6 @@ final readonly class GrantTable extends ExpiringGrants
         $isOther = fn (?GrantChange $change, int|string $id): bool => $change?->outcome === GrantOutcome::UNCHANGED
             && $change->previousReach !== ($this->reaches[$id] ?? $this->includeSubtree);
         $others = \array_filter($changes, $isOther, \ARRAY_FILTER_USE_BOTH);
-
-        if ($others === []) {
-            return $changes;
-        }
 
         $this->write(\array_map(\strval(...), \array_keys($others)));
 

@@ -436,13 +436,10 @@ final class DefinitionConstraints
      */
     private static function holdersOfRole(OperationChange $change): ?AffectedHolders
     {
-        if (!OperationGrantee::isRole($change->grantee)) {
-            return null;
-        }
-
         $role = $change->grantee->id;
+        $read = static fn (): AffectedHolders => AffectedHolders::none()->ofRoles([$role]);
 
-        return SharedReads::once(['holders of role', $role], static fn (): AffectedHolders => AffectedHolders::none()->ofRoles([$role]));
+        return OperationGrantee::isRole($change->grantee) ? SharedReads::once(['holders of role', $role], $read) : null;
     }
 
     /**

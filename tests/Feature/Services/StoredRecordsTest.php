@@ -152,6 +152,29 @@ final class StoredRecordsTest extends TestCase
     }
 
     /**
+     * A record read with some of its columns is compared by those alone.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testARecordIsComparedByTheColumnsItHolds(): void
+    {
+        $id      = Role::query()->create(['name' => 'editor', 'rank' => 1])->id;
+        $partial = Role::query()->select(['id', 'name'])->findOrFail($id);
+
+        DB::table('roles')->where('id', $id)->update(['rank' => 2]);
+
+        StoredRecords::assertUnchanged($partial);
+
+        DB::table('roles')->where('id', $id)->update(['name' => 'author']);
+
+        $this->expectException(DependencyChangedException::class);
+
+        StoredRecords::assertUnchanged($partial);
+    }
+
+    /**
      * The model a caller handed a change takes on the record the change wrote:
      * its attributes, as the original, whether it exists and whether it was
      * just created; a model that is the record is returned as it is.

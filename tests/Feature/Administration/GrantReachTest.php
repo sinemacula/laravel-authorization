@@ -10,13 +10,20 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\CoversClass;
+use SineMacula\Laravel\Authorization\Administration\ActingContext;
+use SineMacula\Laravel\Authorization\Administration\DependencyPins;
 use SineMacula\Laravel\Authorization\Administration\GrantReach;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
+use SineMacula\Laravel\Authorization\Exceptions\DependencyChangedException;
 use SineMacula\Laravel\Authorization\Models\Policy;
 use SineMacula\Laravel\Authorization\Resolvers\FlatTenantTree;
 use SineMacula\Laravel\Authorization\Support\GrantScope;
+use SineMacula\Laravel\Authorization\Support\Operation;
+use SineMacula\Laravel\Authorization\Support\OperationScope;
+use SineMacula\Laravel\Authorization\Support\PackagePermissions;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use SineMacula\Laravel\Authorization\Support\TenantColumns;
+use Tests\Feature\Stubs\StubGrantee;
 use Tests\Feature\Stubs\StubTenant;
 use Tests\Feature\Stubs\StubTenantTree;
 use Tests\TestCase;
@@ -248,6 +255,60 @@ final class GrantReachTest extends TestCase
                     . 'a subtree must select both columns, typed, for every tenant.', $exception->getMessage());
             }
         }
+    }
+
+    /**
+     * The tenants below a tenant read the same in whatever order the tree
+     * selects them, so a pinned reach compares equal while they are the same.
+     *
+     * @return void
+     */
+    public function testAReachReadsTheSameInAnyOrder(): void
+    {
+        $this->rows(['tenant' => ['b', 'a', 'c'], 'team' => ['a']]);
+
+        $reaches = [];
+
+        foreach (['asc', 'desc'] as $direction) {
+            $this->app?->instance(TenantTree::class, self::tree(
+                static fn (): Builder => DB::table('authorizable_roles')->select(['tenant_type', 'tenant_id'])->whereNotNull('tenant_id')->orderBy('tenant_id', $direction),
+            ));
+
+            $reaches[] = \serialize(GrantReach::below(new Reference('tenant', 'parent')));
+        }
+
+        self::assertSame($reaches[0], $reaches[1]);
+    }
+
+    /**
+     * Inside a delegated operation, a tenant moved below the grant's tenant
+     * after its reach was read is noticed when the operation validates.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAReachReadInsideADelegatedOperationIsPinned(): void
+    {
+        $parent = new Reference('tenant', 'parent');
+        $tree   = (new StubTenantTree)->put($parent, null);
+        $actor  = ActingContext::for(StubGrantee::query()->create(['id' => 'actor']));
+
+        $this->app?->instance(TenantTree::class, $tree);
+
+        $pins = OperationScope::run(Operation::begin($actor, [PackagePermissions::ROLE_GRANT]), static function () use ($parent): DependencyPins {
+            GrantReach::of(new GrantScope($parent));
+
+            return OperationScope::delegatedPins();
+        }, $actor);
+
+        $pins->validate();
+
+        $tree->put(new Reference('tenant', 'moved'), $parent);
+
+        $this->expectException(DependencyChangedException::class);
+
+        $pins->validate();
     }
 
     /**

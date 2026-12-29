@@ -275,6 +275,22 @@ final class RolePermissionTableTest extends TestCase
     }
 
     /**
+     * Revoking nothing runs no query.
+     *
+     * @return void
+     */
+    public function testRevokingNothingRunsNoQuery(): void
+    {
+        $table = new RolePermissionTable(Role::query()->create(['name' => 'editor']));
+
+        DB::enableQueryLog();
+
+        $table->revoke([]);
+
+        self::assertSame([], DB::getQueryLog());
+    }
+
+    /**
      * Return every role permission row as its role, permission and expiry.
      *
      * @return list<array{string, string, string|null}>

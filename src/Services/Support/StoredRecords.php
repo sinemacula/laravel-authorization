@@ -110,19 +110,6 @@ final class StoredRecords
     }
 
     /**
-     * Return what tells the table the model is stored in from any other: its
-     * class, its connection and its table, since two models of a class may be
-     * read from different ones.
-     *
-     * @param  \Illuminate\Database\Eloquent\Model  $model
-     * @return string
-     */
-    public static function tableOf(Model $model): string
-    {
-        return \serialize([$model::class, $model->getConnection()->getName(), $model->getTable()]);
-    }
-
-    /**
      * Throw when a role, permission or policy, as the service read it, is no
      * longer its row as stored, read again under a row lock, the rows of a
      * table together: a rank, a document, a guard or an owner changed, or the
@@ -147,10 +134,7 @@ final class StoredRecords
         }
 
         foreach ($tables as $stored) {
-            $keys = \array_unique(\array_map(GrantChanges::key(...), $stored));
-
-            \sort($keys, \SORT_STRING);
-
+            $keys = \array_map(GrantChanges::key(...), $stored);
             $rows = $stored[0]->newQueryWithoutScopes()->useWritePdo()->whereKey($keys)->lockForUpdate()->toBase()->get()->keyBy($stored[0]->getKeyName());
 
             foreach ($stored as $record) {
@@ -221,6 +205,19 @@ final class StoredRecords
         $reference = Reference::of($grantee);
 
         throw new UnwrittenGrantException("grant of {$kind} '" . (\is_scalar($name) ? (string) $name : '') . "' to {$reference->type}:{$reference->id}");
+    }
+
+    /**
+     * Return what tells the table the model is stored in from any other: its
+     * class, its connection and its table, since two models of a class may be
+     * read from different ones.
+     *
+     * @param  \Illuminate\Database\Eloquent\Model  $model
+     * @return string
+     */
+    private static function tableOf(Model $model): string
+    {
+        return \serialize([$model::class, $model->getConnection()->getName(), $model->getTable()]);
     }
 
     /**
