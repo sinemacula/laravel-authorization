@@ -4,6 +4,7 @@ declare(strict_types = 1);
 
 namespace SineMacula\Laravel\Authorization\Events\Concerns;
 
+use SineMacula\Laravel\Authorization\Enums\OperationCause;
 use SineMacula\Laravel\Authorization\Support\Reference;
 
 /**
@@ -78,6 +79,19 @@ trait DescribesOperation
     public function impersonator(): ?Reference
     {
         return $this->operation->impersonator;
+    }
+
+    /**
+     * Return what the call followed from; null for a call made in its own
+     * right.
+     *
+     * @return \SineMacula\Laravel\Authorization\Enums\OperationCause|null
+     */
+    #[\Override]
+    public function cause(): ?OperationCause
+    {
+        // An event queued before operations had a cause is read without one.
+        return $this->operation->cause ?? null;
     }
 
     /**

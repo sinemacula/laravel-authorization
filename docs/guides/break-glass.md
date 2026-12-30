@@ -98,8 +98,8 @@ $breakGlass->revoke($activation, $actor);    // by a holder of the revoke right
   while impersonated. `revoke()` needs the revoke right, or a trusted call. Each takes the activation or its key and
   returns how many it ended: an activation already ended or expired changes nothing and returns 0, and an unknown key
   throws `ModelNotFoundException`.
-- `GrantService::revokeAll()`, which also runs when a grantee is deleted, ends each of the grantee's activations not
-  ended or expired, whether break-glass is on or off, as revoked, with its grants in one operation, and counts them in
+- `GrantService::revokeAll()`, and the deletion of a grantee, end each of the grantee's activations not ended or
+  expired, whether break-glass is on or off, as revoked, with its grants in one operation, and counts them in
   what it returns. A delegated call decides each under `authorization:break-glass.revoke` in the activation's scope,
   before anything is written, so an actor without that right is refused and nothing changes.
 

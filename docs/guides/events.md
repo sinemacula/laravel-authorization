@@ -70,6 +70,7 @@ Event::listen(static function (AuthorizationMutation $event): void {
     $event->actor();           // Reference to the acting principal, the reference a trusted command names, or null
     $event->actorIdentity();   // Reference to the identity behind the acting principal, or null
     $event->impersonator();    // Reference to whoever was impersonating the acting subject, or null
+    $event->cause();           // OperationCause::GRANTEE_DELETED when it followed from the grantee's deletion, or null
     $event->occurredAt();      // DateTimeImmutable: when the call was made, in UTC
 });
 ```
@@ -80,6 +81,13 @@ snake case, a scope, a document digest or the before and after of an update sit 
 ISO 8601 string in UTC, a backed enum as its value, and a list of references as a list of strings. It never holds a
 model, a closure or the operation: the call that made the change is read through the call accessors above. The grantee,
 the grantees, the tenant and the scope's tenant and application are left out, since the other accessors return them.
+
+When a grantee or a role is deleted for good, what it held is removed as trusted work: nothing is decided, and the
+events name no actor, whoever is signed in. `cause()` tells those removals, inline policies included, from other system
+work, so an audit log that knows who is signed in can name them for these alone. It says why the change was made, not
+who meant it: your own code may have deleted the record during that person's request. A change your own listener makes
+while an inline policy is being deleted this way has the same cause. The pruner's removals, for records already gone,
+have none.
 
 The IP address and the user agent the call came from are deliberately absent: they are personal data, carried to the
 grant hook alone, so no accessor returns them and `auditProperties()` never holds them.

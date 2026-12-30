@@ -54,7 +54,7 @@ trait HasAuthorization // @phpstan-ignore trait.unused
                 return;
             }
 
-            self::authorizationGrants()->revokeAll(Reference::of($model));
+            self::authorizationGrants()->revokeDeleted(Reference::of($model));
         });
     }
 }

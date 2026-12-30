@@ -13,6 +13,7 @@ use SineMacula\Laravel\Authorization\Cache\ResolutionPins;
 use SineMacula\Laravel\Authorization\Config\ModelClasses;
 use SineMacula\Laravel\Authorization\Config\TableNames;
 use SineMacula\Laravel\Authorization\Diagnostics\PackageState;
+use SineMacula\Laravel\Authorization\Enums\OperationCause;
 use SineMacula\Laravel\Authorization\Models\Pivots\AuthorizablePolicyPivot;
 use SineMacula\Laravel\Authorization\Models\Policy;
 use SineMacula\Laravel\Authorization\Resolvers\GrantResolver;
@@ -238,7 +239,7 @@ trait HasPolicies // @phpstan-ignore trait.unused
                 return;
             }
 
-            InlinePolicies::deleteOwnedBy($model);
+            InlinePolicies::deleteOwnedBy($model, OperationCause::GRANTEE_DELETED);
         });
     }
 

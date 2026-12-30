@@ -113,8 +113,8 @@ This note records the invariants they fix.
     an end that ended one `Grantee\BreakGlassSurrendered` or `Grantee\BreakGlassRevoked` (with `endedAt`), through
     `OperationScope::dispatch()` inside the operation, so each fires once the write commits and never for a refusal, an
     end that changed nothing or a rollback, whether break-glass is enabled or not. The operation's actor is the granter,
-    the grantee who surrendered or the revoker, none for a trusted call. `GrantService::revokeAll()`, which a grantee's
-    deletion and the prune of a grantee that is gone run, also ends every activation of the grantee not ended or
+    the grantee who surrendered or the revoker, none for a trusted call. `GrantService::revokeAll()`, and
+    `revokeDeleted()` for a grantee deleted or pruned as gone, also end every activation of the grantee not ended or
     expired, whether break-glass is enabled or not, as revoked, in the same operation and transaction as its grants:
     each is locked as it is read, counted in what the call returns and reported with `Grantee\BreakGlassRevoked`, ended
     as `revoke()` ends one (`Services\Support\ActivationEnds`).

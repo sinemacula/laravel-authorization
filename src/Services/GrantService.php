@@ -13,6 +13,7 @@ use SineMacula\Laravel\Authorization\Concerns\HasContainerInstance;
 use SineMacula\Laravel\Authorization\Diagnostics\PackageState;
 use SineMacula\Laravel\Authorization\Enums\GrantOutcome;
 use SineMacula\Laravel\Authorization\Enums\GrantTarget;
+use SineMacula\Laravel\Authorization\Enums\OperationCause;
 use SineMacula\Laravel\Authorization\Exceptions\InvalidGranteeException;
 use SineMacula\Laravel\Authorization\Exclusions\Support\ExclusionGuard;
 use SineMacula\Laravel\Authorization\Hooks\ProposedGrant;
@@ -518,12 +519,12 @@ final class GrantService
      * dispatching a revoked, detached or removed event for each, and return how
      * many there were. An activation is decided under the break-glass revoke
      * right in its scope and ended as revoked, as `BreakGlassService::revoke()`
-     * ends one. The `HasAuthorization` trait calls this once a grantee is
-     * deleted and `RoleObserver` once a role is deleted. For an acting context
-     * and a grantee that holds nothing, each of the call's actions is decided
-     * unchanged at platform scope, so an actor that may not take them is
-     * refused either way. The removal hooks are handed every live grant it
-     * takes away, before any lock (see `Hooks\RemovalPhase`).
+     * ends one. A grantee or a role deleted for good has the same revoked (see
+     * `revokeDeleted()`). For an acting context and a grantee that holds
+     * nothing, each of the call's actions is decided unchanged at platform
+     * scope, so an actor that may not take them is refused either way. The
+     * removal hooks are handed every live grant it takes away, before any lock
+     * (see `Hooks\RemovalPhase`).
      *
      * A row naming half a tenant, which the package never writes, is revoked or
      * removed too, decided at platform scope in the row's application, so it
@@ -546,36 +547,40 @@ final class GrantService
     }
 
     /**
-     * Revoke everything a grantee that no longer exists holds, as `revokeAll()`
-     * does for trusted work, without the removal hooks: nothing is left to
-     * protect, and a refusal would leave the pruner failing on it every run.
+     * Revoke everything a grantee or a role deleted for good held, as
+     * `revokeAll()` does for trusted work, as an operation caused by the
+     * deletion. The pruner, finding the grantee long gone, gives no cause and
+     * runs no removal hooks: nothing is left to protect, and a refusal would
+     * leave it failing on that grantee every run.
      *
      * @param  \SineMacula\Laravel\Authorization\Support\Reference  $grantee
+     * @param  bool  $isPruned
      * @return int
      *
      * @throws \Throwable
      *
      * @internal
      */
-    public function revokeOrphaned(Reference $grantee): int
+    public function revokeDeleted(Reference $grantee, bool $isPruned = false): int
     {
         PackageState::guardCurrent();
 
-        return $this->revokeEverything($grantee, null, false);
+        return $this->revokeEverything($grantee, null, !$isPruned, $isPruned ? null : OperationCause::GRANTEE_DELETED);
     }
 
     /**
      * Revoke everything the grantee holds, as `revokeAll()` describes, calling
-     * the removal hooks when asked.
+     * the removal hooks when asked, as an operation of the cause given.
      *
      * @param  \Illuminate\Database\Eloquent\Model|\SineMacula\Laravel\Authorization\Support\Reference  $grantee
      * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext|null  $actor
      * @param  bool  $runsHooks
+     * @param  \SineMacula\Laravel\Authorization\Enums\OperationCause|null  $cause
      * @return int
      *
      * @throws \Throwable
      */
-    private function revokeEverything(Model|Reference $grantee, ?ActingContext $actor, bool $runsHooks): int
+    private function revokeEverything(Model|Reference $grantee, ?ActingContext $actor, bool $runsHooks, ?OperationCause $cause = null): int
     {
         $reference = self::grantee($grantee);
         $actions   = [
@@ -585,7 +590,7 @@ final class GrantService
             PackagePermissions::BOUNDARY_REMOVE,
             PackagePermissions::BREAK_GLASS_REVOKE,
         ];
-        $begun   = Operation::begin($actor, $actions);
+        $begun   = Operation::begin($actor, $actions, cause: $cause);
         $propose = static fn (bool $isLocked): array => RemovalPhase::everything($reference, $isLocked);
 
         $revoked = OperationScope::run($begun, static function (Operation $operation) use ($actor, $grantee, $reference, $begun, $propose, $runsHooks): int {

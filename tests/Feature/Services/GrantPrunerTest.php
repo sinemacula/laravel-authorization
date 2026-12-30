@@ -367,6 +367,7 @@ final class GrantPrunerTest extends TestCase
         self::assertSame(['ghost_type'], $result->unresolvedTypes);
         self::assertEqualsCanonicalizing(['user-kept', (string) $soft->id, '1'], DB::table('authorizable_roles')->pluck('authorizable_id')->all());
         Event::assertDispatchedTimes(RoleRevoked::class, 2);
+        Event::assertNotDispatched(RoleRevoked::class, static fn (RoleRevoked $event): bool => $event->cause() !== null);
         Event::assertDispatched(
             RoleRevoked::class,
             static fn (RoleRevoked $event): bool => $event->grantee->id === 'user-gone' && $event->grantee->type === 'stub_grantee' && $event->operation->actor === null,
@@ -421,6 +422,7 @@ final class GrantPrunerTest extends TestCase
         self::assertSame(['ghost', 'kept', 'managed', 'role', 'soft'], Policy::query()->orderBy('name')->pluck('name')->all());
         self::assertSame(0, DB::table('authorizable_policies')->count());
         Event::assertDispatchedTimes(PolicyDeleted::class, 3);
+        Event::assertNotDispatched(PolicyDeleted::class, static fn (PolicyDeleted $event): bool => $event->cause() !== null);
     }
 
     /**

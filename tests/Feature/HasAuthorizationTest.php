@@ -4,10 +4,14 @@ declare(strict_types = 1);
 
 namespace Tests\Feature;
 
+use Illuminate\Auth\GenericUser;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\CoversTrait;
 use SineMacula\Laravel\Authorization\Concerns\HasAuthorization;
+use SineMacula\Laravel\Authorization\Contracts\AuthorizationMutation;
+use SineMacula\Laravel\Authorization\Enums\OperationCause;
 use SineMacula\Laravel\Authorization\Evaluation\Policy as EvaluationPolicy;
 use SineMacula\Laravel\Authorization\Events\Grantee\PermissionRevoked;
 use SineMacula\Laravel\Authorization\Events\Grantee\PolicyDetached;
@@ -15,6 +19,8 @@ use SineMacula\Laravel\Authorization\Events\Grantee\RoleRevoked;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Policy;
 use SineMacula\Laravel\Authorization\Models\Role;
+use SineMacula\Laravel\Authorization\Services\BoundaryService;
+use SineMacula\Laravel\Authorization\Services\GrantService;
 use Tests\Concerns\ActsAsTenant;
 use Tests\Concerns\ReadsDispatchedEvents;
 use Tests\Feature\Stubs\NumberedGrantee;
@@ -65,6 +71,51 @@ final class HasAuthorizationTest extends TestCase
 
         self::assertSame(['user-2'], DB::table('authorizable_roles')->pluck('authorizable_id')->all());
         self::assertSame(0, DB::table('authorizable_permissions')->count());
+    }
+
+    /**
+     * What a deleted grantee held is reported as trusted, naming no actor even
+     * with a user signed in, and as caused by the deletion, its inline policies
+     * and boundary included; revoking the same directly has no cause.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testWhatADeletedGranteeHeldSaysItWasDeleted(): void
+    {
+        $user = StubGrantee::create(['id' => 'user-1']);
+        $role = Role::create(['name' => 'editor']);
+
+        $user->assignRole($role);
+        $user->attachPolicy($user->createInlinePolicy('own', ['version' => 1, 'statements' => []]));
+        app(BoundaryService::class)->set($user, Policy::create(['name' => 'cap', 'document' => ['version' => 1, 'statements' => []]]));
+
+        Auth::setUser(new GenericUser(['id' => 'admin-1']));
+
+        /** @var \ArrayObject<string, array{bool, \SineMacula\Laravel\Authorization\Support\Reference|null, \SineMacula\Laravel\Authorization\Enums\OperationCause|null}> $calls */
+        $calls = new \ArrayObject;
+
+        Event::listen(AuthorizationMutation::class, static function (AuthorizationMutation $event) use ($calls): void {
+            $calls[$event->operation()] = [$event->isTrusted(), $event->actor(), $event->cause()];
+        });
+
+        $user->delete();
+
+        $deleted = [true, null, OperationCause::GRANTEE_DELETED];
+
+        self::assertEqualsCanonicalizing(['grantee.boundary.removed', 'grantee.policy.detached', 'grantee.role.revoked', 'policy.deleted'], \array_keys($calls->getArrayCopy()));
+
+        foreach ($calls as $call) {
+            self::assertSame($deleted, $call);
+        }
+
+        $other = StubGrantee::create(['id' => 'user-2']);
+
+        $other->assignRole($role);
+        app(GrantService::class)->revokeAll($other);
+
+        self::assertSame([true, null, null], $calls['grantee.role.revoked']);
     }
 
     /**

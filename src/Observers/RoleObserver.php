@@ -230,7 +230,7 @@ final class RoleObserver
         if (InlinePolicies::isDeletedForGood($role)) {
             $grants = GrantService::instance() ?? throw new \LogicException('The authorization grant service is not bound; register the package\'s service provider.');
 
-            $grants->revokeAll(Reference::of($role));
+            $grants->revokeDeleted(Reference::of($role));
         } else {
             RoleVersions::raise($role);
         }

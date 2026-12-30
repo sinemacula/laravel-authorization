@@ -12,6 +12,7 @@ use Illuminate\Routing\Route;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use SineMacula\Laravel\Authorization\Administration\ActingContext;
+use SineMacula\Laravel\Authorization\Enums\OperationCause;
 use SineMacula\Laravel\Authorization\Subject;
 use SineMacula\Laravel\Authorization\Support\Operation;
 use SineMacula\Laravel\Authorization\Support\PackagePermissions;
@@ -182,6 +183,24 @@ final class OperationTest extends TestCase
     }
 
     /**
+     * An operation is begun with the cause given, delegated or trusted, or with
+     * none, and is otherwise as it would be.
+     *
+     * @return void
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\AuthorizationException
+     */
+    public function testBeginsWithTheCauseGiven(): void
+    {
+        $cause   = OperationCause::GRANTEE_DELETED;
+        $trusted = Operation::begin(cause: $cause);
+
+        self::assertNull(Operation::begin()->cause);
+        self::assertSame([$cause, true, null], [$trusted->cause, $trusted->isTrusted, $trusted->actor]);
+        self::assertSame($cause, Operation::begin(ActingContext::for(new Subject(self::saved('42'), self::saved('7'))), cause: $cause)->cause);
+    }
+
+    /**
      * An operation without its client keeps everything else, and one with no
      * client is returned as it is.
      *
@@ -199,14 +218,15 @@ final class OperationTest extends TestCase
             ['a', 'b'],
             '192.0.2.1',
             'Agent/4.0',
+            OperationCause::GRANTEE_DELETED,
         );
         $stripped = $operation->withoutClient();
         $plain    = Operation::begin();
 
         self::assertSame([null, null], [$stripped->ip, $stripped->userAgent]);
         self::assertSame(
-            [$operation->id, $operation->actor, $operation->at, $operation->isTrusted, $operation->identity, $operation->impersonator, $operation->actions],
-            [$stripped->id, $stripped->actor, $stripped->at, $stripped->isTrusted, $stripped->identity, $stripped->impersonator, $stripped->actions],
+            [$operation->id, $operation->actor, $operation->at, $operation->isTrusted, $operation->identity, $operation->impersonator, $operation->actions, $operation->cause],
+            [$stripped->id, $stripped->actor, $stripped->at, $stripped->isTrusted, $stripped->identity, $stripped->impersonator, $stripped->actions, $stripped->cause],
         );
         self::assertSame($plain, $plain->withoutClient());
         self::assertNull((new Operation('op', null, new \DateTimeImmutable, true, null, null, [], '192.0.2.1'))->withoutClient()->ip);

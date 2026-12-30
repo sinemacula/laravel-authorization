@@ -4,6 +4,7 @@ declare(strict_types = 1);
 
 namespace SineMacula\Laravel\Authorization\Contracts;
 
+use SineMacula\Laravel\Authorization\Enums\OperationCause;
 use SineMacula\Laravel\Authorization\Support\Reference;
 
 /**
@@ -16,8 +17,8 @@ use SineMacula\Laravel\Authorization\Support\Reference;
  * An audit mapper typed against it reads what the change was, who it was about,
  * where it holds, whose access it changed, the rest of its details and the call
  * that made it, with its id, whether it was trusted, its actor, the identity
- * behind the actor, any impersonator and its time, through these accessors,
- * never through the event's properties.
+ * behind the actor, any impersonator, its cause and its time, through these
+ * accessors, never through the event's properties.
  *
  * The call's client, its IP address and user agent, is deliberately absent: it
  * is personal data, carried to the grant hook alone (see
@@ -80,6 +81,14 @@ interface AuthorizationMutation extends AuthorizationEvent
      * @return \SineMacula\Laravel\Authorization\Support\Reference|null
      */
     public function impersonator(): ?Reference;
+
+    /**
+     * Return what the call followed from, such as the deletion of the grantee;
+     * null for a call made in its own right.
+     *
+     * @return \SineMacula\Laravel\Authorization\Enums\OperationCause|null
+     */
+    public function cause(): ?OperationCause;
 
     /**
      * Return when the call was made, in UTC.

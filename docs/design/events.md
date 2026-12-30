@@ -84,7 +84,10 @@ carry references, names and ids, never a value the decision read, and are dispat
    `Auth::user()` or the subject resolver. Every grant row the call writes records it in `granted_by_type` and
    `granted_by_id`. `authorization:grant`, `authorization:revoke` and `authorization:sync` take
    `--actor={morphType}:{key}`. A delegated call's decisions name the operation resource
-   `authorization:operation:{operation id}`, so a decision and the write it allowed share the id.
+   `authorization:operation:{operation id}`, so a decision and the write it allowed share the id. `cause`
+   (`Enums\OperationCause`) is set only on the removals that follow a grantee's or a role's permanent deletion, its
+   inline policies included. The package knows why it made them, not who meant the deletion, so they stay trusted with
+   no actor, and naming the signed-in user is left to the audit log.
    The operation an event carries never has a client: its `ip` and `userAgent` are null, since the client is personal
    data handed to the grant hook alone (see [Grant scope](grant-scope.md)).
 
@@ -163,8 +166,8 @@ carry references, names and ids, never a value the decision read, and are dispat
     a reference as `type:id`, a date as ISO 8601 in UTC, a backed enum as its value. It never holds the operation,
     which carries the client, a model or a closure, and refuses any object other than the package's value objects. The
     call that made the change is read from the event's operation through `operationId()`, `isTrusted()`, `actor()`,
-    `actorIdentity()`, `impersonator()` and `occurredAt()` (in UTC); the call's IP address and user agent are personal
-    data for the grant hook alone, so no accessor returns them. Each family implements the accessors once:
+    `actorIdentity()`, `impersonator()`, `cause()` and `occurredAt()` (in UTC); the call's IP address and user agent are
+    personal data for the grant hook alone, so no accessor returns them. Each family implements the accessors once:
     `Events\Concerns\DescribesGrantChange` for the grant, boundary and break-glass events,
     `Events\Concerns\DescribesRecordChange` for the record, role permission and role exclusion events, and the resource
     policy and guardrail base classes for theirs, each reading the call through `Events\Concerns\DescribesOperation`;

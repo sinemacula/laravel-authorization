@@ -28,6 +28,7 @@ use SineMacula\Laravel\Authorization\Enums\GranteeKind;
 use SineMacula\Laravel\Authorization\Enums\GrantOutcome;
 use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
 use SineMacula\Laravel\Authorization\Enums\GrantTarget;
+use SineMacula\Laravel\Authorization\Enums\OperationCause;
 use SineMacula\Laravel\Authorization\Enums\WideningReason;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
 use SineMacula\Laravel\Authorization\Evaluation\Policy as EvaluationPolicy;
@@ -4109,7 +4110,7 @@ final class GrantServiceTest extends TestCase
             'detachPolicy'     => static fn () => $service->detachPolicy($user, $policy),
             'syncPolicies'     => static fn () => $service->syncPolicies($user, [$policy]),
             'revokeAll'        => static fn () => $service->revokeAll($user),
-            'revokeOrphaned'   => static fn () => $service->revokeOrphaned(Reference::of($user)),
+            'revokeDeleted'    => static fn () => $service->revokeDeleted(Reference::of($user)),
         ]);
     }
 
@@ -4211,8 +4212,40 @@ final class GrantServiceTest extends TestCase
         self::service()->grantRole($user, $kept);
         StubGrantee::query()->whereKey('user-1')->toBase()->delete();
 
-        self::assertSame(1, self::service()->revokeOrphaned(Reference::of($user)));
+        self::assertSame(1, self::service()->revokeDeleted(Reference::of($user), true));
         self::assertCount(4, $hook->removals);
+    }
+
+    /**
+     * What a deleted grantee held is handed to the removal hook and reported as
+     * caused by the deletion; what the pruner finds left is neither.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testWhatADeletedGranteeHeldIsRevokedForItsDeletion(): void
+    {
+        $user = self::user();
+        $role = self::role('owner');
+        $hook = new RecordingRemovalHook;
+
+        /** @var \ArrayObject<int, \SineMacula\Laravel\Authorization\Enums\OperationCause|null> $causes */
+        $causes = new \ArrayObject;
+
+        $this->app?->instance(GrantRemovalHook::class, $hook);
+        Event::listen(RoleRevoked::class, static fn (RoleRevoked $event) => $causes->append($event->cause()));
+
+        self::service()->grantRole($user, $role);
+
+        self::assertSame(1, self::service()->revokeDeleted(Reference::of($user)));
+        self::assertCount(1, $hook->removals);
+
+        self::service()->grantRole($user, $role);
+
+        self::assertSame(1, self::service()->revokeDeleted(Reference::of($user), true));
+        self::assertCount(1, $hook->removals);
+        self::assertSame([OperationCause::GRANTEE_DELETED, null], $causes->getArrayCopy());
     }
 
     /**
