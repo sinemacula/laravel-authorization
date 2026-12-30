@@ -6,6 +6,7 @@ namespace SineMacula\Laravel\Authorization\Query;
 
 use Illuminate\Container\Container;
 use Illuminate\Database\Eloquent\Model;
+use SineMacula\Laravel\Authorization\Cache\ResolutionCache;
 use SineMacula\Laravel\Authorization\Config\ConfigValue;
 use SineMacula\Laravel\Authorization\Context\CheckContextFactory;
 use SineMacula\Laravel\Authorization\Contracts\ResourceTenantResolver;
@@ -68,7 +69,8 @@ use SineMacula\Laravel\Authorization\Support\SubjectGrants;
  * subject's session meets it, judged once when the query is built, never when
  * it runs; the checker must then be marked `ScopeInvariant`.
  *
- * Nothing is cached: every call compiles from the state at that instant.
+ * Nothing is kept from one call to the next: every call compiles from the state
+ * at that instant, reading what its classes share once.
  *
  * @author      Ben Carey <bdmc@sinemacula.co.uk>
  * @copyright   2026 Sine Macula Limited
@@ -137,6 +139,28 @@ final readonly class QueryAuthorizer
             return self::NO_ROW;
         }
 
+        $compile = fn (): string => $this->compileClasses($subject, $shape, $action, $context, $inspector);
+        $cache   = ResolutionCache::instance();
+
+        return $cache === null ? $compile() : $cache->batch($compile);
+    }
+
+    /**
+     * Compile the condition from the classes of the model's rows, refusing what
+     * cannot be compiled exactly.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Subject  $subject
+     * @param  \SineMacula\Laravel\Authorization\Query\ResourceShape  $shape
+     * @param  string  $action
+     * @param  array<string, mixed>  $context
+     * @param  \SineMacula\Laravel\Authorization\Query\SchemaInspector  $inspector
+     * @return string
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\InvalidAuthorizationConfigException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\QueryScopeRefusedException
+     */
+    private function compileClasses(Subject $subject, ResourceShape $shape, string $action, array $context, SchemaInspector $inspector): string
+    {
         $classes     = ScopeClasses::of($shape, $subject, $action, $inspector);
         $screen      = new StatementScreen($action, $shape, $subject, $this->contexts);
         $attachments = $this->resourcePolicies === null ? null : new RecordAttachments($this->resourcePolicies, $shape, $inspector, self::attachmentLimit());
