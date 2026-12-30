@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.8.1](https://github.com/sinemacula/laravel-authorization/compare/v0.8.0...v0.8.1) (2026-12-30)
+
+
+### Performance Improvements
+
+* compile an authorized query with fewer reads ([#314](https://github.com/sinemacula/laravel-authorization/issues/314)) ([6f09277](https://github.com/sinemacula/laravel-authorization/commit/6f092777abffa560da5f01b385b22a339d37a6c1))
+* sync grants and role permissions at a constant query count ([#313](https://github.com/sinemacula/laravel-authorization/issues/313)) ([90fb11f](https://github.com/sinemacula/laravel-authorization/commit/90fb11fb2c5cf776cc6980921cffc2bf5efce3e8))
+
 ## [0.8.0](https://github.com/sinemacula/laravel-authorization/compare/v0.7.0...v0.8.0) (2026-12-27)
 
 
