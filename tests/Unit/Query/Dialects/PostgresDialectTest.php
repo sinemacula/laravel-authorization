@@ -169,33 +169,61 @@ final class PostgresDialectTest extends TestCase
     }
 
     /**
-     * A column compares bytes when it has no collation or a deterministic one,
-     * as the catalogue says for the quoted table, read only as a boolean true.
+     * The columns that compare bytes are those the catalogue returns for the
+     * quoted tables, asked in one query; a table naming a database is left out,
+     * and nothing is asked without a table or a column.
      *
      * @return void
      */
-    public function testAnExactCollationIsDeterministic(): void
+    public function testTheExactColumnsOfEveryTableAreAskedTogether(): void
+    {
+        $dialect    = new PostgresDialect;
+        $connection = \Mockery::mock(Connection::class);
+        $asked      = ['app.Po"sts', 'app', 'pre_Po"sts', '"app"."pre_Po""sts"', 'posts', null, 'pre_posts', '"pre_posts"', 'type', 'code'];
+        $catalogue  = 'select asked.name as table_name, a.attname as column_name from (values (CAST(? AS text), CAST(? AS text), CAST(? AS text), CAST(? AS text)),'
+            . ' (CAST(? AS text), CAST(? AS text), CAST(? AS text), CAST(? AS text))) as asked (name, in_schema, in_table, relation)'
+            . ' join pg_catalog.pg_class t on t.oid = to_regclass(asked.relation) and t.relname = asked.in_table'
+            . ' join pg_catalog.pg_namespace n on n.oid = t.relnamespace and n.nspname = coalesce(asked.in_schema, current_schema())'
+            . ' join pg_catalog.pg_attribute a on a.attrelid = t.oid and a.attnum > 0 and not a.attisdropped'
+            . ' left join pg_catalog.pg_collation c on c.oid = a.attcollation'
+            . ' where a.attname in (?, ?) and (a.attcollation = 0 or c.collisdeterministic)';
+        $rows = [
+            (object) ['table_name' => 'posts', 'column_name' => 'code'],
+            (object) ['table_name' => 'posts', 'column_name' => 'type'],
+        ];
+
+        $connection->shouldReceive('getTablePrefix')->andReturn('pre_');
+        $connection->shouldReceive('selectFromWriteConnection')->once()->with($catalogue, $asked)->andReturn($rows);
+
+        self::assertSame(
+            ['db.app.posts' => [], 'app.Po"sts' => [], 'posts' => ['code', 'type']],
+            $dialect->exactColumns($connection, ['db.app.posts', 'app.Po"sts', 'posts'], ['type', 'code']),
+        );
+        self::assertSame(['db.app.posts' => []], $dialect->exactColumns($connection, ['db.app.posts'], ['code']));
+        self::assertSame(['posts' => [], 'users' => []], $dialect->exactColumns($connection, ['posts', 'users'], []));
+    }
+
+    /**
+     * A column compares bytes when the catalogue returns it; a table naming a
+     * database, or a column with no name, does not. Every integer is exact.
+     *
+     * @return void
+     */
+    public function testAColumnComparesBytesWhenTheCatalogueReturnsIt(): void
     {
         $dialect = new PostgresDialect;
-        $column  = static function (?object $row, string $relation = '"app"."pre_Po""sts"'): Connection {
+        $exact   = static function (array $rows, string $name = 'code'): Connection {
             $connection = \Mockery::mock(Connection::class);
-            $catalogue  = 'select a.attcollation = 0 or c.collisdeterministic as exact from pg_catalog.pg_attribute a'
-                . ' left join pg_catalog.pg_collation c on c.oid = a.attcollation'
-                . ' where a.attrelid = to_regclass(CAST(? AS text)) and a.attname = ? and a.attnum > 0 and not a.attisdropped';
 
-            $connection->shouldReceive('getTablePrefix')->andReturn('pre_');
-            $connection->shouldReceive('selectOne')->with($catalogue, [$relation, 'code'])->andReturn($row);
+            $connection->shouldReceive('getTablePrefix')->andReturn('');
+            $connection->shouldReceive('selectFromWriteConnection')->with(\Mockery::type('string'), ['posts', null, 'posts', '"posts"', $name])->andReturn($rows);
 
             return $connection;
         };
 
-        self::assertTrue($dialect->isExactCollation($column((object) ['exact' => true]), 'app.Po"sts', ['name' => 'code']));
-        self::assertTrue($dialect->isExactCollation($column((object) ['exact' => true], '"pre_posts"'), 'posts', ['name' => 'code']));
-        self::assertFalse($dialect->isExactCollation($column((object) ['exact' => false]), 'app.Po"sts', ['name' => 'code']));
-        self::assertFalse($dialect->isExactCollation($column((object) ['exact' => null]), 'app.Po"sts', ['name' => 'code']));
-        self::assertFalse($dialect->isExactCollation($column((object) ['exact' => 't']), 'app.Po"sts', ['name' => 'code']));
-        self::assertFalse($dialect->isExactCollation($column((object) []), 'app.Po"sts', ['name' => 'code']));
-        self::assertFalse($dialect->isExactCollation($column(null), 'app.Po"sts', ['name' => 'code']));
+        self::assertTrue($dialect->isExactCollation($exact([(object) ['table_name' => 'posts', 'column_name' => 'code']]), 'posts', ['name' => 'code']));
+        self::assertFalse($dialect->isExactCollation($exact([]), 'posts', ['name' => 'code']));
+        self::assertFalse($dialect->isExactCollation($exact([], ''), 'posts', []));
         self::assertFalse($dialect->isExactCollation(\Mockery::mock(Connection::class), 'db.app.posts', ['name' => 'code']));
         self::assertTrue($dialect->isExactInteger(\Mockery::mock(Connection::class), 'posts', []));
     }

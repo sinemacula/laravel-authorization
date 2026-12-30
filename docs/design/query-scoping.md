@@ -183,14 +183,16 @@ of its own, `PRAGMA index_list` origin `pk`, and lets it hold reals and text), a
 `ZEROFILL` on MySQL, whose text PHP reads padded with zeros (`column_type`); a string key's collation must be exact
 (`column_collation`); a canonical integer id beyond 64 bits refuses (`resource_pattern`). On PostgreSQL a column's
 collation is looked up in the table Laravel names, the connection's prefix before the table's own name and after any
-schema, and a table or column not found there is not exact. The attached key is
-compared under the attachment column's own collation, as the resolver compares it: byte for byte on SQLite and
-PostgreSQL, whose column must compare so (`attachment_collation`), and under its utf8mb4 collation on MySQL; the
-attachments must be on the model's connection (`attachment_connection`). A negation counts a condition the database
-cannot decide as met, so it never lets a row through. LongGuard applies when a statement weighed on every row of the
-class has a pattern that resolves, since `fnmatch()` refuses an identifier of `PHP_MAXPATHLEN` bytes or more and
-`check()` then denies as `invalid_policy`; an attached policy's statements are weighed only on keys of at most 191
-bytes. A pattern that resolves that long is unresolved in both.
+schema, and a table or column not found there is not exact. The authorization tables' tenant columns are looked up there
+in one query, once a request, and the answers are never kept for the next one, since a schema changed meanwhile would
+leave a scope trusting a collation the column no longer has. The attached key is compared under the attachment column's
+own collation, as the resolver compares it: byte for byte on SQLite and PostgreSQL, whose column must compare so
+(`attachment_collation`), and under its utf8mb4 collation on MySQL; the attachments must be on the model's connection
+(`attachment_connection`). A negation counts a condition the database cannot decide as met, so it never lets a row
+through. LongGuard applies when a statement weighed on every row of the class has a pattern that resolves, since
+`fnmatch()` refuses an identifier of `PHP_MAXPATHLEN` bytes or more and `check()` then denies as `invalid_policy`; an
+attached policy's statements are weighed only on keys of at most 191 bytes. A pattern that resolves that long is
+unresolved in both.
 
 ## Failure / Edge Cases
 
@@ -300,6 +302,8 @@ recurses.
   and a preview's previewer.
 - `tests/Feature/Query/DecisionFormulaTest.php`: denies, allows and caps weighed as the policy evaluator weighs them,
   and attached policies weighing only where they are attached.
+- `tests/Performance/QueryScopeBudgetTest.php`: the queries a compile and a page run, and on PostgreSQL the one that
+  reads the collations.
 - `tests/Feature/Query/InlinedQueryTest.php`: each inlined value finding exactly what the value bound finds, on every
   database, the read connection, and which compiles are of the query being run.
 - `tests/Feature/Query/AuthorizedQueryTest.php`: on a connection whose read connection lags behind every write, each way

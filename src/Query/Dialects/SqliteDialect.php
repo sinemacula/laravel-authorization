@@ -157,6 +157,20 @@ final readonly class SqliteDialect implements Dialect
     }
 
     /**
+     * Return null, since a column's description names its collation.
+     *
+     * @param  \Illuminate\Database\Connection  $connection
+     * @param  list<string>  $tables
+     * @param  list<string>  $columns
+     * @return array<string, list<string>>|null
+     */
+    #[\Override]
+    public function exactColumns(Connection $connection, array $tables, array $columns): ?array
+    {
+        return null;
+    }
+
+    /**
      * Determine whether an integer key column is the table's rowid, declared
      * `INTEGER PRIMARY KEY` on a table with a rowid: any other column of an
      * integer type may hold a real number or text, which PHP reads otherwise. A

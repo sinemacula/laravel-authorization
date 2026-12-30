@@ -135,6 +135,42 @@ final class SchemaInspectorTest extends TestCase
     }
 
     /**
+     * Collations read together are kept, so neither a later read nor a single
+     * answer asks the dialect again; a dialect that reads none together is
+     * asked for each column.
+     *
+     * @return void
+     */
+    public function testCollationsReadTogetherAreKept(): void
+    {
+        $connection = DB::connection();
+        $together   = \Mockery::mock(Dialect::class);
+        $apart      = \Mockery::mock(Dialect::class);
+        $inspector  = new SchemaInspector;
+        $columns    = ['tenant_type', 'tenant_id'];
+
+        $together->shouldReceive('exactColumns')->once()->with($connection, ['scoped_posts'], $columns)->andReturn(['scoped_posts' => ['tenant_id']]);
+        $together->shouldReceive('exactColumns')->once()->with($connection, ['missing'], $columns)->andReturn(['missing' => []]);
+        $together->shouldNotReceive('isExactCollation');
+        $apart->shouldReceive('exactColumns')->once()->andReturn(null);
+        $apart->shouldReceive('isExactCollation')->once()->andReturn(true);
+
+        $inspector->readCollations($connection, $together, ['scoped_posts'], $columns);
+        $inspector->readCollations($connection, $together, ['scoped_posts'], $columns);
+        $inspector->readCollations($connection, $together, ['scoped_posts', 'missing'], $columns);
+
+        self::assertFalse($inspector->isExactCollation($connection, $together, 'scoped_posts', 'tenant_type'));
+        self::assertTrue($inspector->isExactCollation($connection, $together, 'scoped_posts', 'tenant_id'));
+        self::assertFalse($inspector->isExactCollation($connection, $together, 'missing', 'tenant_id'));
+
+        $inspector = new SchemaInspector;
+
+        $inspector->readCollations($connection, $apart, ['scoped_posts'], $columns);
+
+        self::assertTrue($inspector->isExactCollation($connection, $apart, 'scoped_posts', 'tenant_id'));
+    }
+
+    /**
      * On PostgreSQL a schema-qualified table is found with the connection's
      * prefix before the table's own name, as Laravel finds it, so a
      * nondeterministic column there is not exact; a table not found is not
@@ -169,6 +205,22 @@ final class SchemaInspectorTest extends TestCase
         self::assertFalse($dialect->isExactCollation($prefixed, 'authz_probe.docs', ['name' => 'missing']));
         self::assertFalse((new SchemaInspector)->isExactCollation($prefixed, $dialect, 'authz_probe.docs', 'folded'));
 
+        // Columns come back in no set order.
+        $exact = $dialect->exactColumns($prefixed, ['authz_probe.docs', 'authz_probe.missing', 'docs'], ['folded', 'plain', 'id', 'missing']);
+
+        self::assertSame(['authz_probe.docs', 'authz_probe.missing', 'docs'], \array_keys($exact ?? []));
+        self::assertEqualsCanonicalizing(['id', 'plain'], $exact['authz_probe.docs'] ?? []);
+        self::assertSame([[], []], [$exact['authz_probe.missing'] ?? null, $exact['docs'] ?? null]);
+
         DB::statement('DROP SCHEMA authz_probe CASCADE');
+
+        // A temporary table hides the one Laravel describes from a query.
+        self::assertSame(['scoped_posts' => ['title']], $dialect->exactColumns(DB::connection(), ['scoped_posts'], ['title']));
+
+        DB::statement('CREATE TEMPORARY TABLE scoped_posts (title varchar(191)) ON COMMIT DROP');
+
+        self::assertSame(['scoped_posts' => []], $dialect->exactColumns(DB::connection(), ['scoped_posts'], ['title']));
+
+        DB::statement('DROP TABLE pg_temp.scoped_posts');
     }
 }
