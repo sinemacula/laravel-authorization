@@ -339,7 +339,7 @@ final class DependencyPins
         $chained = [];
 
         foreach (\array_filter($tenants) as $tenant) {
-            $key   = \serialize(['chain', $tenant->type, $tenant->id]);
+            $key   = \serialize([$tenant->type, $tenant->id]);
             $chain = $chains[$key] ??= self::chainOf($tenant);
 
             $this->tree[$key] ??= [static fn (): array => self::chainOf($tenant), \serialize($chain)];

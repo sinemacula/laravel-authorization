@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use SineMacula\Laravel\Authorization\Administration\DependencyPins;
+use SineMacula\Laravel\Authorization\Administration\GrantReach;
 use SineMacula\Laravel\Authorization\Administration\OperationResource;
 use SineMacula\Laravel\Authorization\Cache\ResolutionCache;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
@@ -583,6 +584,30 @@ final class DependencyPinsTest extends TestCase
         $tree->put($twin, $other);
 
         self::assertDependencyChanged($twins);
+    }
+
+    /**
+     * A tenant's chain and the tenants below it are pinned apart, so a tenant
+     * moved into its subtree fails validation though its chain stands.
+     *
+     * @return void
+     */
+    public function testAChainAndASubtreeArePinnedApart(): void
+    {
+        $parent = new Reference('stub_tenant', 'parent');
+        $child  = new Reference('stub_tenant', 'child');
+        $tree   = (new StubTenantTree)->put($parent, null)->put($child, null);
+
+        $this->app?->instance(TenantTree::class, $tree);
+
+        $pins = self::pins();
+
+        $pins->lockChains(DependencyPhase::TARGET, $parent);
+        $pins->pinReach($parent, GrantReach::below($parent));
+        $pins->validate();
+        $tree->put($child, $parent);
+
+        self::assertDependencyChanged($pins);
     }
 
     /**
