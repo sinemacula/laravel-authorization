@@ -70,14 +70,12 @@ final class ScopeAnchors
         $grantees  = [...$isGrantRead ? self::granteesOf($subject) : [], ...$previewer === null ? [] : self::granteesOf($previewer)];
         $attached  = static fn (string $type): \Closure => static fn (Builder $query, string $table): Builder => $query->where("{$table}.resource_type", $type);
 
-        $tenants = self::distinct([
+        return self::distinct([
             ...self::grantTenantsOf($grantees),
             ...$previewer === null ? [] : [self::tenantsOf('resource_policies', $attached(PreviewResource::TYPE))],
             self::tenantsOf('guardrails', static fn (Builder $query): Builder => $query, true),
             self::tenantsOf('resource_policies', $attached($type), true),
         ]);
-
-        return [\array_column($tenants, 0), \array_column(\array_filter($tenants, static fn (array $tenant): bool => $tenant[1]), 0)];
     }
 
     /**
@@ -199,15 +197,16 @@ final class ScopeAnchors
     }
 
     /**
-     * Return the tenants the queries select, read in one query, each once with
-     * whether any selects it as admitting, in the order first found.
+     * Return the tenants the queries select, read in one query, and those any
+     * selects as admitting, each once, in the order first found.
      *
      * @param  non-empty-list<\Illuminate\Database\Query\Builder>  $queries
-     * @return list<array{\SineMacula\Laravel\Authorization\Support\Reference, bool}>
+     * @return array{list<\SineMacula\Laravel\Authorization\Support\Reference>, list<\SineMacula\Laravel\Authorization\Support\Reference>}
      */
     private static function distinct(array $queries): array
     {
-        $tenants = [];
+        $tenants   = [];
+        $admitting = [];
 
         foreach (self::together($queries)->get() as $row) {
             ['tenant_type' => $type, 'tenant_id' => $id, 'is_admitting' => $isAdmitting] = (array) $row;
@@ -215,10 +214,16 @@ final class ScopeAnchors
             $tenant = new Reference(\is_scalar($type) ? (string) $type : '', \is_scalar($id) ? (string) $id : '');
             $key    = \serialize($tenant);
 
-            $tenants[$key] = [$tenant, (bool) $isAdmitting || ($tenants[$key][1] ?? false)];
+            $tenants[$key] = $tenant;
+
+            if (!$isAdmitting) {
+                continue;
+            }
+
+            $admitting[$key] = $tenant;
         }
 
-        return \array_values($tenants);
+        return [\array_values($tenants), \array_values($admitting)];
     }
 
     /**
