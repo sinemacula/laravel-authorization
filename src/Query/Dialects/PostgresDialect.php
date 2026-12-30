@@ -229,6 +229,7 @@ final readonly class PostgresDialect implements Dialect
     {
         $quoted = static fn (string $part): string => '"' . \str_replace('"', '""', $part) . '"';
         $exact  = \array_fill_keys($tables, []);
+        $values = [];
         $asked  = [];
 
         foreach ($tables as $table) {
@@ -241,17 +242,19 @@ final readonly class PostgresDialect implements Dialect
             $name   = $connection->getTablePrefix() . \array_pop($segments);
             $schema = $segments[0] ?? null;
 
+            $values[] = '(CAST(? AS text), CAST(? AS text), CAST(? AS text), CAST(? AS text))';
+
             \array_push($asked, $table, $schema, $name, \implode('.', \array_map($quoted, [...$segments, $name])));
         }
 
-        if ($asked === [] || $columns === []) {
+        if ($values === [] || $columns === []) {
             return $exact;
         }
 
-        $values = \implode(', ', \array_fill(0, \intdiv(\count($asked), 4), '(CAST(? AS text), CAST(? AS text), CAST(? AS text), CAST(? AS text))'));
-        $names  = \implode(', ', \array_fill(0, \count($columns), '?'));
+        $listed = \implode(', ', $values);
+        $names  = \implode(', ', \array_map(static fn (): string => '?', $columns));
         $rows   = $connection->selectFromWriteConnection(
-            "select asked.name as table_name, a.attname as column_name from (values {$values}) as asked (name, in_schema, in_table, relation)"
+            "select asked.name as table_name, a.attname as column_name from (values {$listed}) as asked (name, in_schema, in_table, relation)"
             . ' join pg_catalog.pg_class t on t.oid = to_regclass(asked.relation) and t.relname = asked.in_table'
             . ' join pg_catalog.pg_namespace n on n.oid = t.relnamespace and n.nspname = coalesce(asked.in_schema, current_schema())'
             . ' join pg_catalog.pg_attribute a on a.attrelid = t.oid and a.attnum > 0 and not a.attisdropped'

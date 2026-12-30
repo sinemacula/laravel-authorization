@@ -180,20 +180,27 @@ final class PostgresDialectTest extends TestCase
         $dialect    = new PostgresDialect;
         $connection = \Mockery::mock(Connection::class);
         $asked      = ['app.Po"sts', 'app', 'pre_Po"sts', '"app"."pre_Po""sts"', 'posts', null, 'pre_posts', '"pre_posts"', 'type', 'code'];
-        $rows       = [
+        $catalogue  = 'select asked.name as table_name, a.attname as column_name from (values (CAST(? AS text), CAST(? AS text), CAST(? AS text), CAST(? AS text)),'
+            . ' (CAST(? AS text), CAST(? AS text), CAST(? AS text), CAST(? AS text))) as asked (name, in_schema, in_table, relation)'
+            . ' join pg_catalog.pg_class t on t.oid = to_regclass(asked.relation) and t.relname = asked.in_table'
+            . ' join pg_catalog.pg_namespace n on n.oid = t.relnamespace and n.nspname = coalesce(asked.in_schema, current_schema())'
+            . ' join pg_catalog.pg_attribute a on a.attrelid = t.oid and a.attnum > 0 and not a.attisdropped'
+            . ' left join pg_catalog.pg_collation c on c.oid = a.attcollation'
+            . ' where a.attname in (?, ?) and (a.attcollation = 0 or c.collisdeterministic)';
+        $rows = [
             (object) ['table_name' => 'posts', 'column_name' => 'code'],
             (object) ['table_name' => 'posts', 'column_name' => 'type'],
         ];
 
         $connection->shouldReceive('getTablePrefix')->andReturn('pre_');
-        $connection->shouldReceive('selectFromWriteConnection')->once()->with(\Mockery::type('string'), $asked)->andReturn($rows);
+        $connection->shouldReceive('selectFromWriteConnection')->once()->with($catalogue, $asked)->andReturn($rows);
 
         self::assertSame(
             ['db.app.posts' => [], 'app.Po"sts' => [], 'posts' => ['code', 'type']],
             $dialect->exactColumns($connection, ['db.app.posts', 'app.Po"sts', 'posts'], ['type', 'code']),
         );
         self::assertSame(['db.app.posts' => []], $dialect->exactColumns($connection, ['db.app.posts'], ['code']));
-        self::assertSame(['posts' => []], $dialect->exactColumns($connection, ['posts'], []));
+        self::assertSame(['posts' => [], 'users' => []], $dialect->exactColumns($connection, ['posts', 'users'], []));
     }
 
     /**
