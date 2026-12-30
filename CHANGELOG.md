@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.9.0](https://github.com/sinemacula/laravel-authorization/compare/v0.8.1...v0.9.0) (2026-12-30)
+
+
+### Features
+
+* let a delegated role sync swap a grantee's role ([#319](https://github.com/sinemacula/laravel-authorization/issues/319)) ([80fde85](https://github.com/sinemacula/laravel-authorization/commit/80fde85005304a58ab936301a73a1ef5eef56a0f))
+
+
+### Performance Improvements
+
+* ask the tenant tree about each tenant once per sync ([#316](https://github.com/sinemacula/laravel-authorization/issues/316)) ([ee80faa](https://github.com/sinemacula/laravel-authorization/commit/ee80faa76b8d0a5f0ca0a11e5d81c0e0e2f4e3ed))
+* read the tenant columns' collations in one query ([#317](https://github.com/sinemacula/laravel-authorization/issues/317)) ([fdad354](https://github.com/sinemacula/laravel-authorization/commit/fdad35452203ace0f1e78dc9d79115f05963fb4b))
+
 ## [0.8.1](https://github.com/sinemacula/laravel-authorization/compare/v0.8.0...v0.8.1) (2026-12-30)
 
 
