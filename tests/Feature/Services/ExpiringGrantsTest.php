@@ -14,11 +14,14 @@ use SineMacula\Laravel\Authorization\Enums\GrantTarget;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Services\Support\ExpiringGrants;
+use SineMacula\Laravel\Authorization\Services\Support\GrantChange;
 use SineMacula\Laravel\Authorization\Services\Support\GrantChanges;
+use SineMacula\Laravel\Authorization\Services\Support\GrantTable;
 use SineMacula\Laravel\Authorization\Services\Support\RolePermissionTable;
 use SineMacula\Laravel\Authorization\Support\GrantScope;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use Tests\Concerns\InterleavesWrites;
+use Tests\Feature\Stubs\StubGrantee;
 use Tests\TestCase;
 
 /**
@@ -285,6 +288,101 @@ final class ExpiringGrantsTest extends TestCase
 
         self::assertNull($table->grant($role->id, Carbon::parse('2026-07-09 12:00:00')));
         self::assertCount(2, $inserts);
+    }
+
+    /**
+     * The held rows listed are read in one query and, when live, left as they
+     * are, and a held row that is not listed is left alone, expired or not.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testOnlyTheHeldRowsListedAreReArmed(): void
+    {
+        [$table, $first, $second] = self::grants();
+        $unlisted                 = Permission::query()->create(['name' => 'posts:create']);
+
+        $table->grant($first->id, null);
+        $table->grant($second->id, null);
+        $table->grant($unlisted->id, Carbon::parse('2026-07-01 11:00:00'));
+
+        DB::enableQueryLog();
+
+        $changes = $table->rearmEach([$first->id, $second->id], [$unlisted->id, $first->id, $second->id], null, Carbon::parse(self::NOW));
+
+        self::assertCount(1, DB::getQueryLog());
+        self::assertSame([$first->id, $second->id], \array_keys($changes));
+        self::assertSame(GrantOutcome::UNCHANGED, $changes[$first->id]?->outcome);
+        self::assertSame('2026-07-01 11:00:00', DB::table('role_permissions')->where('permission_id', $unlisted->id)->value('expires_at'));
+    }
+
+    /**
+     * Where a concurrent call stores one of several rows first, only the others
+     * are reported as granted, and that one as it was found.
+     *
+     * @return void
+     */
+    public function testARowStoredMeanwhileIsNotReportedAsGranted(): void
+    {
+        $user   = StubGrantee::query()->create(['id' => 'raced']);
+        $roles  = \array_map(static fn (string $name): string => Role::query()->create(['name' => $name])->id, ['first', 'raced', 'last']);
+        $expiry = Carbon::parse(self::NOW)->addDay();
+        $table  = new GrantTable(DB::connection(), 'authorizable_roles', 'role_id', $user->getMorphClass(), 'raced');
+
+        $table->grant($roles[1], $expiry);
+
+        $changes = $table->rearmEach($roles, [], null, Carbon::parse(self::NOW));
+
+        self::assertSame(
+            [GrantOutcome::GRANTED, GrantOutcome::UNCHANGED, GrantOutcome::GRANTED],
+            \array_map(static fn (?GrantChange $change): ?GrantOutcome => $change?->outcome, \array_values($changes)),
+        );
+        self::assertSame($expiry->getTimestamp(), $changes[$roles[1]]?->previousExpiresAt?->getTimestamp());
+        self::assertSame(3, DB::table('authorizable_roles')->where('authorizable_id', 'raced')->count());
+    }
+
+    /**
+     * A row read as held but removed meanwhile is stored afresh, and none given
+     * changes nothing.
+     *
+     * @return void
+     */
+    public function testAHeldRowGoneMeanwhileIsStoredAfresh(): void
+    {
+        $user  = StubGrantee::query()->create(['id' => 'raced']);
+        $role  = Role::query()->create(['name' => 'removed']);
+        $table = new GrantTable(DB::connection(), 'authorizable_roles', 'role_id', $user->getMorphClass(), 'raced');
+
+        self::assertSame(GrantOutcome::GRANTED, $table->rearmEach([$role->id], [$role->id], null, Carbon::parse(self::NOW))[$role->id]?->outcome);
+        self::assertSame([], $table->rearmEach([], [], null, Carbon::parse(self::NOW)));
+    }
+
+    /**
+     * More rows than one insert takes are all stored.
+     *
+     * @return void
+     */
+    public function testMoreRowsThanOneInsertTakesAreStored(): void
+    {
+        $rows = [];
+
+        for ($index = 0; $index < 201; $index++) {
+            $rows[] = ['id' => \sprintf('00000000-0000-7000-8000-%012d', $index), 'name' => "role-{$index}"];
+        }
+
+        DB::table('roles')->insert($rows);
+
+        $ids   = \array_column($rows, 'id');
+        $table = new GrantTable(DB::connection(), 'authorizable_roles', 'role_id', 'stub_grantee', 'many');
+
+        DB::enableQueryLog();
+
+        $changes = $table->rearmEach($ids, [], null, Carbon::parse(self::NOW));
+
+        self::assertCount(2, DB::getQueryLog());
+        self::assertCount(201, \array_filter($changes, static fn (?GrantChange $change): bool => $change?->outcome === GrantOutcome::GRANTED));
+        self::assertSame(201, DB::table('authorizable_roles')->where('authorizable_id', 'many')->count());
     }
 
     /**

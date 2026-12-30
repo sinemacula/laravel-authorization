@@ -639,7 +639,7 @@ final class DependencyPinsTest extends TestCase
 
         $fresh = Role::query()->whereKey($role->getKey())->firstOrFail();
 
-        self::pins()->lockGrantees($fresh, $user, Role::query()->create(['name' => 'author']));
+        self::pins()->lockGrantees($fresh, $user, new Reference('user', 'gone'), Role::query()->create(['name' => 'author']));
 
         DB::table('roles')->where('id', $role->getKey())->delete();
 

@@ -14,7 +14,8 @@ explains the extension path and walks through a concrete example: adding soft de
    cycle check all use the configured class. The package builds a shipped `Role` or `Permission` directly only as an
    unsaved stand-in: a role or permission an `authorization:migrate-spatie` dry run reports, and the permission names
    delegated administration weighs. Both sides of the role-permission relation use the `RolePermission` pivot,
-   so guard parity is enforced whichever side a permission is attached from.
+   so guard parity is enforced whichever side a permission is attached from; a role service sync checks it on the
+   whole set and writes the rows without the pivot's model events.
 
 2. **The configured class is validated at boot.** Each `authorization.models.*` entry must name an existing class that
    is the shipped model or a subclass of it. Anything else -- a class that does not exist, an unrelated model, an empty

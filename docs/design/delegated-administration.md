@@ -269,6 +269,10 @@ administration never grants anything it cannot justify.
     chain of each tenant is read afresh and pinned, and `treeChanged()` reported meanwhile marks every running
     delegated operation moved (`OperationScope::treeChanged()`).
 
+    What several decisions of one operation read alike, such as the actor's rank or what limits it in a grant's reach,
+    is read once while they are decided and dropped after (`Administration\SharedReads`). The tenants below a grant's
+    tenant are read once too and pinned.
+
     Once every change is allowed, and before anything is written, every pinned set is read again, once as a decision
     reads it and once under the lock, and every chain afresh; anything that differs (a row written, inserted or removed,
     a snapshot older than the locks, a tenant moved) throws `DependencyChangedException`. The write then touches only
@@ -444,6 +448,9 @@ administration never grants anything it cannot justify.
   administered scope deciding who changes a grant row, possession and its lifetime, every limit that fails it, wildcards
   of one character, explicit grantability across the reach and lifetime, shortening, atomic batches decided on the
   authority held before them, and a screen and the service agreeing over random grants.
+- `SyncQueryBudgetTest` -- a sync of a role's permissions or a grantee's permissions costs the same for ten as for two,
+  trusted or delegated; a delegated sync of roles costs three queries for each further role.
+- `SharedReadsTest` -- a read is shared only while the changes are decided.
 - `DelegatedGrantQueryBudgetTest` -- a delegated grant and a sync's additions read as much with unrelated resource
   policies and guardrails as without.
 - `DelegatedDefinitionsTest` -- roles, definitions and impact end to end: role grants over the whole chain, a resource

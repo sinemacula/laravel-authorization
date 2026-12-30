@@ -54,7 +54,7 @@ final class GrantServiceQueryBudgetTest extends TestCase
 
     /**
      * A sync of the same two roles costs as many queries whether it drops two
-     * held roles or twelve, and each further role it lists costs the same.
+     * held roles or twelve, and as many again however many roles it lists.
      *
      * @return void
      *
@@ -78,7 +78,7 @@ final class GrantServiceQueryBudgetTest extends TestCase
         $four = self::queriesOf($sync(self::holding('four', 2), 'kept-a', 'kept-b', 'kept-c', 'kept-d'));
 
         self::assertSame($two, self::queriesOf($sync($many, 'kept-a', 'kept-b')));
-        self::assertSame(2 * ($two - $one), $four - $two);
+        self::assertSame([$two, $two], [$one, $four]);
         self::assertSame(10, DB::table('authorizable_roles')->count());
     }
 

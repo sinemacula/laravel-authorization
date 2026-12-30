@@ -7,8 +7,11 @@ namespace SineMacula\Laravel\Authorization\Services\Support;
 use Illuminate\Database\Eloquent\Model;
 use SineMacula\Laravel\Authorization\Administration\ActingContext;
 use SineMacula\Laravel\Authorization\Enums\GrantTarget;
+use SineMacula\Laravel\Authorization\Exceptions\DependencyChangedException;
 use SineMacula\Laravel\Authorization\Exceptions\InvalidGrantTargetException;
 use SineMacula\Laravel\Authorization\Exceptions\UnwrittenGrantException;
+use SineMacula\Laravel\Authorization\Models\Permission;
+use SineMacula\Laravel\Authorization\Models\Policy;
 use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Support\Reference;
 
@@ -65,6 +68,81 @@ final class StoredRecords
         $stored = $model->newQueryWithoutScopes()->useWritePdo()->find($model->getKey());
 
         return $stored instanceof $model ? $stored : throw new InvalidGrantTargetException($kind, $model);
+    }
+
+    /**
+     * Return the row of each saved model as stored, as `of()` reads one, by the
+     * model's place in the list, read in one query for each table; one whose
+     * row is gone is left out.
+     *
+     * @param  array<int, \Illuminate\Database\Eloquent\Model>  $models
+     * @return array<int, \Illuminate\Database\Eloquent\Model>
+     */
+    public static function each(array $models): array
+    {
+        $tables = [];
+        $stored = [];
+
+        foreach ($models as $index => $model) {
+            $tables[self::tableOf($model)][$index] = $model;
+        }
+
+        foreach ($tables as $given) {
+            $keys = \array_map(static fn (Model $model): mixed => $model->getKey(), $given);
+            $rows = \array_values($given)[0]->newQueryWithoutScopes()->useWritePdo()->findMany($keys)->getDictionary();
+
+            foreach ($given as $index => $model) {
+                /** @var int|string $key */
+                $key = $model->getKey();
+
+                // A database may match a key PHP spells otherwise.
+                $row = $rows[$key] ?? $model->newQueryWithoutScopes()->useWritePdo()->find($key);
+
+                if (!$row instanceof Model) {
+                    continue;
+                }
+
+                $stored[$index] = $row;
+            }
+        }
+
+        return $stored;
+    }
+
+    /**
+     * Throw when a role, permission or policy, as the service read it, is no
+     * longer its row as stored, read again under a row lock, the rows of a
+     * table together: a rank, a document, a guard or an owner changed, or the
+     * row is gone, between the service's read and the lock, so the operation is
+     * tried again rather than decided on what the row no longer holds. Every
+     * column the record and the row both hold is compared, as read from the
+     * database; any other model, or a record not saved yet, is not compared.
+     *
+     * @param  \Illuminate\Database\Eloquent\Model  ...$records
+     * @return void
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\DependencyChangedException
+     */
+    public static function assertUnchanged(Model ...$records): void
+    {
+        $isRecord = static fn (Model $record): bool => $record instanceof Role || $record instanceof Permission || $record instanceof Policy;
+        $compared = \array_filter($records, static fn (Model $record): bool => $record->exists && $isRecord($record));
+        $tables   = [];
+
+        foreach ($compared as $record) {
+            $tables[self::tableOf($record)][] = $record;
+        }
+
+        foreach ($tables as $stored) {
+            $keys = \array_map(GrantChanges::key(...), $stored);
+            $rows = $stored[0]->newQueryWithoutScopes()->useWritePdo()->whereKey($keys)->lockForUpdate()->toBase()->get()->keyBy($stored[0]->getKeyName());
+
+            foreach ($stored as $record) {
+                if (!self::holds($rows->get(GrantChanges::key($record)), $record->getRawOriginal())) {
+                    throw DependencyChangedException::rows($record->getTable());
+                }
+            }
+        }
     }
 
     /**
@@ -130,6 +208,19 @@ final class StoredRecords
     }
 
     /**
+     * Return what tells the table the model is stored in from any other: its
+     * class, its connection and its table, since two models of a class may be
+     * read from different ones.
+     *
+     * @param  \Illuminate\Database\Eloquent\Model  $model
+     * @return string
+     */
+    private static function tableOf(Model $model): string
+    {
+        return \serialize([$model::class, $model->getConnection()->getName(), $model->getTable()]);
+    }
+
+    /**
      * Determine whether the model's row is gone, by a locking read on the write
      * connection outside every global scope, so a delete committed since the
      * transaction began is seen.
@@ -140,5 +231,24 @@ final class StoredRecords
     private static function isGone(Model $model): bool
     {
         return $model->newQueryWithoutScopes()->useWritePdo()->whereKey($model->getKey())->sharedLock()->doesntExist();
+    }
+
+    /**
+     * Determine whether the row is there and holds, in every column it shares
+     * with what was read, the value read.
+     *
+     * @param  \stdClass|null  $row
+     * @param  array<string, mixed>  $read
+     * @return bool
+     */
+    private static function holds(?\stdClass $row, array $read): bool
+    {
+        if ($row === null) {
+            return false;
+        }
+
+        $columns = \array_intersect_key((array) $row, $read);
+
+        return \array_filter($columns, static fn (mixed $value, string $column): bool => $read[$column] !== $value, \ARRAY_FILTER_USE_BOTH) === [];
     }
 }

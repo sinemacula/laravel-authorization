@@ -255,6 +255,39 @@ final class DelegatedRacesTest extends TestCase
     }
 
     /**
+     * A tenant moved below the grant's tenant after the decision, with no
+     * report of it here, has the grant tried again, and refused now that the
+     * grantee holds a more senior role in its reach.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testATenantMovedIntoReachUnreportedIsRefusedOnTheRetry(): void
+    {
+        [$parent, $other] = \array_map(self::createTenant(...), ['parent', 'other']);
+
+        $tree = (new StubTenantTree)->put(Reference::of($parent), null)->put(Reference::of($other), null);
+
+        $this->app?->instance(TenantTree::class, $tree);
+
+        $actor = self::actor('admin', [Actions::PERMISSION_GRANT, 'posts:edit']);
+        $user  = self::user('user');
+
+        self::grants()->grantRole($user, Role::query()->create(['name' => 'senior', 'rank' => 0]), tenant: $other);
+
+        $this->actAsTenant($parent);
+
+        $decisions = self::raceWith(Actions::PERMISSION_GRANT, static fn () => $tree->put(Reference::of($other), Reference::of($parent)));
+
+        $refusal = self::refusalOf(static fn (): mixed => self::grants()->syncPermissions($user, ['posts:edit'], actor: $actor, tenant: $parent));
+
+        self::assertSame(DecisionReason::ADMINISTRATION_RANK, $refusal->getReason());
+        self::assertSame([true, false], $decisions->getArrayCopy());
+        self::assertFalse(self::holds($user, 'posts:edit'));
+    }
+
+    /**
      * A concurrent change to something the operation relies on that leaves its
      * authority as it was has the operation tried again and made, once, its
      * change event dispatched once.

@@ -7,6 +7,7 @@ namespace SineMacula\Laravel\Authorization\Administration;
 use Illuminate\Contracts\Database\Query\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\Relation;
+use Illuminate\Support\Collection;
 use SineMacula\Laravel\Authorization\Config\ModelClasses;
 use SineMacula\Laravel\Authorization\Config\SwitchConfigValidator;
 use SineMacula\Laravel\Authorization\Config\TableNames;
@@ -136,8 +137,10 @@ final class RankComparison
                 continue;
             }
 
+            $held = $side->roles()->useWritePdo(); // @phpstan-ignore method.notFound
+
             /** @var iterable<int, \SineMacula\Laravel\Authorization\Models\Role> $roles */
-            $roles = $side->roles()->useWritePdo()->get(); // @phpstan-ignore method.notFound
+            $roles = SharedReads::rows($held->toBase(), static fn (): Collection => $held->get());
 
             foreach ($roles as $role) {
                 $ranks[] = $role->rank;
@@ -161,8 +164,6 @@ final class RankComparison
      * @param  \Illuminate\Database\Eloquent\Model  $target
      * @param  \SineMacula\Laravel\Authorization\Support\GrantScope  $scope
      * @return int|null
-     *
-     * @throws \UnexpectedValueException
      */
     public static function rankAcross(Model $target, GrantScope $scope): ?int
     {
@@ -179,8 +180,6 @@ final class RankComparison
      * @param  array<array-key, \SineMacula\Laravel\Authorization\Support\Reference>  $holders
      * @param  \SineMacula\Laravel\Authorization\Support\GrantScope  $scope
      * @return int|null
-     *
-     * @throws \UnexpectedValueException
      */
     public static function rankAcrossAll(array $holders, GrantScope $scope): ?int
     {
@@ -207,7 +206,9 @@ final class RankComparison
         $rank  = $role->qualifyColumn('rank');
         $ranks = [];
 
-        foreach (GrantReach::of($scope)->constrain(LiveGrants::only($query, $pivot), $pivot)->whereNotNull($rank)->get([$rank]) as $held) {
+        $granted = GrantReach::of($scope)->constrain(LiveGrants::only($query, $pivot), $pivot)->whereNotNull($rank)->select([$rank]);
+
+        foreach (SharedReads::rows($granted->toBase(), static fn (): Collection => $granted->get()) as $held) {
             $ranks[] = $held->rank;
         }
 

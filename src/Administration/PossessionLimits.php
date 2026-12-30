@@ -7,6 +7,7 @@ namespace SineMacula\Laravel\Authorization\Administration;
 use Illuminate\Contracts\Database\Query\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Support\Collection;
 use SineMacula\Laravel\Authorization\Config\ModelClasses;
 use SineMacula\Laravel\Authorization\Config\TableNames;
 use SineMacula\Laravel\Authorization\Database\AuthorizationConnection;
@@ -215,7 +216,8 @@ final class PossessionLimits
 
         /** @var class-string<\SineMacula\Laravel\Authorization\Models\Role> $role */
         $role  = ModelClasses::get('role');
-        $roles = \array_keys(RoleGraph::reach([...self::keys('authorizable_roles', 'role_id', $grantees, $reach), ...self::keys('break_glass', 'role_id', $activated, $reach)]));
+        $given = [...self::keys('authorizable_roles', 'role_id', $grantees, $reach), ...self::keys('break_glass', 'role_id', $activated, $reach)];
+        $roles = \array_keys(SharedReads::once(['reach of roles', $given], static fn (): array => RoleGraph::reach($given)));
         $held  = [...$grantees, ...\array_map(static fn (string $key): Reference => new Reference((new $role)->getMorphClass(), $key), $roles)];
 
         $denied   = static fn (Builder $query, string $table): Builder => TenantColumns::whereDenyOnly($query, $table);
@@ -273,7 +275,7 @@ final class PossessionLimits
         });
 
         /** @var list<string> */
-        return $query->distinct()->pluck($name . '.' . $column)->all();
+        return SharedReads::rows($query->distinct()->select($name . '.' . $column), static fn (): array => $query->pluck($column)->all());
     }
 
     /**
@@ -288,6 +290,10 @@ final class PossessionLimits
      */
     private static function hydrated(array $keys): array
     {
+        if ($keys === []) {
+            return [];
+        }
+
         /** @var class-string<\SineMacula\Laravel\Authorization\Models\Policy> $class */
         $class    = ModelClasses::get('policy');
         $model    = new $class;
@@ -301,7 +307,9 @@ final class PossessionLimits
 
         OperationScope::pins()?->lock(DependencyPhase::HOLDERS, AuthorizationConnection::connection()->table($table)->whereIn('id', $sorted));
 
-        foreach ($class::query()->withoutGlobalScopes()->useWritePdo()->whereKey($keys)->get([$model->getKeyName(), 'name', 'owner_type', 'owner_id', 'document']) as $stored) {
+        $query = $class::query()->withoutGlobalScopes()->useWritePdo()->whereKey($keys)->select([$model->getKeyName(), 'name', 'owner_type', 'owner_id', 'document']);
+
+        foreach (SharedReads::rows($query->toBase(), static fn (): Collection => $query->get()) as $stored) {
             /** @var int|string $key */
             $key = $stored->getKey();
 

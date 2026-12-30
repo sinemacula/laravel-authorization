@@ -51,9 +51,12 @@ themselves are described in [Events](events.md).
 3. **Grants are idempotent.** A grant inserts its row with insert-or-ignore against the table's unique key, then reads
    the row back under a lock when it was already there. Granting what the grantee holds (the same target, grantee and
    scope) with the same expiry changes nothing and is reported as `GrantOutcome::UNCHANGED`; a concurrent
-   duplicate is the same case, so it never surfaces a unique-constraint violation. A role's permissions are attached
-   through the role permission pivot, so guard parity is enforced. Each insert runs in a savepoint of its own, so a
-   constraint that refuses it rolls back the insert alone and the transaction stays usable on PostgreSQL. A held row a
+   duplicate is the same case, so it never surfaces a unique-constraint violation. A role's permissions are refused
+   unless the role's guard and owner allow each. Each insert runs in a savepoint of its own, so a constraint that
+   refuses it rolls back the insert alone and the transaction stays usable on PostgreSQL. A sync reads its targets, and
+   locks, inserts and re-arms its rows, together, so its queries do not grow with the entries it lists; where a
+   constraint refuses the insert, each row is written alone. A sync of a role's permissions writes the
+   rows without the `RolePermission` pivot's model events; the package's own events cover each change. A held row a
    concurrent call removed before it is read back is written afresh, once. A role, permission or policy deleted before
    or while it is granted is refused with `InvalidGrantTargetException` on every driver, as is a role deleted while a
    permission is granted to it, and a grant whose row a concurrent change kept from being written with
