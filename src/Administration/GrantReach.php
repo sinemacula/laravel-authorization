@@ -10,6 +10,7 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
 use SineMacula\Laravel\Authorization\Resolvers\FlatTenantTree;
 use SineMacula\Laravel\Authorization\Support\GrantScope;
+use SineMacula\Laravel\Authorization\Support\OperationScope;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use SineMacula\Laravel\Authorization\Support\TenantChain;
 
@@ -52,12 +53,11 @@ final readonly class GrantReach
     /**
      * Return the reach of a grant in the scope, reading the tenant's ancestors
      * and, for a grant reaching below it, the tenants below it from the bound
-     * tree, once.
+     * tree, once; inside a delegated operation the tenants below are pinned
+     * (see `DependencyPins::pinReach()`).
      *
      * @param  \SineMacula\Laravel\Authorization\Support\GrantScope  $scope
      * @return self
-     *
-     * @throws \UnexpectedValueException
      */
     public static function of(GrantScope $scope): self
     {
@@ -67,17 +67,31 @@ final readonly class GrantReach
             return new self(null);
         }
 
-        $tree    = TenantChain::tree();
-        $reached = [...TenantChain::of($tenant, $tree)->tenants, ...($scope->includeSubtree ? self::below($tenant, $tree) : [])];
-        $tenants = [];
-
-        foreach ($reached as $reference) {
-            $type = $reference->type;
-
-            $tenants[$type] = [$type, [...($tenants[$type][1] ?? []), $reference->id]];
+        if (!$scope->includeSubtree) {
+            return self::read($tenant, false);
         }
 
-        return new self($tenants);
+        return SharedReads::once(['reach of grant', $tenant->type, $tenant->id], static function () use ($tenant): self {
+            $reach = self::below($tenant);
+
+            OperationScope::pins()?->pinReach($tenant, $reach);
+
+            return $reach;
+        });
+    }
+
+    /**
+     * Return the reach of a grant in the tenant that reaches below it, read
+     * from the bound tree.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Support\Reference  $tenant
+     * @return self
+     *
+     * @throws \UnexpectedValueException
+     */
+    public static function below(Reference $tenant): self
+    {
+        return self::read($tenant, true);
     }
 
     /**
@@ -121,6 +135,33 @@ final readonly class GrantReach
     }
 
     /**
+     * Return the reach of the tenant, its ancestors and, when asked, the
+     * tenants below it, as the bound tree gives them, in order of their keys.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Support\Reference  $tenant
+     * @param  bool  $includeSubtree
+     * @return self
+     *
+     * @throws \UnexpectedValueException
+     */
+    private static function read(Reference $tenant, bool $includeSubtree): self
+    {
+        $tree    = TenantChain::tree();
+        $reached = [...TenantChain::of($tenant, $tree)->tenants, ...($includeSubtree ? self::subtree($tenant, $tree) : [])];
+        $tenants = [];
+
+        \usort($reached, static fn (Reference $left, Reference $right): int => \strcmp($left->type, $right->type) ?: \strcmp($left->id, $right->id));
+
+        foreach ($reached as $reference) {
+            $type = $reference->type;
+
+            $tenants[$type] = [$type, [...($tenants[$type][1] ?? []), $reference->id]];
+        }
+
+        return new self($tenants);
+    }
+
+    /**
      * Return the tenants below the tenant, as the tree's subtree query selects
      * them, the tenant itself among them when the query selects it; for a flat
      * tree, none, without a query, since the tenant's chain already holds the
@@ -133,7 +174,7 @@ final readonly class GrantReach
      *
      * @throws \UnexpectedValueException
      */
-    private static function below(Reference $tenant, TenantTree $tree): array
+    private static function subtree(Reference $tenant, TenantTree $tree): array
     {
         if ($tree instanceof FlatTenantTree) {
             return [];

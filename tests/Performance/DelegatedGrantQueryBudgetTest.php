@@ -42,6 +42,20 @@ final class DelegatedGrantQueryBudgetTest extends TestCase
     private const int UNRELATED = 30;
 
     /**
+     * Freeze time, since what is live is read as of now, so no call reads more
+     * for running across a second.
+     *
+     * @return void
+     */
+    #[\Override]
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->freezeTime();
+    }
+
+    /**
      * A delegated grant in a tenant, platform-wide, and a sync's additions,
      * each run as many queries with thirty unrelated resource policies and
      * guardrails as with none.

@@ -89,7 +89,7 @@ final class GrantChanges
             $scope     = $plan->scopeOf($id);
             $changes[] = \in_array($id, $kept, true)
                 ? OperationResource::unchanged($kind->grantAction(), $grantee, $model, $scope)
-                : OperationResource::grant($kind->grantAction(), $grantee, $model, $scope, self::expiryOf($live, $id, $expiresAt));
+                : OperationResource::grant($kind->grantAction(), $grantee, $model, $scope, self::expiryOf($live, $id, $expiresAt), \array_key_exists($id, $live));
         }
 
         foreach ($kind->find(\array_map(\strval(...), \array_keys($revoked))) as $model) {

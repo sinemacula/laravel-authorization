@@ -9,10 +9,9 @@ use Illuminate\Database\Query\Builder;
 use SineMacula\Laravel\Authorization\Cache\ResolutionCache;
 use SineMacula\Laravel\Authorization\Enums\DependencyPhase;
 use SineMacula\Laravel\Authorization\Exceptions\DependencyChangedException;
-use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Policy;
-use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Scopes\TenantScope;
+use SineMacula\Laravel\Authorization\Services\Support\StoredRecords;
 use SineMacula\Laravel\Authorization\Support\Operation;
 use SineMacula\Laravel\Authorization\Support\OperationScope;
 use SineMacula\Laravel\Authorization\Support\Reference;
@@ -70,6 +69,9 @@ use SineMacula\Laravel\Authorization\Support\TenantChain;
  */
 final class DependencyPins
 {
+    /** @var \SineMacula\Laravel\Authorization\Administration\SharedReads What the decisions read alike. */
+    public readonly SharedReads $shared;
+
     /** @var \SineMacula\Laravel\Authorization\Enums\DependencyPhase The latest part locked so far. */
     private DependencyPhase $phase = DependencyPhase::ACTOR;
 
@@ -79,8 +81,8 @@ final class DependencyPins
     /** @var array<string, array{\Illuminate\Database\Query\Builder, string, list<array<string, mixed>>}> Each set of rows pinned, by its query, with the digest and the rows read under the lock. */
     private array $rows = [];
 
-    /** @var array<string, array{\SineMacula\Laravel\Authorization\Support\Reference, string}> Each tenant whose chain is pinned, by its key, with the chain as read. */
-    private array $chains = [];
+    /** @var array<string, array{\Closure(): mixed, string}> Each part of the tenant tree pinned, a tenant's chain or the tenants below it, by its key, with how it is read and what was read. */
+    private array $tree = [];
 
     /** @var bool Whether the tenant tree was reported changed since the first decision. */
     private bool $isTreeChanged = false;
@@ -94,7 +96,9 @@ final class DependencyPins
 
         /** The delegated operation whose decisions are pinned. */
         private readonly Operation $operation,
-    ) {}
+    ) {
+        $this->shared = new SharedReads;
+    }
 
     /**
      * Lock the actor's authority, once: its principal's and identity's grant
@@ -132,7 +136,7 @@ final class DependencyPins
      * rows of each grantee and what they hold, or, for a role, its chain and
      * what it carries, before the service reads them; a role, permission or
      * policy given as a model is then compared with its row as locked (see
-     * `assertStored()`).
+     * `StoredRecords::assertUnchanged()`).
      *
      * @param  \Illuminate\Database\Eloquent\Model|\SineMacula\Laravel\Authorization\Support\Reference  ...$grantees
      * @return void
@@ -154,16 +158,15 @@ final class DependencyPins
 
         $rows->lock();
 
-        foreach ($grantees as $grantee) {
-            self::assertStored($grantee instanceof Model ? $grantee : null);
-        }
+        StoredRecords::assertUnchanged(...\array_filter($grantees, static fn (Model|Reference $grantee): bool => $grantee instanceof Model));
     }
 
     /**
      * Lock the actor's authority, when it is not locked yet, then what the
      * changes change (see `AuthorityRows::change()`), and compare each role,
      * permission or policy a change hands out, takes away or redefines, as the
-     * service read it, with its row as locked (see `assertStored()`).
+     * service read it, with its row as locked (see
+     * `StoredRecords::assertUnchanged()`).
      *
      * @param  \SineMacula\Laravel\Authorization\Administration\OperationResource  ...$changes
      * @return void
@@ -183,10 +186,9 @@ final class DependencyPins
 
         $rows->lock();
 
-        foreach ($changes as $change) {
-            self::assertStored($change->change?->target);
-            self::assertStored($change->definition?->record);
-        }
+        $records = \array_map(static fn (OperationResource $change): array => [$change->change?->target, $change->definition?->record], $changes);
+
+        StoredRecords::assertUnchanged(...\array_filter(\array_merge(...\array_values($records))));
     }
 
     /**
@@ -337,7 +339,7 @@ final class DependencyPins
         foreach (\array_filter($tenants) as $tenant) {
             $chain = self::chainOf($tenant);
 
-            $this->chains[\serialize([$tenant->type, $tenant->id])] ??= [$tenant, \serialize($chain)];
+            $this->tree[\serialize(['chain', $tenant->type, $tenant->id])] ??= [static fn (): array => self::chainOf($tenant), \serialize($chain)];
 
             $chained = [...$chained, ...$chain];
         }
@@ -367,9 +369,22 @@ final class DependencyPins
     }
 
     /**
+     * Pin the tenants below the tenant, as a decision read them, so one moved
+     * in or out of its subtree meanwhile is noticed before the write.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Support\Reference  $tenant
+     * @param  \SineMacula\Laravel\Authorization\Administration\GrantReach  $reach
+     * @return void
+     */
+    public function pinReach(Reference $tenant, GrantReach $reach): void
+    {
+        $this->tree[\serialize(['below', $tenant->type, $tenant->id])] ??= [static fn (): GrantReach => GrantReach::below($tenant), \serialize($reach)];
+    }
+
+    /**
      * Throw when anything the decisions read has changed since it was pinned:
-     * the tree reported moved, a tenant's chain, or a set of rows read as the
-     * decision reads it or under the lock.
+     * the tree reported moved, a tenant's chain or the tenants below it, or a
+     * set of rows read as the decision reads it or under the lock.
      *
      * @return void
      *
@@ -381,8 +396,8 @@ final class DependencyPins
             throw DependencyChangedException::tree();
         }
 
-        foreach ($this->chains as [$tenant, $chain]) {
-            if (\serialize(self::chainOf($tenant)) !== $chain) {
+        foreach ($this->tree as [$read, $pinned]) {
+            if (\serialize($read()) !== $pinned) {
                 throw DependencyChangedException::tree();
             }
         }
@@ -390,40 +405,6 @@ final class DependencyPins
         foreach ($this->rows as [$query, $digest]) {
             if (self::isChanged($query, $digest)) {
                 throw DependencyChangedException::rows(\is_string($query->from) ? $query->from : $query->toSql());
-            }
-        }
-    }
-
-    /**
-     * Throw when the role, permission or policy, as the service read it, is no
-     * longer its row as stored, read again under the lock: a rank, a document,
-     * a guard or an owner changed, or the row is gone, between the service's
-     * read and the lock, so the operation is tried again rather than decided on
-     * what the row no longer holds. Every column the record and the row both
-     * hold is compared, as read from the database; any other model, or a record
-     * not saved yet, is not compared.
-     *
-     * @param  \Illuminate\Database\Eloquent\Model|null  $record
-     * @return void
-     *
-     * @throws \SineMacula\Laravel\Authorization\Exceptions\DependencyChangedException
-     */
-    private static function assertStored(?Model $record): void
-    {
-        if (!($record instanceof Role || $record instanceof Permission || $record instanceof Policy) || !$record->exists) {
-            return;
-        }
-
-        $row  = $record->newQueryWithoutScopes()->useWritePdo()->whereKey($record->getKey())->lockForUpdate()->toBase()->first();
-        $read = $record->getRawOriginal();
-
-        if ($row === null) {
-            throw DependencyChangedException::rows($record->getTable());
-        }
-
-        foreach ((array) $row as $column => $value) {
-            if (\array_key_exists($column, $read) && $read[$column] !== $value) {
-                throw DependencyChangedException::rows($record->getTable());
             }
         }
     }

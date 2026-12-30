@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
@@ -100,6 +101,54 @@ final class GuardScopedLookupTest extends TestCase
 
         self::assertSame([$owned->id, $platform->id], $keys(GuardScopedLookup::allForGuard(Role::class, 'editor', 'web', new Reference($tenantA->getMorphClass(), 'tenant-a'))));
         self::assertCount(2, GuardScopedLookup::allForGuard(Role::class, 'editor', 'web'));
+    }
+
+    /**
+     * Several names are read in one query, each answered by the rows it is
+     * answered by alone, in the same order; a name no row answers is left out.
+     *
+     * @return void
+     */
+    public function testSeveralNamesAreReadTogether(): void
+    {
+        $tenant = self::createTenant('tenant-a');
+
+        foreach (['editor', 'viewer', '123'] as $name) {
+            Role::query()->create(['name' => $name]);
+            Role::query()->create(['name' => $name, 'guard' => 'web']);
+            Role::query()->create(['name' => $name, 'guard' => 'web'] + self::ownedBy($tenant));
+        }
+
+        Role::query()->create(['name' => 'editor', 'guard' => 'api']);
+
+        $scope = new Reference($tenant->getMorphClass(), 'tenant-a');
+        $keys  = static fn (array $models): array => \array_map(static fn (Model $model): mixed => $model->getKey(), $models);
+        $alone = static fn (string $name): array => $keys(GuardScopedLookup::allForGuard(Role::class, $name, 'web', $scope));
+
+        DB::enableQueryLog();
+
+        $found = GuardScopedLookup::eachForGuard(Role::class, ['viewer', '123', 'editor'], 'web', $scope);
+
+        self::assertCount(1, DB::getQueryLog());
+        self::assertEquals(['viewer' => $alone('viewer'), 123 => $alone('123'), 'editor' => $alone('editor')], \array_map($keys, $found));
+        self::assertCount(3, $found['editor']);
+
+        DB::flushQueryLog();
+
+        self::assertSame(['editor' => $alone('editor')], \array_map($keys, GuardScopedLookup::eachForGuard(Role::class, ['editor', 'ghost'], 'web', $scope)));
+    }
+
+    /**
+     * Nothing is returned for names apart only in case, which a database may
+     * hold alike, so each is asked alone.
+     *
+     * @return void
+     */
+    public function testNamesApartOnlyInCaseAreLeftToBeAskedAlone(): void
+    {
+        Role::query()->create(['name' => 'editor', 'guard' => 'web']);
+
+        self::assertSame([], GuardScopedLookup::eachForGuard(Role::class, ['editor', 'Editor'], 'web', new TenantChain));
     }
 
     /**

@@ -37,6 +37,20 @@ use Tests\TestCase;
 final class AdministrationImpactQueryBudgetTest extends TestCase
 {
     /**
+     * Freeze time, since what is live is read as of now, so no call reads more
+     * for running across a second.
+     *
+     * @return void
+     */
+    #[\Override]
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->freezeTime();
+    }
+
+    /**
      * Each change reads as much with thirty holders, some through a role below
      * the role changed, as with three.
      *

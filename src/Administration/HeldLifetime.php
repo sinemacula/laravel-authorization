@@ -7,6 +7,7 @@ namespace SineMacula\Laravel\Authorization\Administration;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphToMany;
+use Illuminate\Support\Collection;
 use SineMacula\Laravel\Authorization\Config\ModelClasses;
 use SineMacula\Laravel\Authorization\Config\SwitchConfigValidator;
 use SineMacula\Laravel\Authorization\Config\TableNames;
@@ -275,7 +276,9 @@ final class HeldLifetime
 
         $columns = [$pivot . '.role_id as role_id', $model->qualifyColumn('name'), $pivot . '.expires_at as expires_at'];
 
-        foreach (LiveGrants::only($query, $pivot)->toBase()->get($columns) as $row) {
+        $live = LiveGrants::only($query, $pivot)->toBase()->select($columns);
+
+        foreach (SharedReads::rows($live, static fn (): Collection => $live->get()) as $row) {
             /** @var array{role_id: string, name: string, expires_at: string|null} $read */
             $read  = (array) $row;
             $until = UtcDateTime::toUtc($read['expires_at'])?->getTimestamp() ?? \PHP_INT_MAX;
@@ -338,7 +341,7 @@ final class HeldLifetime
     private static function held(MorphToMany $grants): EloquentCollection
     {
         /** @var \Illuminate\Database\Eloquent\Collection<int, \Illuminate\Database\Eloquent\Model> */
-        return $grants->useWritePdo()->get(); // @phpstan-ignore method.notFound
+        return SharedReads::rows($grants->useWritePdo()->toBase(), static fn (): EloquentCollection => $grants->get()); // @phpstan-ignore method.notFound
     }
 
     /**

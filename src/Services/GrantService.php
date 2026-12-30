@@ -26,6 +26,7 @@ use SineMacula\Laravel\Authorization\Services\Support\GrantChanges;
 use SineMacula\Laravel\Authorization\Services\Support\GrantScopes;
 use SineMacula\Laravel\Authorization\Services\Support\StoredRecords;
 use SineMacula\Laravel\Authorization\Services\Support\SyncPlan;
+use SineMacula\Laravel\Authorization\Services\Support\SyncTargets;
 use SineMacula\Laravel\Authorization\Services\Support\SystemRoleGuard;
 use SineMacula\Laravel\Authorization\Support\DeclaredPermissions;
 use SineMacula\Laravel\Authorization\Support\GrantLimits;
@@ -998,11 +999,7 @@ final class GrantService
         $keep   = [];
         $listed = [];
 
-        foreach ($targets as $index => $target) {
-            $models = \is_string($target)
-                ? $kind->heldOrFirst($target, GrantChanges::guard($grantee), $held, $scope)
-                : [StoredRecords::forActor($kind, $kind->assertTarget($target), $actor)];
-
+        foreach (SyncTargets::resolve($kind, $targets, GrantChanges::guard($grantee), $held, $scope, $actor) as $index => $models) {
             foreach ($models as $model) {
                 if ($model instanceof Permission) {
                     DeclaredPermissions::assertStored($model);

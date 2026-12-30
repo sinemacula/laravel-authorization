@@ -136,6 +136,7 @@ final class GrantScopesTest extends TestCase
         $first   = self::role('first', $tenantA);
         $second  = self::role('second', $tenantA);
 
+        self::assertEquals($tenantA, GrantScopes::commonOwner(GrantTarget::ROLE, null, [$first]));
         self::assertEquals($tenantA, GrantScopes::commonOwner(GrantTarget::ROLE, null, [$first, $second]));
         self::assertNull(GrantScopes::commonOwner(GrantTarget::ROLE, null, [$first, self::role('platform')]));
         self::assertNull(GrantScopes::commonOwner(GrantTarget::ROLE, null, [self::role('platform-2'), $first]));

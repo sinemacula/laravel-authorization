@@ -12,6 +12,7 @@ use SineMacula\Laravel\Authorization\Enums\GrantOutcome;
 use SineMacula\Laravel\Authorization\Exceptions\GuardMismatchException;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Role;
+use SineMacula\Laravel\Authorization\Services\Support\GrantChange;
 use SineMacula\Laravel\Authorization\Services\Support\RolePermissionTable;
 use Tests\Concerns\RecordsRowLocks;
 use Tests\TestCase;
@@ -136,6 +137,157 @@ final class RolePermissionTableTest extends TestCase
             [$role->id, $sibling->id, null],
             [$other->id, $permission->id, null],
         ], self::rows());
+    }
+
+    /**
+     * Several permissions are re-armed together, each as it would be alone: the
+     * live one left as it is, the expired one written with the new expiry, and
+     * the ones not held attached, in as many queries for any number of them.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testSeveralPermissionsAreReArmedTogether(): void
+    {
+        $role  = Role::query()->create(['name' => 'editor']);
+        $table = new RolePermissionTable($role);
+        $ids   = \array_map(static fn (string $name): string => Permission::query()->create(['name' => $name])->id, ['live', 'expired', 'new', 'newer', 'newest']);
+
+        $table->grant($ids[0], null);
+        $table->grant($ids[1], Carbon::parse('2000-01-01 00:00:00'));
+
+        $role->load('permissions');
+
+        DB::enableQueryLog();
+
+        $changes = $table->rearmEach($ids, [$ids[0], $ids[1]], Carbon::parse('2099-01-01 12:00:00'), Carbon::now());
+
+        self::assertCount(4, DB::getQueryLog());
+        self::assertFalse($role->relationLoaded('permissions'));
+        self::assertSame($ids, \array_keys($changes));
+        self::assertSame(
+            [GrantOutcome::UNCHANGED, GrantOutcome::REARMED, GrantOutcome::GRANTED, GrantOutcome::GRANTED, GrantOutcome::GRANTED],
+            \array_map(static fn (?GrantChange $change): ?GrantOutcome => $change?->outcome, \array_values($changes)),
+        );
+        self::assertSame('2000-01-01 00:00:00', $changes[$ids[1]]?->previousExpiresAt?->format('Y-m-d H:i:s'));
+        self::assertEqualsCanonicalizing(
+            [[$role->id, $ids[0], null], ...\array_map(static fn (string $id): array => [$role->id, $id, '2099-01-01 12:00:00'], \array_slice($ids, 1))],
+            self::rows(),
+        );
+    }
+
+    /**
+     * Permissions stored together keep guard parity: one under another guard
+     * refuses them all.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testPermissionsStoredTogetherKeepGuardParity(): void
+    {
+        $role = Role::query()->create(['name' => 'editor', 'guard' => 'web']);
+        $web  = Permission::query()->create(['name' => 'posts:read', 'guard' => 'web']);
+        $api  = Permission::query()->create(['name' => 'posts:edit', 'guard' => 'api']);
+
+        try {
+            (new RolePermissionTable($role))->rearmEach([$web->id, $api->id], [], null, Carbon::now());
+            self::fail('A permission under another guard was attached.');
+        } catch (GuardMismatchException) {
+            self::assertSame([], self::rows());
+        }
+    }
+
+    /**
+     * The first permission in the list that cannot be attached is the one
+     * reported: one that is gone ends the call before a later one breaks guard
+     * parity, and the ones before it are attached.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testTheFirstPermissionThatCannotBeAttachedIsReported(): void
+    {
+        $role = Role::query()->create(['name' => 'editor', 'guard' => 'web']);
+        $kept = Permission::query()->create(['name' => 'posts:read']);
+        $gone = Permission::query()->create(['name' => 'posts:edit']);
+        $api  = Permission::query()->create(['name' => 'posts:edit', 'guard' => 'api']);
+
+        DB::table('permissions')->where('id', $gone->id)->delete();
+
+        $changes = (new RolePermissionTable($role))->rearmEach([$kept->id, $gone->id, $api->id], [], null, Carbon::now());
+
+        self::assertSame([$kept->id, $gone->id], \array_keys($changes));
+        self::assertSame(GrantOutcome::GRANTED, $changes[$kept->id]?->outcome);
+        self::assertNull($changes[$gone->id]);
+        self::assertSame([[$role->id, $kept->id, null]], self::rows());
+    }
+
+    /**
+     * A permission read as carried but deleted meanwhile is reported before a
+     * later one that breaks guard parity.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testACarriedPermissionDeletedMeanwhileIsReportedFirst(): void
+    {
+        $role = Role::query()->create(['name' => 'editor', 'guard' => 'web']);
+        $gone = Permission::query()->create(['name' => 'posts:edit']);
+        $api  = Permission::query()->create(['name' => 'posts:edit', 'guard' => 'api']);
+
+        DB::table('permissions')->where('id', $gone->id)->delete();
+
+        self::assertSame([$gone->id => null], (new RolePermissionTable($role))->rearmEach([$gone->id, $api->id], [$gone->id], null, Carbon::now()));
+    }
+
+    /**
+     * Revoking detaches exactly the permissions given from this role, and
+     * nothing, without a query, given none.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testRevokingDetachesOnlyThePermissionsGiven(): void
+    {
+        $role   = Role::query()->create(['name' => 'editor']);
+        $other  = Role::query()->create(['name' => 'author']);
+        $first  = Permission::query()->create(['name' => 'posts:read']);
+        $second = Permission::query()->create(['name' => 'posts:edit']);
+        $table  = new RolePermissionTable($role);
+
+        $table->rearmEach([$first->id, $second->id], [], null, Carbon::now());
+        (new RolePermissionTable($other))->grant($first->id, null);
+
+        DB::enableQueryLog();
+
+        $table->revoke([]);
+
+        self::assertSame([], DB::getQueryLog());
+
+        $table->revoke([$first->id]);
+
+        self::assertEqualsCanonicalizing([[$role->id, $second->id, null], [$other->id, $first->id, null]], self::rows());
+    }
+
+    /**
+     * Revoking nothing runs no query.
+     *
+     * @return void
+     */
+    public function testRevokingNothingRunsNoQuery(): void
+    {
+        $table = new RolePermissionTable(Role::query()->create(['name' => 'editor']));
+
+        DB::enableQueryLog();
+
+        $table->revoke([]);
+
+        self::assertSame([], DB::getQueryLog());
     }
 
     /**

@@ -30,6 +30,7 @@ use SineMacula\Laravel\Authorization\Services\Support\RolePermissionEvents;
 use SineMacula\Laravel\Authorization\Services\Support\RolePermissionTable;
 use SineMacula\Laravel\Authorization\Services\Support\RoleVersions;
 use SineMacula\Laravel\Authorization\Services\Support\StoredRecords;
+use SineMacula\Laravel\Authorization\Services\Support\SyncTargets;
 use SineMacula\Laravel\Authorization\Support\DeclaredPermissions;
 use SineMacula\Laravel\Authorization\Support\GrantScope;
 use SineMacula\Laravel\Authorization\Support\GuardScopedLookup;
@@ -512,10 +513,12 @@ final class RoleService
             RoleVersions::lock($model, $expectedVersion);
 
             $model->unsetRelation('permissions');
-            $model->permissions()->detach($revoked);
+            $table->revoke($revoked);
+
+            $changes = $table->rearmEach(\array_map(static fn (Permission $target): string => $target->id, \array_values($desired)), $held, $expiresAt, $now);
 
             foreach ($desired as $target) {
-                $change = StoredRecords::written($table->rearm($target->id, $expiresAt, $now), 'permission', $target, $model);
+                $change = StoredRecords::written($changes[$target->id], 'permission', $target, $model);
                 $events = [...$events, ...RolePermissionEvents::granted($operation, $model, $target, $change, $expiresAt)];
 
                 // A permission decided as carried live is never written back:
@@ -636,12 +639,8 @@ final class RoleService
     {
         $desired = [];
 
-        foreach ($permissions as $permission) {
-            /** @var list<\SineMacula\Laravel\Authorization\Models\Permission> $targets */
-            $targets = \is_string($permission)
-                ? GrantTarget::PERMISSION->heldOrFirst($permission, $role->guard, $held, Reference::tenantOf($role) ?? new TenantChain)
-                : [self::permissionFor($role, $permission, $actor)];
-
+        /** @var list<\SineMacula\Laravel\Authorization\Models\Permission> $targets */
+        foreach (SyncTargets::resolve(GrantTarget::PERMISSION, $permissions, $role->guard, $held, Reference::tenantOf($role) ?? new TenantChain, $actor) as $targets) {
             foreach ($targets as $target) {
                 DeclaredPermissions::assertStored($target);
 
