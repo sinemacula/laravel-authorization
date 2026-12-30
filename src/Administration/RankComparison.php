@@ -15,6 +15,7 @@ use SineMacula\Laravel\Authorization\Contracts\SupportsRoles;
 use SineMacula\Laravel\Authorization\Database\BreakGlassActivations;
 use SineMacula\Laravel\Authorization\Database\GrantApplications;
 use SineMacula\Laravel\Authorization\Database\LiveGrants;
+use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Subject;
 use SineMacula\Laravel\Authorization\Support\AuthorizationScope;
 use SineMacula\Laravel\Authorization\Support\GrantScope;
@@ -60,6 +61,9 @@ use SineMacula\Laravel\Authorization\Support\SubjectGrants;
  */
 final class RankComparison
 {
+    /** @var list<string> The columns that tell role grants apart, an activation's from a grant's among them. */
+    private const array GRANT = ['authorizable_type', 'authorizable_id', 'role_id', 'tenant_type', 'tenant_id', 'application', BreakGlassActivations::ACTIVATION];
+
     /**
      * Determine whether rank lets the actor act on the target, in the scope, or
      * the current one when none is given, once the target also holds a role of
@@ -159,15 +163,17 @@ final class RankComparison
      * connection: its grants of every application for a grant to every
      * application, else of that application and of every application; held
      * platform-wide, or in a tenant of the reach (see `GrantReach`), every
-     * tenant for a platform-wide grant.
+     * tenant for a platform-wide grant. The role grants given as revoked are
+     * left out, never an activation.
      *
      * @param  \Illuminate\Database\Eloquent\Model  $target
      * @param  \SineMacula\Laravel\Authorization\Support\GrantScope  $scope
+     * @param  \SineMacula\Laravel\Authorization\Administration\RevokedGrants|null  $revoked
      * @return int|null
      */
-    public static function rankAcross(Model $target, GrantScope $scope): ?int
+    public static function rankAcross(Model $target, GrantScope $scope, ?RevokedGrants $revoked = null): ?int
     {
-        return self::rankAcrossAll([Reference::of($target)], $scope);
+        return self::mostSenior([Reference::of($target)], $scope, $revoked);
     }
 
     /**
@@ -183,36 +189,7 @@ final class RankComparison
      */
     public static function rankAcrossAll(array $holders, GrantScope $scope): ?int
     {
-        if ($holders === []) {
-            return null;
-        }
-
-        /** @var class-string<\SineMacula\Laravel\Authorization\Models\Role> $class */
-        $class = ModelClasses::get('role');
-
-        $pivot = TableNames::get('authorizable_roles');
-        $role  = new $class;
-        $query = $class::query()->withoutGlobalScopes()->useWritePdo()->joinSub(BreakGlassActivations::roleGrants(), $pivot, $pivot . '.role_id', '=', $role->getQualifiedKeyName())
-            ->where(static function (Builder $query) use ($pivot, $holders): void {
-                foreach (self::byType($holders) as $type => $ids) {
-                    $query->orWhere(static fn (Builder $held): Builder => $held->where($pivot . '.authorizable_type', $type)->whereIn($pivot . '.authorizable_id', $ids));
-                }
-            });
-
-        if ($scope->application !== null) {
-            GrantApplications::only($query, $pivot, $scope->application);
-        }
-
-        $rank  = $role->qualifyColumn('rank');
-        $ranks = [];
-
-        $granted = GrantReach::of($scope)->constrain(LiveGrants::only($query, $pivot), $pivot)->whereNotNull($rank)->select([$rank]);
-
-        foreach (SharedReads::rows($granted->toBase(), static fn (): Collection => $granted->get()) as $held) {
-            $ranks[] = $held->rank;
-        }
-
-        return $ranks === [] ? null : \min($ranks);
+        return $holders === [] ? null : self::mostSenior($holders, $scope, null);
     }
 
     /**
@@ -244,6 +221,78 @@ final class RankComparison
         $class = Relation::getMorphedModel($type) ?? $type;
 
         return \is_subclass_of($class, Model::class) && self::isComparable(new $class);
+    }
+
+    /**
+     * Return the most senior rank among the roles any of the holders holds live
+     * anywhere the grant scope reaches, but by the grants revoked, or null when
+     * none holds a ranked role there otherwise, in one query on the write
+     * connection.
+     *
+     * @param  non-empty-array<array-key, \SineMacula\Laravel\Authorization\Support\Reference>  $holders
+     * @param  \SineMacula\Laravel\Authorization\Support\GrantScope  $scope
+     * @param  \SineMacula\Laravel\Authorization\Administration\RevokedGrants|null  $revoked
+     * @return int|null
+     */
+    private static function mostSenior(array $holders, GrantScope $scope, ?RevokedGrants $revoked): ?int
+    {
+        /** @var class-string<\SineMacula\Laravel\Authorization\Models\Role> $class */
+        $class = ModelClasses::get('role');
+
+        $pivot = TableNames::get('authorizable_roles');
+        $role  = new $class;
+        $query = $class::query()->withoutGlobalScopes()->useWritePdo()->joinSub(BreakGlassActivations::roleGrants(), $pivot, $pivot . '.role_id', '=', $role->getQualifiedKeyName())
+            ->where(static function (Builder $query) use ($pivot, $holders): void {
+                foreach (self::byType($holders) as $type => $ids) {
+                    $query->orWhere(static fn (Builder $held): Builder => $held->where($pivot . '.authorizable_type', $type)->whereIn($pivot . '.authorizable_id', $ids));
+                }
+            });
+
+        if ($scope->application !== null) {
+            GrantApplications::only($query, $pivot, $scope->application);
+        }
+
+        $rank    = $role->qualifyColumn('rank');
+        $ranks   = [];
+        $columns = \array_map(static fn (string $column): string => "{$pivot}.{$column} as held_{$column}", self::GRANT);
+
+        $granted = GrantReach::of($scope)->constrain(LiveGrants::only($query, $pivot), $pivot)->whereNotNull($rank)->select([$rank, ...$columns]);
+
+        foreach (SharedReads::rows($granted->toBase(), static fn (): Collection => $granted->get()) as $held) {
+            if ($revoked !== null && self::isRevoked($held, $revoked)) {
+                continue;
+            }
+
+            $ranks[] = $held->rank;
+        }
+
+        return $ranks === [] ? null : \min($ranks);
+    }
+
+    /**
+     * Determine whether the grant the role was read by is one of those revoked,
+     * as stored: compared here, not in SQL, where a collation may match more
+     * than the same bytes. An activation never is.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Models\Role  $held
+     * @param  \SineMacula\Laravel\Authorization\Administration\RevokedGrants  $revoked
+     * @return bool
+     */
+    private static function isRevoked(Role $held, RevokedGrants $revoked): bool
+    {
+        /** @var array{string, int|string, int|string, string|null, int|string|null, string|null, string|null} $grant */
+        $grant = \array_map(static fn (string $column): mixed => $held->getRawOriginal("held_{$column}"), self::GRANT);
+
+        [$type, $id, $role, $tenantType, $tenantId, $application, $activation] = $grant;
+
+        // A row naming half a tenant holds in no scope.
+        if ($activation !== null || ($tenantType === null) !== ($tenantId === null)) {
+            return false;
+        }
+
+        $tenant = $tenantType === null ? null : new Reference($tenantType, (string) $tenantId);
+
+        return $revoked->includes(new Reference($type, (string) $id), (string) $role, new GrantScope($tenant, $application));
     }
 
     /**

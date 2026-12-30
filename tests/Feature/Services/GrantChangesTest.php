@@ -102,6 +102,10 @@ final class GrantChangesTest extends TestCase
         ], \array_map(self::summary(...), $changes));
         self::assertFalse($changes[3]->attributes()['subtree']);
 
+        $withoutDropped = static fn (OperationResource $change): bool => $change->change?->revoked?->includes($reference, $dropped->id, $scope) ?? false;
+
+        self::assertSame([true, true, true, false], \array_map($withoutDropped, $changes));
+
         $none = GrantChanges::ofSync(new SyncPlan(GrantTarget::ROLE, $scope, $table, []), $reference, [], [], null);
 
         self::assertSame([[PackagePermissions::ROLE_REVOKE, null, true, true]], \array_map(self::summary(...), $none));

@@ -187,8 +187,13 @@ the same decision, weighs the operation's constraints, in this order, and can on
   counts, its roles held platform-wide, in the grant's tenant and its ancestors, in every tenant below for a grant that
   reaches below, in every tenant for a platform-wide grant, and in any application for a grant to every application, a
   role held through a live break-glass activation included. Expired grants never count. A role grant is also weighed
-  against the rank the role would give the grantee, so it never leaves the grantee equal to or senior to the actor. An
-  unranked grantee is the most junior, an unranked actor acts on no one, two unranked sides are equal and refused, and
+  against the rank the role would give the grantee, so it never leaves the grantee equal to or senior to the actor. A
+  sync of roles weighs the ones it grants without the grants it revokes itself, so it can swap a peer's role for a
+  junior one in one call; the actor must still be allowed every revocation and every grant, or nothing is written.
+  A screen that checks the junior role's grant alone is still refused, since it says nothing of the revocation. Whatever
+  else the grantee holds in the reach still counts: a role kept, one held in another tenant or application, or one held
+  by a break-glass activation. An unranked grantee is the most junior, an unranked actor acts on no one, two unranked
+  sides are equal and refused, and
   with `authorization.rank.enabled` off rank is no constraint. Equal rank passes for one case only: a grant or
   revocation of a platform role listed under `authorization.rank.peer_managed_roles` by its key, or its `name` and `guard`,
   by an actor that holds that role itself through an ordinary live grant (not a break-glass activation) in the grant's tenant
@@ -351,7 +356,8 @@ the same decision, weighs the operation's constraints, in this order, and can on
 
 A batch (a sync, `revokeAll()`) works out its whole change first and decides every item against the authority the actor
 held before the call, so no item relies on authority an earlier one hands out, and a refusal of any item writes nothing
-and dispatches no change event. Its items are decided kind by kind, then by tenant, application and record, so the
+and dispatches no change event. The one thing weighed on what the call leaves is the grantee's rank, when a sync grants
+it a role (see **Rank** above). Its items are decided kind by kind, then by tenant, application and record, so the
 first refusal, and its reason, never depend on the order the rows were read in.
 
 ```php

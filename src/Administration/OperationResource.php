@@ -111,7 +111,9 @@ final readonly class OperationResource implements AuthorizableResource
      * the scope, until the expiry or forever. It may widen what the grantee may
      * do, so it never only narrows, unless it only shortens or narrows a grant
      * the grantee holds live in the scope (see `Narrowing::isShortening()`),
-     * which is not read when the caller has just read that it holds none.
+     * which is not read when the caller has just read that it holds none. A
+     * sync names the role grants it also revokes, which the grantee's rank is
+     * weighed without.
      *
      * @param  string  $action
      * @param  \Illuminate\Database\Eloquent\Model|\SineMacula\Laravel\Authorization\Support\Reference  $grantee
@@ -119,12 +121,20 @@ final readonly class OperationResource implements AuthorizableResource
      * @param  \SineMacula\Laravel\Authorization\Support\GrantScope  $scope
      * @param  \DateTimeInterface|null  $expiresAt
      * @param  bool  $isHeld
+     * @param  \SineMacula\Laravel\Authorization\Administration\RevokedGrants|null  $revoked
      * @return self
      */
-    public static function grant(string $action, Model|Reference $grantee, Model $target, GrantScope $scope, ?\DateTimeInterface $expiresAt = null, bool $isHeld = true): self
-    {
+    public static function grant(
+        string $action,
+        Model|Reference $grantee,
+        Model $target,
+        GrantScope $scope,
+        ?\DateTimeInterface $expiresAt = null,
+        bool $isHeld = true,
+        ?RevokedGrants $revoked = null,
+    ): self {
         $reference  = Reference::of($grantee);
-        $change     = new OperationChange($reference, $target, $scope, $expiresAt);
+        $change     = new OperationChange($reference, $target, $scope, $expiresAt, revoked: $revoked);
         $attributes = [...self::grantAttributes($reference, $target, $scope), 'expires_at' => $change->expiresAt?->format(\DATE_ATOM)];
 
         return new self($action, $isHeld && Narrowing::isShortening($action, $change), $scope->tenant, $attributes, $change);
@@ -155,18 +165,20 @@ final readonly class OperationResource implements AuthorizableResource
      * target, a call that finds nothing to change, such as a removal of what
      * the grantee does not hold. It writes nothing, so it only narrows, and is
      * decided on its action alone, so an actor that may not take the action is
-     * refused whether or not the grantee holds anything.
+     * refused whether or not the grantee holds anything. A sync names the role
+     * grants it also revokes, as for a grant.
      *
      * @param  string  $action
      * @param  \Illuminate\Database\Eloquent\Model|\SineMacula\Laravel\Authorization\Support\Reference  $grantee
      * @param  \Illuminate\Database\Eloquent\Model|null  $target
      * @param  \SineMacula\Laravel\Authorization\Support\GrantScope  $scope
+     * @param  \SineMacula\Laravel\Authorization\Administration\RevokedGrants|null  $revoked
      * @return self
      */
-    public static function unchanged(string $action, Model|Reference $grantee, ?Model $target, GrantScope $scope): self
+    public static function unchanged(string $action, Model|Reference $grantee, ?Model $target, GrantScope $scope, ?RevokedGrants $revoked = null): self
     {
         $reference = Reference::of($grantee);
-        $change    = new OperationChange($reference, $target, $scope, null, true);
+        $change    = new OperationChange($reference, $target, $scope, null, true, $revoked);
 
         return new self($action, true, $scope->tenant, [...self::grantAttributes($reference, $target, $scope), 'unchanged' => true], $change);
     }
