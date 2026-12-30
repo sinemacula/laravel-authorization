@@ -7,6 +7,7 @@ namespace Tests\Unit\Events\Concerns;
 use PHPUnit\Framework\Attributes\CoversTrait;
 use PHPUnit\Framework\TestCase;
 use SineMacula\Laravel\Authorization\Contracts\AuthorizationMutation;
+use SineMacula\Laravel\Authorization\Enums\OperationCause;
 use SineMacula\Laravel\Authorization\Events\Concerns\DescribesOperation;
 use SineMacula\Laravel\Authorization\Events\Grantee\RoleAssigned;
 use SineMacula\Laravel\Authorization\Events\Guardrail\GuardrailSet;
@@ -60,9 +61,34 @@ final class DescribesOperationTest extends TestCase
 
         self::assertSame($operation->id, $event->operationId());
         self::assertTrue($event->isTrusted());
-        self::assertSame([null, null, null], [$event->actor(), $event->actorIdentity(), $event->impersonator()]);
+        self::assertSame([null, null, null, null], [$event->actor(), $event->actorIdentity(), $event->impersonator(), $event->cause()]);
         self::assertSame($operation->at->getTimestamp(), $event->occurredAt()->getTimestamp());
         self::assertSame('UTC', $event->occurredAt()->getTimezone()->getName());
+    }
+
+    /**
+     * An event of each family reports what its call followed from.
+     *
+     * @return void
+     */
+    public function testReportsTheCause(): void
+    {
+        foreach (self::factories() as $make) {
+            self::assertSame(OperationCause::GRANTEE_DELETED, $make(Operation::begin(cause: OperationCause::GRANTEE_DELETED))->cause());
+        }
+    }
+
+    /**
+     * An event queued before operations had a cause, so unserialized without
+     * one, reports none.
+     *
+     * @return void
+     */
+    public function testAnEventQueuedWithoutACauseReportsNone(): void
+    {
+        $operation = (new \ReflectionClass(Operation::class))->newInstanceWithoutConstructor();
+
+        self::assertNull((new RoleCreated($operation, new Reference('role', '3'), 'editor', null, null, false))->cause());
     }
 
     /**

@@ -7,6 +7,7 @@ namespace SineMacula\Laravel\Authorization\Support;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Str;
 use SineMacula\Laravel\Authorization\Administration\ActingContext;
+use SineMacula\Laravel\Authorization\Enums\OperationCause;
 
 /**
  * One call that changes the package's records, as every event it dispatches
@@ -24,6 +25,10 @@ use SineMacula\Laravel\Authorization\Administration\ActingContext;
  * of the write it allowed share the id. A call made without one is trusted
  * system work: it has no actor, unless a console command names one by reference
  * for the record alone, and nothing was decided for it.
+ *
+ * An operation the package makes because a grantee was deleted says so in its
+ * cause; it stays trusted and names no actor, since the package cannot tell who
+ * meant the deletion.
  *
  * Each management service call is one operation, as is a write made through a
  * model outside the services, which is trusted and names no actor.
@@ -58,6 +63,7 @@ final readonly class Operation
      * @param  list<string>  $actions
      * @param  string|null  $ip
      * @param  string|null  $userAgent
+     * @param  \SineMacula\Laravel\Authorization\Enums\OperationCause|null  $cause
      */
     public function __construct(
 
@@ -87,6 +93,9 @@ final readonly class Operation
 
         /** The user agent the call came from, or null when unknown: personal data, for the grant hook alone. */
         public ?string $userAgent = null,
+
+        /** What the call followed from, or null for a call made in its own right. */
+        public ?OperationCause $cause = null,
     ) {}
 
     /**
@@ -103,21 +112,27 @@ final readonly class Operation
      * @param  list<string>  $actions
      * @param  string|null  $ip
      * @param  string|null  $userAgent
+     * @param  \SineMacula\Laravel\Authorization\Enums\OperationCause|null  $cause
      * @return self
      */
-    public static function begin(ActingContext|Reference|null $actor = null, array $actions = [], ?string $ip = null, ?string $userAgent = null): self
-    {
+    public static function begin(
+        ActingContext|Reference|null $actor = null,
+        array $actions = [],
+        ?string $ip = null,
+        ?string $userAgent = null,
+        ?OperationCause $cause = null,
+    ): self {
         $id      = (string) Str::uuid();
         $at      = CarbonImmutable::now('UTC');
         $actions = \array_values(\array_unique($actions));
 
         if (!$actor instanceof ActingContext) {
-            return new self($id, $actor, $at, true, null, null, $actions, $ip, $userAgent);
+            return new self($id, $actor, $at, true, null, null, $actions, $ip, $userAgent, $cause);
         }
 
         [$ip, $userAgent] = $ip === null && $userAgent === null ? RequestClient::current() : [$ip, $userAgent];
 
-        return new self($id, $actor->principal(), $at, false, $actor->identity(), $actor->impersonator, $actions, $ip, $userAgent);
+        return new self($id, $actor->principal(), $at, false, $actor->identity(), $actor->impersonator, $actions, $ip, $userAgent, $cause);
     }
 
     /**
@@ -133,6 +148,6 @@ final readonly class Operation
             return $this;
         }
 
-        return new self($this->id, $this->actor, $this->at, $this->isTrusted, $this->identity, $this->impersonator, $this->actions);
+        return new self($this->id, $this->actor, $this->at, $this->isTrusted, $this->identity, $this->impersonator, $this->actions, cause: $this->cause);
     }
 }

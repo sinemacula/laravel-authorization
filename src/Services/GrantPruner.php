@@ -36,7 +36,7 @@ use SineMacula\Laravel\Authorization\Support\TenantColumns;
  * operation with no actor, since the sweep is system work. A grant re-armed
  * between the read and the delete is kept. The grants of a grantee that no
  * longer exists, such as one deleted by a raw query rather than through the
- * model, are revoked through `GrantService::revokeOrphaned()`, without the
+ * model, are revoked through `GrantService::revokeDeleted()`, without the
  * removal hooks, so each is reported as revoked. Its permission boundaries are
  * removed first, through `BoundaryService::removeAll()`, each reported as
  * removed and counted apart from the grants: a grantee whose only rows are
@@ -200,7 +200,7 @@ final readonly class GrantPruner
 
         foreach ($orphans as $grantee) {
             $boundaries += $pretend ? self::countBoundaries($grantee) : $this->boundaries->removeAll($grantee);
-            $orphaned   += $pretend ? self::countLiveGrants($grantee) : $this->grants->revokeOrphaned($grantee);
+            $orphaned   += $pretend ? self::countLiveGrants($grantee) : $this->grants->revokeDeleted($grantee, true);
         }
 
         return [$orphaned, $boundaries];

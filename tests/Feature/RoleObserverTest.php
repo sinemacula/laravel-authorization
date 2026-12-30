@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use SineMacula\Laravel\Authorization\Enums\OperationCause;
 use SineMacula\Laravel\Authorization\Events\Grantee\PolicyDetached;
 use SineMacula\Laravel\Authorization\Events\Role\Created as RoleCreated;
 use SineMacula\Laravel\Authorization\Events\Role\Deleted as RoleDeleted;
@@ -603,6 +604,7 @@ final class RoleObserverTest extends TestCase
         );
 
         self::assertCount(2, $detached);
+        Event::assertNotDispatched(PolicyDetached::class, static fn (PolicyDetached $event): bool => $event->cause() !== OperationCause::GRANTEE_DELETED);
         Event::assertNotDispatched(PolicyDetached::class, static fn (PolicyDetached $event): bool => self::refersTo($event->grantee, $other));
 
         self::assertSame(['shared'], Policy::query()->pluck('name')->all());

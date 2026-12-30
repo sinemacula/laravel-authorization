@@ -4109,7 +4109,7 @@ final class GrantServiceTest extends TestCase
             'detachPolicy'     => static fn () => $service->detachPolicy($user, $policy),
             'syncPolicies'     => static fn () => $service->syncPolicies($user, [$policy]),
             'revokeAll'        => static fn () => $service->revokeAll($user),
-            'revokeOrphaned'   => static fn () => $service->revokeOrphaned(Reference::of($user)),
+            'revokeDeleted'    => static fn () => $service->revokeDeleted(Reference::of($user)),
         ]);
     }
 
@@ -4211,7 +4211,7 @@ final class GrantServiceTest extends TestCase
         self::service()->grantRole($user, $kept);
         StubGrantee::query()->whereKey('user-1')->toBase()->delete();
 
-        self::assertSame(1, self::service()->revokeOrphaned(Reference::of($user)));
+        self::assertSame(1, self::service()->revokeDeleted(Reference::of($user), true));
         self::assertCount(4, $hook->removals);
     }
 

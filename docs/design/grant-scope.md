@@ -225,7 +225,7 @@ and the removal hooks beside them, called for the grants a call takes away or na
     written after the check and narrows it throws the same conflict (`RemovalPhase::narrowing()` and `assertWrote()`,
     from the row as the write found it). Not handed: expired
     grants and the expiry sweep, break-glass ends, a deleted role's, permission's or policy's grants, which go by the
-    database's cascade, definition changes, and `GrantService::revokeOrphaned()`, the pruner's revocation of a grantee
+    database's cascade, definition changes, and `GrantService::revokeDeleted()`, the pruner's revocation of a grantee
     that no longer exists. The application's invariant is the application's to serialise: every hook keeping one locks
     the same row of its own, then reads the holders with a locking read, which MySQL needs since the call's earlier
     reads fixed its snapshot.
@@ -315,7 +315,7 @@ it again first; it is still covered, so the role is granted and `RoleAssigned` i
 - `Contracts\GrantRemovalHook`, `Hooks\GrantRemovalHooks`, `Hooks\ListedGrantRemovalHooks`, `Hooks\GrantRemoval`,
   `Hooks\RemovedGrant`, `Hooks\GrantTerms`, `Hooks\RemovalPhase`, `Hooks\HookRunner` and `Enums\HookSeam` -- the
   removal hooks, their call point and what the two seams share; `Services\GrantService::revoke()`, `grant()`, `sync()`,
-  `revokeAll()` and `revokeOrphaned()` -- their placement.
+  `revokeAll()` and `revokeDeleted()` -- their placement.
 
 ## Authoritative Tests
 

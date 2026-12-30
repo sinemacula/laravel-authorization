@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use SineMacula\Laravel\Authorization\Config\ModelClasses;
 use SineMacula\Laravel\Authorization\Config\TableNames;
+use SineMacula\Laravel\Authorization\Enums\OperationCause;
 use SineMacula\Laravel\Authorization\Exceptions\InlinePolicyAttachmentException;
 use SineMacula\Laravel\Authorization\Exceptions\InvalidGrantTargetException;
 use SineMacula\Laravel\Authorization\Exceptions\InvalidPolicyOwnerException;
@@ -222,14 +223,15 @@ final class InlinePolicies
     /**
      * Delete the inline policies the grantee owns, each through the model so
      * its observer reports it and its attachments go with it, as one operation
-     * with no actor, and return how many were deleted.
+     * with no actor, of the cause given, and return how many were deleted.
      *
      * @param  \Illuminate\Database\Eloquent\Model|\SineMacula\Laravel\Authorization\Support\Reference  $owner
+     * @param  \SineMacula\Laravel\Authorization\Enums\OperationCause|null  $cause
      * @return int
      *
      * @throws \Throwable
      */
-    public static function deleteOwnedBy(Model|Reference $owner): int
+    public static function deleteOwnedBy(Model|Reference $owner, ?OperationCause $cause = null): int
     {
         /** @var list<\SineMacula\Laravel\Authorization\Models\Policy> $policies */
         $policies = self::ownedBy(Reference::of($owner))->orderBy('name')->get()->all();
@@ -238,7 +240,7 @@ final class InlinePolicies
             return 0;
         }
 
-        OperationScope::run(Operation::begin(), static function () use ($policies): void {
+        OperationScope::run(Operation::begin(cause: $cause), static function () use ($policies): void {
             foreach ($policies as $policy) {
                 $policy->delete();
             }

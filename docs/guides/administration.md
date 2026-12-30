@@ -796,8 +796,8 @@ finds such a row and would narrow it conflicts the same way. As for the grant ho
 a transaction of your own each run their hooks before their own locks, while the rows an earlier call locked stay locked
 until your transaction ends.
 
-**Deleting a grantee.** Deleting a model that uses `HasAuthorization` revokes everything it holds through
-`revokeAll()`, so the hook is handed every live grant, and its refusal is thrown from `delete()`. Delete the grantee
+**Deleting a grantee.** Deleting a model that uses `HasAuthorization` revokes everything it holds, as
+`revokeAll()` does, so the hook is handed every live grant, and its refusal is thrown from `delete()`. Delete the grantee
 inside a transaction, `DB::transaction(fn () => $user->delete())`, so a refusal rolls the deletion back too: outside
 one, the row is already gone when the hook refuses, and its grants stay until `authorization:prune` removes them.
 
