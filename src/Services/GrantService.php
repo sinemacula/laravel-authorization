@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use SineMacula\Laravel\Authorization\Administration\ActingContext;
 use SineMacula\Laravel\Authorization\Administration\OperationResource;
+use SineMacula\Laravel\Authorization\Cache\ResolutionCache;
 use SineMacula\Laravel\Authorization\Concerns\HasContainerInstance;
 use SineMacula\Laravel\Authorization\Diagnostics\PackageState;
 use SineMacula\Laravel\Authorization\Enums\GrantOutcome;
@@ -968,7 +969,10 @@ final class GrantService
         $table   = GrantChanges::table($kind, Reference::of($grantee), $grantedBy, $written);
         $held    = $table->held();
 
-        [$keep, $listed] = self::toKeep($kind, $grantee, $targets, $reaches, $held, $scope, $actor);
+        // A batch asks the tree about each owner of the targets once.
+        $cache           = ResolutionCache::instance();
+        $toKeep          = static fn (): array => self::toKeep($kind, $grantee, $targets, $reaches, $held, $scope, $actor);
+        [$keep, $listed] = $cache === null ? $toKeep() : $cache->batch($toKeep);
 
         return new SyncPlan($kind, $written, $table, $keep, $held, SyncPlan::reachesOf($kind, $written, $listed));
     }

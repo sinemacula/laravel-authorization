@@ -298,9 +298,9 @@ final class DependencyPinsTest extends TestCase
     }
 
     /**
-     * The chain of each tenant is read afresh and returned, the platform's
-     * empty, and a tenant moved since fails validation, as does a tree reported
-     * changed, even with no chain pinned.
+     * The chain of each tenant is read afresh, once however often it is given,
+     * and returned, the platform's empty, and a tenant moved since fails
+     * validation, as does a tree reported changed, even with no chain pinned.
      *
      * @return void
      */
@@ -315,7 +315,14 @@ final class DependencyPinsTest extends TestCase
 
         $pins = self::pins();
 
+        $reads = $tree->reads;
+
         self::assertEquals([$child, $parent, $parent, $child, $parent], $pins->lockChains(DependencyPhase::TARGET, $child, null, $parent, $child));
+        self::assertSame($reads + 2, $tree->reads);
+
+        $pins->lockChains(DependencyPhase::TARGET, $child);
+
+        self::assertSame($reads + 3, $tree->reads);
 
         $pins->validate();
         $tree->put($child, $other);
