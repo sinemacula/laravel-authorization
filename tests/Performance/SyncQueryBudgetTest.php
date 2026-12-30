@@ -15,12 +15,13 @@ use SineMacula\Laravel\Authorization\Events\Role\PermissionGranted;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Policy;
 use SineMacula\Laravel\Authorization\Models\Role;
+use SineMacula\Laravel\Authorization\Scopes\TenantScope;
 use SineMacula\Laravel\Authorization\Services\BoundaryService;
 use SineMacula\Laravel\Authorization\Services\GrantService;
 use SineMacula\Laravel\Authorization\Services\RoleService;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use Tests\Feature\Stubs\StubGrantee;
-use Tests\Feature\Stubs\StubTenantTree;
+use Tests\Fixtures\QueryScoping\ClosureTenantTree;
 use Tests\TestCase;
 
 /**
@@ -49,8 +50,8 @@ final class SyncQueryBudgetTest extends TestCase
     private array $names = [];
 
     /**
-     * Freeze time, since the live grants are read as of now, bind a tree with a
-     * tenant below another and store the permissions.
+     * Freeze time, since the live grants are read as of now, bind a tree kept
+     * in the database with a tenant below another and store the permissions.
      *
      * @return void
      */
@@ -61,10 +62,11 @@ final class SyncQueryBudgetTest extends TestCase
 
         Carbon::setTestNow('2026-07-01 12:00:00');
 
-        $this->app?->instance(TenantTree::class, (new StubTenantTree)
-            ->put(new Reference('tenant', 'root'), null)
-            ->put(new Reference('tenant', 'a'), new Reference('tenant', 'root'))
-            ->put(new Reference('tenant', 'below'), new Reference('tenant', 'a')));
+        $this->app?->instance(TenantTree::class, new ClosureTenantTree);
+
+        ClosureTenantTree::add(new Reference('tenant', 'root'));
+        ClosureTenantTree::add(new Reference('tenant', 'a'), new Reference('tenant', 'root'));
+        ClosureTenantTree::add(new Reference('tenant', 'below'), new Reference('tenant', 'a'));
 
         for ($index = 0; $index < 12; $index++) {
             $this->names[] = Permission::query()->create(['name' => "posts:edit-{$index}"])->name;
@@ -108,7 +110,7 @@ final class SyncQueryBudgetTest extends TestCase
     public function testASyncOfARolesPermissionsCostsTheSameForAny(bool $isDelegated): void
     {
         $actor = $isDelegated ? self::administrator() : null;
-        $sync  = static fn (Role $role, array $permissions): \Closure => static fn (): mixed => self::roles()->syncPermissions($role, $permissions, actor: $actor);
+        $sync  = static fn (Role $role, array $permissions): \Closure => static fn (): mixed => self::syncIn($role, $permissions, $actor);
         $costs = [];
 
         $sync(self::role('warm'), [])();
@@ -195,6 +197,21 @@ final class SyncQueryBudgetTest extends TestCase
     }
 
     /**
+     * Sync the role's permissions in the tenant that owns it.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
+     * @param  array<int, \SineMacula\Laravel\Authorization\Models\Permission|string>  $permissions
+     * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext|null  $actor
+     * @return mixed
+     *
+     * @throws \Throwable
+     */
+    private static function syncIn(Role $role, array $permissions, ?ActingContext $actor): mixed
+    {
+        return TenantScope::within(new Reference('tenant', 'a'), null, static fn (): mixed => self::roles()->syncPermissions($role, $permissions, actor: $actor));
+    }
+
+    /**
      * Assert each cost is the same for either count and within the budget.
      *
      * @param  array<string, list<int>>  $costs
@@ -230,14 +247,15 @@ final class SyncQueryBudgetTest extends TestCase
     }
 
     /**
-     * Return a new role with the name, junior to the administrator.
+     * Return a new role with the name, a tenant's own, junior to the
+     * administrator.
      *
      * @param  string  $name
      * @return \SineMacula\Laravel\Authorization\Models\Role
      */
     private static function role(string $name): Role
     {
-        return Role::query()->create(['name' => $name, 'rank' => 5]);
+        return Role::query()->create(['name' => $name, 'rank' => 5, 'tenant_type' => 'tenant', 'tenant_id' => 'a']);
     }
 
     /**

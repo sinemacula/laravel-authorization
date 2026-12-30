@@ -68,6 +68,7 @@ use SineMacula\Laravel\Authorization\Models\BreakGlassActivation;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Policy;
 use SineMacula\Laravel\Authorization\Models\Role;
+use SineMacula\Laravel\Authorization\Resolvers\FlatTenantTree;
 use SineMacula\Laravel\Authorization\Scopes\TenantScope;
 use SineMacula\Laravel\Authorization\Services\BoundaryService;
 use SineMacula\Laravel\Authorization\Services\BreakGlassService;
@@ -107,6 +108,7 @@ use Tests\Feature\Stubs\StubSecondGrantee;
 use Tests\Feature\Stubs\StubTenant;
 use Tests\Feature\Stubs\StubTenantTree;
 use Tests\Fixtures\GrantHooks\RefusingGrantHook;
+use Tests\Fixtures\QueryScoping\CountingTenantTree;
 use Tests\Fixtures\RemovalHooks\RecordingRemovalHook;
 use Tests\Fixtures\RemovalHooks\RefusingRemovalHook;
 use Tests\TestCase;
@@ -2126,6 +2128,47 @@ final class GrantServiceTest extends TestCase
         self::service()->syncRoles($user, [], null, null, $tenant);
 
         self::assertSame([$scoped->id], self::service()->syncRoles($user, ['editor'], null, null, $tenant)->granted);
+    }
+
+    /**
+     * A sync asks the tree about the tenant that owns its roles once, however
+     * many it lists, and still refuses one another tenant owns.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testASyncAsksTheTreeAboutAnOwnerOnce(): void
+    {
+        $user   = self::user();
+        $tenant = self::createTenant('tenant-a');
+        $tree   = new CountingTenantTree(new FlatTenantTree);
+        $names  = ['editor', 'author', 'viewer'];
+
+        $this->app?->instance(TenantTree::class, $tree);
+
+        foreach ($names as $name) {
+            Role::query()->create(['name' => $name, ...self::ownedBy($tenant)]);
+        }
+
+        self::assertCount(3, self::service()->syncRoles($user, $names, null, null, $tenant)->granted);
+        self::assertSame(1, $tree->withinAsked);
+
+        $other   = self::createTenant('tenant-b');
+        $foreign = Role::query()->create(['name' => 'foreign', ...self::ownedBy($other)]);
+        $before  = DB::table('authorizable_roles')->pluck('role_id')->all();
+        $listed  = [...Role::query()->withoutGlobalScopes()->whereIn('name', ['editor', 'author'])->get()->all(), $foreign];
+
+        try {
+            self::service()->syncRoles($user, $listed, null, null, $tenant);
+
+            self::fail('A role another tenant owns was granted.');
+        } catch (GrantScopeMismatchException $exception) {
+            self::assertStringContainsString('foreign', $exception->getMessage());
+        }
+
+        self::assertSame(3, $tree->withinAsked);
+        self::assertSame($before, DB::table('authorizable_roles')->pluck('role_id')->all());
     }
 
     /**

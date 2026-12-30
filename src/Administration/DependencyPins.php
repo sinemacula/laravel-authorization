@@ -320,9 +320,10 @@ final class DependencyPins
     }
 
     /**
-     * Pin the chain of each tenant, read afresh through the bound tenant tree,
-     * for the part given, and return the tenants of every chain, each tenant
-     * first and its ancestors after it; the platform has none.
+     * Pin the chain of each tenant, read afresh once through the bound tenant
+     * tree however often the tenant is given, for the part given, and return
+     * the tenants of every chain, each tenant first and its ancestors after it;
+     * the platform has none.
      *
      * @param  \SineMacula\Laravel\Authorization\Enums\DependencyPhase  $phase
      * @param  \SineMacula\Laravel\Authorization\Support\Reference|null  ...$tenants
@@ -334,12 +335,14 @@ final class DependencyPins
     {
         $this->enter($phase);
 
+        $chains  = [];
         $chained = [];
 
         foreach (\array_filter($tenants) as $tenant) {
-            $chain = self::chainOf($tenant);
+            $key   = \serialize([$tenant->type, $tenant->id]);
+            $chain = $chains[$key] ??= self::chainOf($tenant);
 
-            $this->tree[\serialize(['chain', $tenant->type, $tenant->id])] ??= [static fn (): array => self::chainOf($tenant), \serialize($chain)];
+            $this->tree[$key] ??= [static fn (): array => self::chainOf($tenant), \serialize($chain)];
 
             $chained = [...$chained, ...$chain];
         }
