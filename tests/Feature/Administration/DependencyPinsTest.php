@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use SineMacula\Laravel\Authorization\Administration\DependencyPins;
+use SineMacula\Laravel\Authorization\Administration\GrantReach;
 use SineMacula\Laravel\Authorization\Administration\OperationResource;
 use SineMacula\Laravel\Authorization\Cache\ResolutionCache;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
@@ -298,9 +299,9 @@ final class DependencyPinsTest extends TestCase
     }
 
     /**
-     * The chain of each tenant is read afresh and returned, the platform's
-     * empty, and a tenant moved since fails validation, as does a tree reported
-     * changed, even with no chain pinned.
+     * The chain of each tenant is read afresh, once however often it is given,
+     * and returned, the platform's empty, and a tenant moved since fails
+     * validation, as does a tree reported changed, even with no chain pinned.
      *
      * @return void
      */
@@ -315,7 +316,14 @@ final class DependencyPinsTest extends TestCase
 
         $pins = self::pins();
 
+        $reads = $tree->reads;
+
         self::assertEquals([$child, $parent, $parent, $child, $parent], $pins->lockChains(DependencyPhase::TARGET, $child, null, $parent, $child));
+        self::assertSame($reads + 2, $tree->reads);
+
+        $pins->lockChains(DependencyPhase::TARGET, $child);
+
+        self::assertSame($reads + 3, $tree->reads);
 
         $pins->validate();
         $tree->put($child, $other);
@@ -576,6 +584,30 @@ final class DependencyPinsTest extends TestCase
         $tree->put($twin, $other);
 
         self::assertDependencyChanged($twins);
+    }
+
+    /**
+     * A tenant's chain and the tenants below it are pinned apart, so a tenant
+     * moved into its subtree fails validation though its chain stands.
+     *
+     * @return void
+     */
+    public function testAChainAndASubtreeArePinnedApart(): void
+    {
+        $parent = new Reference('stub_tenant', 'parent');
+        $child  = new Reference('stub_tenant', 'child');
+        $tree   = (new StubTenantTree)->put($parent, null)->put($child, null);
+
+        $this->app?->instance(TenantTree::class, $tree);
+
+        $pins = self::pins();
+
+        $pins->lockChains(DependencyPhase::TARGET, $parent);
+        $pins->pinReach($parent, GrantReach::below($parent));
+        $pins->validate();
+        $tree->put($child, $parent);
+
+        self::assertDependencyChanged($pins);
     }
 
     /**
