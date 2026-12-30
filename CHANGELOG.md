@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.0](https://github.com/sinemacula/laravel-authorization/compare/v0.9.0...v0.10.0) (2026-12-30)
+
+
+### Features
+
+* say when a removal followed from a grantee's deletion ([#320](https://github.com/sinemacula/laravel-authorization/issues/320)) ([24bc5fa](https://github.com/sinemacula/laravel-authorization/commit/24bc5fa40a0f6a4023b58e22672199221ffd9400))
+
 ## [0.9.0](https://github.com/sinemacula/laravel-authorization/compare/v0.8.1...v0.9.0) (2026-12-30)
 
 
