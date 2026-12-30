@@ -26,15 +26,17 @@ evaluates, and refuses whatever it cannot prove.
    global scope with an identifier unique to the call. Laravel applies global scopes to a clone of the builder for every
    execution (a page and its count, a chunk, an update, `toSql()`); the scope's condition is compiled again, from the
    state then, each time the grammar compiles the query. No decision is cached and none is reused, so a revocation is
-   seen by the next execution. A builder another query takes whole (`whereHas()`, `whereExists()`,
-   `where($column, $builder)`) and a base query taken with `toBase()` are compiled again each time they are. Compiling
-   records no last decision and dispatches no `DecisionEvaluated`, except through a preview, whose every compile admits
-   the preview again in each scope its classes of rows are decided in, recording and reporting each admission as any
-   check (see [Preview](preview.md)). A query taken into another as SQL text (`whereIn()`, `fromSub()`, `joinSub()`,
-   `selectSub()`, `insertUsing()`, a `withCount()` or `withExists()` constraint, or `has()` with a count) is compiled
-   once, when it is taken in, and never again when the outer query runs. A query scoped through `Authorization::for()`
-   of a `Subject` naming a tenant, an application or the platform is compiled, each time, inside that scope's
-   `within()`, so its active tenant and application are the subject's, with the request's restored after the compile.
+   seen by the next execution. Within one compile, what its classes read alike, a tenant's ancestors among it, is read
+   once (see `ResolutionCache::batch()`), and none of it is kept for the next. A builder another query takes whole
+   (`whereHas()`, `whereExists()`, `where($column, $builder)`) and a base query taken with `toBase()` are compiled again
+   each time they are. Compiling records no last decision and dispatches no `DecisionEvaluated`, except through a
+   preview, whose every compile admits the preview again in each scope its classes of rows are decided in, recording and
+   reporting each admission as any check (see [Preview](preview.md)). A query taken into another as SQL text
+   (`whereIn()`, `fromSub()`, `joinSub()`, `selectSub()`, `insertUsing()`, a `withCount()` or `withExists()` constraint,
+   or `has()` with a count) is compiled once, when it is taken in, and never again when the outer query runs. A query
+   scoped through `Authorization::for()` of a `Subject` naming a tenant, an application or the platform is compiled,
+   each time, inside that scope's `within()`, so its active tenant and application are the subject's, with the request's
+   restored after the compile.
 
 4. **The place, the group and the condition, no bindings.** The macro holds the scope's place on the builder with a
    condition of its own type (`AuthorizedScope`), which the grammar compiles through a macro the registrar adds. When
@@ -79,9 +81,10 @@ grants, break-glass activations (while break-glass is enabled), policies and bou
 the policies of the roles they hold, through a grant or an activation, and every role above, the owners of those roles
 and of the permissions granted, every guardrail, and every policy attached to the type or its records. Through a
 preview, the previewer's grant tenants are read too, with those of every policy attached to preview resources, since
-each class is also admitted for the previewer. The B classes are cut at the active tenant and the anchors within its
-subtree; the C classes at the guardrail and attachment anchors outside it. A row strictly below an anchor D with no
-anchor between reads exactly the sources `within(D, isBelow)` reads: `TenantChain::grants()` then needs
+each class is also admitted for the previewer. They take three queries, however many tables they come from: the roles
+held, the roles above those, and every tenant together. The B classes are cut at the active tenant and the anchors
+within its subtree; the C classes at the guardrail and attachment anchors outside it. A row strictly below an anchor D
+with no anchor between reads exactly the sources `within(D, isBelow)` reads: `TenantChain::grants()` then needs
 `include_subtree` at D, as at any ancestor, and no source sits between. Under `FlatTenantTree` there are no `B(D,<)` or
 `C(X,<)` classes, and the only anchor within the active tenant's subtree is the active tenant. A platform-wide grant
 admits the rows outside the subtree when the subject holds the action's permission at platform scope, as `ResourceScope`

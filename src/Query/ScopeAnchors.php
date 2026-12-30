@@ -66,56 +66,55 @@ final class ScopeAnchors
      */
     public static function read(Subject $subject, string $type, bool $isGrantRead): array
     {
-        $admitted = self::distinct([
-            self::tenantsOf('guardrails', static fn (): null => null),
-            self::tenantsOf('resource_policies', static fn (Builder $query, string $table): Builder => $query->where("{$table}.resource_type", $type)),
+        $previewer = $isGrantRead ? Previewing::previewerOf($subject) : null;
+        $grantees  = [...$isGrantRead ? self::granteesOf($subject) : [], ...$previewer === null ? [] : self::granteesOf($previewer)];
+        $attached  = static fn (string $type): \Closure => static fn (Builder $query, string $table): Builder => $query->where("{$table}.resource_type", $type);
+
+        return self::distinct([
+            ...self::grantTenantsOf($grantees),
+            ...$previewer === null ? [] : [self::tenantsOf('resource_policies', $attached(PreviewResource::TYPE))],
+            self::tenantsOf('guardrails', static fn (Builder $query): Builder => $query, true),
+            self::tenantsOf('resource_policies', $attached($type), true),
         ]);
-
-        $previewer = Previewing::previewerOf($subject);
-        $previews  = static fn (Builder $query, string $table): Builder => $query->where("{$table}.resource_type", PreviewResource::TYPE);
-        $preview   = $previewer === null ? [] : [...self::grantTenantsOf($previewer), self::tenantsOf('resource_policies', $previews)];
-
-        return [$isGrantRead ? self::distinct([...self::grantTenantsOf($subject), ...$preview, $admitted]) : $admitted, $admitted];
     }
 
     /**
-     * Return the tenants of the grants, break-glass activations, policies and
-     * boundaries of the subject and its identity, of the policies attached to
-     * the roles they hold, or hold through an activation, and every role above
-     * them, and of the owners of those roles and of the permissions granted.
-     * Activations are read only while break-glass is enabled.
+     * Return a query for the tenants of each: the grants, break-glass
+     * activations, policies and boundaries of the grantees, the policies
+     * attached to the roles they hold, or hold through an activation, and every
+     * role above them, and the owners of those roles and of the permissions
+     * granted. Activations are read only while break-glass is enabled.
      *
-     * @param  \SineMacula\Laravel\Authorization\Subject  $subject
-     * @return list<list<\SineMacula\Laravel\Authorization\Support\Reference>>
+     * @param  list<\SineMacula\Laravel\Authorization\Support\Reference>  $grantees
+     * @return list<\Illuminate\Database\Query\Builder>
      */
-    private static function grantTenantsOf(Subject $subject): array
+    private static function grantTenantsOf(array $grantees): array
     {
-        $grantees  = self::granteesOf($subject);
-        $isHeld    = static fn (Builder $query, string $table): Builder => self::whereGrantee($query, $table, $grantees);
-        $activated = BreakGlassActivations::isEnabled() ? $isHeld : static fn (Builder $query): Builder => $query->whereRaw(QueryAuthorizer::NO_ROW);
-        $roles     = \array_keys(RoleGraph::reach([...self::keysOf('authorizable_roles', 'role_id', $isHeld), ...self::keysOf('break_glass', 'role_id', $activated)]));
+        if ($grantees === []) {
+            return [];
+        }
+
+        $isHeld  = static fn (Builder $query, string $table): Builder => self::whereGrantee($query, $table, $grantees);
+        $holding = ['authorizable_roles', ...BreakGlassActivations::isEnabled() ? ['break_glass'] : []];
+        $roles   = \array_keys(RoleGraph::reach(self::rolesOf($holding, $isHeld)));
 
         /** @var class-string<\SineMacula\Laravel\Authorization\Models\Role> $roleClass */
         $roleClass = ModelClasses::get('role');
         $roleType  = (new $roleClass)->getMorphClass();
 
-        $direct      = self::keysOf('authorizable_permissions', 'permission_id', $isHeld);
-        $inherited   = self::keysOf('role_permissions', 'permission_id', static fn (Builder $query, string $table): Builder => $query->whereIn("{$table}.role_id", $roles));
-        $permissions = [...$direct, ...$inherited];
-        $grants      = [
-            'authorizable_roles'       => $isHeld,
-            'break_glass'              => $activated,
-            'authorizable_permissions' => $isHeld,
-            'authorizable_policies'    => $isHeld,
-            'authorizable_boundaries'  => $isHeld,
-        ];
-        $byRoles = static fn (Builder $query, string $table): Builder => $query->where("{$table}.authorizable_type", $roleType)->whereIn("{$table}.authorizable_id", $roles);
+        $direct    = $isHeld(self::query('authorizable_permissions'), self::table('authorizable_permissions'))->select('permission_id');
+        $inherited = self::query('role_permissions')->whereIn('role_id', $roles)->select('permission_id');
+        $byRoles   = static fn (Builder $query, string $table): Builder => $query->where("{$table}.authorizable_type", $roleType)->whereIn("{$table}.authorizable_id", $roles);
 
         return [
-            ...\array_map(self::tenantsOf(...), \array_keys($grants), $grants),
+            ...\array_map(
+                static fn (string $name): Builder => self::tenantsOf($name, $isHeld),
+                [...$holding, 'authorizable_permissions', 'authorizable_policies', 'authorizable_boundaries'],
+            ),
             self::tenantsOf('authorizable_policies', $byRoles),
             self::tenantsOf('roles', static fn (Builder $query, string $table): Builder => $query->whereIn("{$table}.id", $roles)),
-            self::tenantsOf('permissions', static fn (Builder $query, string $table): Builder => $query->whereIn("{$table}.id", $permissions)),
+            self::tenantsOf('permissions', static fn (Builder $query, string $table): Builder => $query->whereIn("{$table}.id", $direct)),
+            self::tenantsOf('permissions', static fn (Builder $query, string $table): Builder => $query->whereIn("{$table}.id", $inherited)),
         ];
     }
 
@@ -142,8 +141,7 @@ final class ScopeAnchors
     }
 
     /**
-     * Limit a grant query to the rows granted to one of the grantees; to none
-     * when there are none.
+     * Limit a grant query to the rows granted to one of the grantees.
      *
      * @param  \Illuminate\Database\Query\Builder  $query
      * @param  string  $table
@@ -153,8 +151,6 @@ final class ScopeAnchors
     private static function whereGrantee(Builder $query, string $table, array $grantees): Builder
     {
         return $query->where(static function (Builder $query) use ($table, $grantees): void {
-            $query->whereRaw(QueryAuthorizer::NO_ROW);
-
             foreach ($grantees as $grantee) {
                 $query->orWhere(static fn (Builder $query): Builder => $query->where("{$table}.authorizable_type", $grantee->type)
                     ->where("{$table}.authorizable_id", $grantee->id));
@@ -163,67 +159,99 @@ final class ScopeAnchors
     }
 
     /**
-     * Return the distinct values of a column of the table's rows the constraint
-     * keeps.
+     * Return the keys of the roles the tables' rows the constraint keeps grant,
+     * in one query.
      *
-     * @param  string  $name
-     * @param  string  $column
-     * @param  \Closure(\Illuminate\Database\Query\Builder, string): mixed  $constrain
+     * @param  non-empty-list<string>  $names
+     * @param  \Closure(\Illuminate\Database\Query\Builder, string): \Illuminate\Database\Query\Builder  $constrain
      * @return list<string>
      */
-    private static function keysOf(string $name, string $column, \Closure $constrain): array
+    private static function rolesOf(array $names, \Closure $constrain): array
     {
-        $table = self::table($name);
-        $query = AuthorizationConnection::connection()->table($table)->useWritePdo();
+        $queries = \array_map(static fn (string $name): Builder => $constrain(self::query($name), self::table($name))->select('role_id'), $names);
 
-        $constrain($query, $table);
-
-        /** @var list<mixed> $keys */
-        $keys = $query->distinct()->pluck("{$table}.{$column}")->all();
-
-        return \array_map(static fn (mixed $key): string => \is_scalar($key) ? (string) $key : '', $keys);
+        /** @var list<string> */
+        return self::together($queries)->pluck('role_id')->unique()->values()->all();
     }
 
     /**
-     * Return the distinct tenants of the table's rows the constraint keeps.
+     * Return a query for the distinct tenants of the table's rows the
+     * constraint keeps, each with whether it is one whose own sources a row
+     * admitted from outside reads.
      *
      * @param  string  $name
-     * @param  \Closure(\Illuminate\Database\Query\Builder, string): mixed  $constrain
-     * @return list<\SineMacula\Laravel\Authorization\Support\Reference>
+     * @param  \Closure(\Illuminate\Database\Query\Builder, string): \Illuminate\Database\Query\Builder  $constrain
+     * @param  bool  $isAdmitting
+     * @return \Illuminate\Database\Query\Builder
      */
-    private static function tenantsOf(string $name, \Closure $constrain): array
+    private static function tenantsOf(string $name, \Closure $constrain, bool $isAdmitting = false): Builder
     {
         $table = self::table($name);
-        $query = AuthorizationConnection::connection()->table($table)->useWritePdo()->whereNotNull("{$table}.tenant_type")->whereNotNull("{$table}.tenant_id");
 
-        $constrain($query, $table);
-
-        $tenants = [];
-
-        foreach ($query->distinct()->get(["{$table}.tenant_type", "{$table}.tenant_id"]) as $row) {
-            ['tenant_type' => $type, 'tenant_id' => $id] = (array) $row;
-
-            $tenants[] = new Reference(\is_scalar($type) ? (string) $type : '', \is_scalar($id) ? (string) $id : '');
-        }
-
-        return $tenants;
+        return $constrain(self::query($name), $table)
+            ->whereNotNull("{$table}.tenant_type")
+            ->whereNotNull("{$table}.tenant_id")
+            ->distinct()
+            ->select(["{$table}.tenant_type", "{$table}.tenant_id"])
+            ->selectRaw(($isAdmitting ? '1' : '0') . ' as is_admitting');
     }
 
     /**
-     * Return the tenants, each once, in the order first found.
+     * Return the tenants the queries select, read in one query, and those any
+     * selects as admitting, each once, in the order first found.
      *
-     * @param  list<list<\SineMacula\Laravel\Authorization\Support\Reference>>  $lists
-     * @return list<\SineMacula\Laravel\Authorization\Support\Reference>
+     * @param  non-empty-list<\Illuminate\Database\Query\Builder>  $queries
+     * @return array{list<\SineMacula\Laravel\Authorization\Support\Reference>, list<\SineMacula\Laravel\Authorization\Support\Reference>}
      */
-    private static function distinct(array $lists): array
+    private static function distinct(array $queries): array
     {
-        $tenants = [];
+        $tenants   = [];
+        $admitting = [];
 
-        foreach (\array_merge(...$lists) as $tenant) {
-            $tenants[\serialize($tenant)] = $tenant;
+        foreach (self::together($queries)->get() as $row) {
+            ['tenant_type' => $type, 'tenant_id' => $id, 'is_admitting' => $isAdmitting] = (array) $row;
+
+            $tenant = new Reference(\is_scalar($type) ? (string) $type : '', \is_scalar($id) ? (string) $id : '');
+            $key    = \serialize($tenant);
+
+            $tenants[$key] = $tenant;
+
+            if (!$isAdmitting) {
+                continue;
+            }
+
+            $admitting[$key] = $tenant;
         }
 
-        return \array_values($tenants);
+        return [\array_values($tenants), \array_values($admitting)];
+    }
+
+    /**
+     * Return one query for the rows of every query, on the write connection.
+     *
+     * @param  non-empty-list<\Illuminate\Database\Query\Builder>  $queries
+     * @return \Illuminate\Database\Query\Builder
+     */
+    private static function together(array $queries): Builder
+    {
+        $first = \array_shift($queries);
+
+        foreach ($queries as $query) {
+            $first->unionAll($query);
+        }
+
+        return $first->useWritePdo();
+    }
+
+    /**
+     * Return a query of the table on the authorization connection.
+     *
+     * @param  string  $name
+     * @return \Illuminate\Database\Query\Builder
+     */
+    private static function query(string $name): Builder
+    {
+        return AuthorizationConnection::connection()->table(self::table($name));
     }
 
     /**

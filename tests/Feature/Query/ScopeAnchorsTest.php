@@ -97,6 +97,25 @@ final class ScopeAnchorsTest extends TestCase
     }
 
     /**
+     * A tenant that holds both a grant and a guardrail is read once, among the
+     * sources and among those a row admitted from outside reads.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testATenantWithAGrantAndAGuardrailIsReadOnceInEach(): void
+    {
+        $user   = StubGrantee::create(['id' => 'u1']);
+        $shared = new Reference('teams', 'shared');
+
+        $user->givePermission(Permission::create(['name' => 'posts:view']), null, $shared);
+        DB::table('guardrails')->insert(['policy_id' => self::storedPolicy('railed', [])->getKey(), 'tenant_type' => 'teams', 'tenant_id' => 'shared']);
+
+        self::assertEquals([[$shared], [$shared]], ScopeAnchors::read(new Subject($user, $user), (new ScopedPost)->getMorphClass(), true));
+    }
+
+    /**
      * Tenants of different types with the same id are told apart, among the
      * sources and among those a row admitted from outside reads.
      *

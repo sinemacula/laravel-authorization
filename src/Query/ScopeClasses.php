@@ -199,7 +199,7 @@ final class ScopeClasses
         $chains = [];
 
         foreach ($anchors as $anchor) {
-            $chains[self::keyOf($anchor)] = [$anchor, ...$tree->ancestors($anchor)];
+            $chains[self::keyOf($anchor)] = TenantChain::of($anchor, $tree)->tenants;
         }
 
         return $chains;

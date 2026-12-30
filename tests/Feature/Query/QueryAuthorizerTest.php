@@ -58,6 +58,7 @@ use Tests\Feature\Stubs\StubMachine;
 use Tests\Feature\Stubs\StubRequirementChecker;
 use Tests\Feature\Stubs\StubSecondGrantee;
 use Tests\Feature\Stubs\StubTenant;
+use Tests\Feature\Stubs\StubTenantTree;
 use Tests\Feature\Stubs\SuspendableGrantee;
 use Tests\Fixtures\QueryScoping\ClosureTenantTree;
 use Tests\Fixtures\QueryScoping\InvariantPlanContextSource;
@@ -811,6 +812,43 @@ final class QueryAuthorizerTest extends TestCase
         }
 
         self::assertSame($counts[0], $counts[1]);
+    }
+
+    /**
+     * With what each scope resolves to in the shared store, one compile asks
+     * the tree for the active tenant's ancestors once, whatever classes of rows
+     * it decides, and the next compile asks again.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testACompileAsksTheTreeForATenantOnce(): void
+    {
+        config()->set('authorization.cache.store', 'array');
+
+        $active = new Reference('teams', 'active');
+        $tree   = (new StubTenantTree)->put($active, new Reference('teams', 'top'));
+        $user   = StubGrantee::create(['id' => 'u1']);
+
+        $this->app?->instance(TenantTree::class, $tree);
+
+        $user->givePermission(Permission::create(['name' => 'posts:view']), null, $active);
+
+        $subject = $this->resolveRequest($user, $active)->currentSubject();
+        $reads   = static function () use ($subject, $tree): int {
+            $before = $tree->reads;
+
+            self::authorizer()->compile($subject, new TenantScopedPost, 'posts:view');
+
+            return $tree->reads - $before;
+        };
+
+        $reads();
+
+        $this->app?->forgetInstance(ResolutionCache::class);
+
+        self::assertSame([1, 1], [$reads(), $reads()]);
     }
 
     /**

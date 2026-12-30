@@ -4,6 +4,7 @@ declare(strict_types = 1);
 
 namespace Tests\Performance;
 
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Cache\ResolutionCache;
@@ -18,7 +19,9 @@ use Tests\Concerns\MeasuresTime;
 use Tests\Concerns\ScopesQueries;
 use Tests\Feature\Stubs\StubGrantee;
 use Tests\Feature\Stubs\StubTenantTree;
+use Tests\Fixtures\QueryScoping\ClosureTenantTree;
 use Tests\Fixtures\QueryScoping\GuardedPost;
+use Tests\Fixtures\TenantTrees\ParentTenantTree;
 use Tests\TestCase;
 
 /**
@@ -78,6 +81,50 @@ final class QueryScopeBudgetTest extends TestCase
         $large = $this->compileQueries(24);
 
         self::assertCount(\count($small), $large, "Compiling the scope grew with the grants:\n" . \implode("\n", $large));
+    }
+
+    /**
+     * With a tree kept in the database, a page of a list read by a member who
+     * holds one role in the active tenant costs a fixed number of queries, with
+     * the shared store warm and cold, and no more once grantless tenants stand
+     * below the active one.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAMembersPageRunsAFixedNumberOfQueries(): void
+    {
+        config()->set('authorization.cache.store', 'array');
+
+        $this->app?->instance(TenantTree::class, new ParentTenantTree);
+
+        $active = new Reference(self::TEAMS, 'active');
+        $user   = StubGrantee::create(['id' => 'member']);
+        $role   = Role::create(['name' => 'reader', 'tenant_type' => self::TEAMS, 'tenant_id' => 'active']);
+
+        foreach ([GuardedPost::ACTION, 'posts:list', 'posts:export', 'posts:share'] as $name) {
+            $role->givePermission(Permission::create(['name' => $name]));
+        }
+
+        $user->assignRole($role, null, $active);
+        ClosureTenantTree::add($active);
+        GuardedPost::query()->withoutGlobalScopes()->create(['tenant_type' => self::TEAMS, 'tenant_id' => 'active']);
+
+        $this->resolveRequest($user, $active);
+
+        GuardedPost::query()->count();
+
+        [$cold, $warm] = [$this->pageQueries(true), $this->pageQueries(false)];
+
+        self::assertLessThanOrEqual(56, \count($cold), \implode("\n", $cold));
+        self::assertLessThanOrEqual(26, \count($warm), \implode("\n", $warm));
+
+        foreach (['first', 'second', 'third'] as $id) {
+            ClosureTenantTree::add(new Reference(self::TEAMS, $id), $active);
+        }
+
+        self::assertSame([\count($cold), \count($warm)], [\count($this->pageQueries(true)), \count($this->pageQueries(false))]);
     }
 
     /**
@@ -166,6 +213,34 @@ final class QueryScopeBudgetTest extends TestCase
         }
 
         $this->resolveRequest($user, $top);
+    }
+
+    /**
+     * Return the queries one page of the guarded model runs in a request of its
+     * own, the schema known, with the shared store emptied first when asked.
+     *
+     * @param  bool  $isCold
+     * @return list<string>
+     */
+    private function pageQueries(bool $isCold): array
+    {
+        if ($isCold) {
+            Cache::store('array')->clear();
+        }
+
+        $this->app?->forgetInstance(ResolutionCache::class);
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+
+        self::assertSame(1, GuardedPost::query()->paginate()->total());
+
+        /** @var list<string> $queries */
+        $queries = \array_column(DB::getQueryLog(), 'query');
+
+        DB::disableQueryLog();
+
+        return $queries;
     }
 
     /**
