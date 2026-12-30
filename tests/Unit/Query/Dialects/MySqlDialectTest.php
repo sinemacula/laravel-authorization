@@ -152,6 +152,7 @@ final class MySqlDialectTest extends TestCase
         $connection = \Mockery::mock(Connection::class);
 
         self::assertTrue($dialect->isExactCollation($connection, 'posts', ['collation' => null]));
+        self::assertNull($dialect->exactColumns($connection, ['posts'], ['code']));
         self::assertTrue($dialect->isExactCollation($connection, 'posts', ['collation' => 'utf8mb4_0900_bin']));
         self::assertTrue($dialect->isExactCollation($connection, 'posts', ['collation' => 'binary']));
         self::assertTrue($dialect->isExactCollation($connection, 'posts', ['collation' => 'UTF8MB4_0900_BIN']));

@@ -136,6 +136,7 @@ final class SqliteDialectTest extends TestCase
         $connection = \Mockery::mock(Connection::class);
 
         self::assertTrue($dialect->isExactCollation($connection, 'posts', ['collation' => null]));
+        self::assertNull($dialect->exactColumns($connection, ['posts'], ['code']));
         self::assertTrue($dialect->isExactCollation($connection, 'posts', ['collation' => 'BINARY']));
         self::assertFalse($dialect->isExactCollation($connection, 'posts', ['collation' => 'nocase']));
         self::assertFalse($dialect->isExactCollation($connection, 'posts', ['collation' => 'rtrim']));

@@ -256,10 +256,15 @@ final class ScopeClasses
         $connection = AuthorizationConnection::connection();
         $dialect    = Dialects::for($connection->getDriverName());
 
-        foreach (self::TENANT_TABLES as $name) {
-            $table = TableNames::get($name);
+        $tables  = \array_map(TableNames::get(...), self::TENANT_TABLES);
+        $columns = ['tenant_type', 'tenant_id'];
 
-            foreach (['tenant_type', 'tenant_id'] as $column) {
+        if ($dialect !== null) {
+            $inspector->readCollations($connection, $dialect, $tables, $columns);
+        }
+
+        foreach ($tables as $table) {
+            foreach ($columns as $column) {
                 if ($dialect === null || !$inspector->isExactCollation($connection, $dialect, $table, $column)) {
                     throw QueryScopeRefusedException::of($action, $shape->type, new Refusal(RefusalReason::COLUMN_COLLATION, null, null, "{$table}.{$column}"));
                 }

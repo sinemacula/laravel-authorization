@@ -116,6 +116,18 @@ interface Dialect
     public function isExactCollation(Connection $connection, string $table, array $column): bool;
 
     /**
+     * Return which of the columns each table has and compares byte for byte, as
+     * `isExactCollation()` finds, read together for them all; or null when the
+     * columns' descriptions alone tell it.
+     *
+     * @param  \Illuminate\Database\Connection  $connection
+     * @param  list<string>  $tables
+     * @param  list<string>  $columns
+     * @return array<string, list<string>>|null
+     */
+    public function exactColumns(Connection $connection, array $tables, array $columns): ?array;
+
+    /**
      * Determine whether an integer key column holds only integers, read by PHP
      * as the integer the database compares.
      *

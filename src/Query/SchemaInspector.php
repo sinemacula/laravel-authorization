@@ -70,9 +70,39 @@ final class SchemaInspector
      */
     public function isExactCollation(Connection $connection, Dialect $dialect, string $table, string $column): bool
     {
-        $described = $this->columns($connection, $table)[$column] ?? null;
+        $key = self::collationKey($connection, $table, $column);
 
-        return $this->exact["collation\0{$connection->getName()}\0{$table}\0{$column}"] ??= $described !== null && $dialect->isExactCollation($connection, $table, $described);
+        if (!isset($this->exact[$key])) {
+            $described = $this->columns($connection, $table)[$column] ?? null;
+
+            $this->exact[$key] = $described !== null && $dialect->isExactCollation($connection, $table, $described);
+        }
+
+        return $this->exact[$key];
+    }
+
+    /**
+     * Read whether each of the columns of every table compares byte for byte
+     * together, when the dialect reads them so, for `isExactCollation()` to
+     * return.
+     *
+     * @param  \Illuminate\Database\Connection  $connection
+     * @param  \SineMacula\Laravel\Authorization\Query\Contracts\Dialect  $dialect
+     * @param  list<string>  $tables
+     * @param  list<string>  $columns
+     * @return void
+     */
+    public function readCollations(Connection $connection, Dialect $dialect, array $tables, array $columns): void
+    {
+        $isUnread = fn (string $table): bool => \array_filter($columns, fn (string $column): bool => !isset($this->exact[self::collationKey($connection, $table, $column)])) !== [];
+        $unread   = \array_values(\array_filter($tables, $isUnread));
+        $exact    = $unread === [] ? null : $dialect->exactColumns($connection, $unread, $columns);
+
+        foreach ($exact ?? [] as $table => $found) {
+            foreach ($columns as $column) {
+                $this->exact[self::collationKey($connection, $table, $column)] = \in_array($column, $found, true);
+            }
+        }
     }
 
     /**
@@ -90,6 +120,19 @@ final class SchemaInspector
         $described = $this->columns($connection, $table)[$column] ?? null;
 
         return $this->exact["integer\0{$connection->getName()}\0{$table}\0{$column}"] ??= $described !== null && $dialect->isExactInteger($connection, $table, $described);
+    }
+
+    /**
+     * Return the key whether the column compares byte for byte is kept by.
+     *
+     * @param  \Illuminate\Database\Connection  $connection
+     * @param  string  $table
+     * @param  string  $column
+     * @return string
+     */
+    private static function collationKey(Connection $connection, string $table, string $column): string
+    {
+        return "collation\0{$connection->getName()}\0{$table}\0{$column}";
     }
 
     /**

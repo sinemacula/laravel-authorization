@@ -128,6 +128,29 @@ final class QueryScopeBudgetTest extends TestCase
     }
 
     /**
+     * On PostgreSQL the collations of the authorization tables' tenant columns
+     * are read in one query, once a request.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testTheCollationsAreReadInOneQueryOnPostgres(): void
+    {
+        if (DB::connection()->getDriverName() !== 'pgsql') {
+            self::markTestSkipped('Only PostgreSQL is asked whether a collation is exact.');
+        }
+
+        $this->grantAcross('catalogue', within: 1, each: 1, elsewhere: 0);
+
+        $reads = static fn (array $queries): int => \count(\preg_grep('/pg_catalog.*attname in \(\?, \?\)/s', $queries) ?: []);
+
+        self::assertSame(1, $reads($this->compileQueries(2)));
+        self::assertSame(0, $reads($this->compileQueries(2, false)));
+        self::assertSame(1, $reads($this->compileQueries(2)));
+    }
+
+    /**
      * A query of the guarded model compiled at the limits, 64 anchors and 15
      * classes, runs in under five seconds.
      *
@@ -245,15 +268,20 @@ final class QueryScopeBudgetTest extends TestCase
 
     /**
      * Return the queries one count of the guarded model runs, with the
-     * resolution cache and the schema cold, asserting the posts it counts.
+     * resolution cache cold, and the schema unless told, asserting the posts it
+     * counts.
      *
      * @param  int  $visible
+     * @param  bool  $isSchemaCold
      * @return list<string>
      */
-    private function compileQueries(int $visible): array
+    private function compileQueries(int $visible, bool $isSchemaCold = true): array
     {
         $this->app?->forgetInstance(ResolutionCache::class);
-        $this->app?->forgetInstance(SchemaInspector::class);
+
+        if ($isSchemaCold) {
+            $this->app?->forgetInstance(SchemaInspector::class);
+        }
 
         DB::enableQueryLog();
         DB::flushQueryLog();

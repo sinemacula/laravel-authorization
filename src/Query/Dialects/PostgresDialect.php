@@ -208,23 +208,66 @@ final readonly class PostgresDialect implements Dialect
     #[\Override]
     public function isExactCollation(Connection $connection, string $table, array $column): bool
     {
-        $segments = \explode('.', $table);
+        $name = \is_string($column['name'] ?? null) ? $column['name'] : '';
 
-        if (\count($segments) > 2) {
-            return false;
+        return ($this->exactColumns($connection, [$table], [$name])[$table] ?? []) !== [];
+    }
+
+    /**
+     * Return which of the columns each table has and compares byte for byte, in
+     * one query of the write connection's catalogue. A table is found where
+     * Laravel describes it, in the schema it names or the current one, and only
+     * when its name finds the same table in a query; any other has none.
+     *
+     * @param  \Illuminate\Database\Connection  $connection
+     * @param  list<string>  $tables
+     * @param  list<string>  $columns
+     * @return array<string, list<string>>
+     */
+    #[\Override]
+    public function exactColumns(Connection $connection, array $tables, array $columns): array
+    {
+        $quoted = static fn (string $part): string => '"' . \str_replace('"', '""', $part) . '"';
+        $exact  = \array_fill_keys($tables, []);
+        $asked  = [];
+
+        foreach ($tables as $table) {
+            $segments = \explode('.', $table);
+
+            if (\count($segments) > 2) {
+                continue;
+            }
+
+            $name   = $connection->getTablePrefix() . \array_pop($segments);
+            $schema = $segments[0] ?? null;
+
+            \array_push($asked, $table, $schema, $name, \implode('.', \array_map($quoted, [...$segments, $name])));
         }
 
-        $quoted   = static fn (string $part): string => '"' . \str_replace('"', '""', $part) . '"';
-        $name     = $connection->getTablePrefix() . \array_pop($segments);
-        $relation = \implode('.', \array_map($quoted, [...$segments, $name]));
-        $row      = $connection->selectOne(
-            'select a.attcollation = 0 or c.collisdeterministic as exact from pg_catalog.pg_attribute a'
+        if ($asked === [] || $columns === []) {
+            return $exact;
+        }
+
+        $values = \implode(', ', \array_fill(0, \intdiv(\count($asked), 4), '(CAST(? AS text), CAST(? AS text), CAST(? AS text), CAST(? AS text))'));
+        $names  = \implode(', ', \array_fill(0, \count($columns), '?'));
+        $rows   = $connection->selectFromWriteConnection(
+            "select asked.name as table_name, a.attname as column_name from (values {$values}) as asked (name, in_schema, in_table, relation)"
+            . ' join pg_catalog.pg_class t on t.oid = to_regclass(asked.relation) and t.relname = asked.in_table'
+            . ' join pg_catalog.pg_namespace n on n.oid = t.relnamespace and n.nspname = coalesce(asked.in_schema, current_schema())'
+            . ' join pg_catalog.pg_attribute a on a.attrelid = t.oid and a.attnum > 0 and not a.attisdropped'
             . ' left join pg_catalog.pg_collation c on c.oid = a.attcollation'
-            . ' where a.attrelid = to_regclass(CAST(? AS text)) and a.attname = ? and a.attnum > 0 and not a.attisdropped',
-            [$relation, \is_string($column['name'] ?? null) ? $column['name'] : ''],
+            . " where a.attname in ({$names}) and (a.attcollation = 0 or c.collisdeterministic)",
+            [...$asked, ...$columns],
         );
 
-        return $row !== null && (((array) $row)['exact'] ?? false) === true;
+        foreach ($rows as $row) {
+            /** @var array{table_name: string, column_name: string} $found */
+            $found = (array) $row;
+
+            $exact[$found['table_name']][] = $found['column_name'];
+        }
+
+        return $exact;
     }
 
     /**
