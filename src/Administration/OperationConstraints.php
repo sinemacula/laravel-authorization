@@ -289,7 +289,8 @@ final class OperationConstraints
      * Return the actor's rank, null for none, in the grant's own tenant and
      * application, and the most senior rank the grantee would hold anywhere the
      * change reaches, `PHP_INT_MAX` for none; or null when either side's rank,
-     * or the reach, cannot be read.
+     * or the reach, cannot be read. A role a sync grants is weighed on what the
+     * grantee holds without the grants the same sync revokes.
      *
      * @param  \SineMacula\Laravel\Authorization\Administration\OperationResource  $operation
      * @param  \SineMacula\Laravel\Authorization\Administration\OperationChange  $change
@@ -305,7 +306,7 @@ final class OperationConstraints
         }
 
         try {
-            $held = RankComparison::rankAcross($target, $change->scope);
+            $held = RankComparison::rankAcross($target, $change->scope, $change->revoked);
         } catch (\Throwable) {
             return null;
         }

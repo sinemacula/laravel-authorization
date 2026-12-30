@@ -11,6 +11,8 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Administration\RankComparison;
+use SineMacula\Laravel\Authorization\Administration\RevokedGrants;
+use SineMacula\Laravel\Authorization\Models\BreakGlassActivation;
 use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Services\GrantService;
 use SineMacula\Laravel\Authorization\Subject;
@@ -396,6 +398,47 @@ final class RankComparisonTest extends TestCase
         self::assertSame(2, RankComparison::rankAcross($target, new GrantScope($tenant)));
         self::assertSame(2, RankComparison::rankAcross($target, GrantScope::platform()));
         self::assertSame(7, RankComparison::rankAcross($target, new GrantScope(new Reference('tenant', 'b'))));
+    }
+
+    /**
+     * The role grants given as revoked are left out of the rank; the same role
+     * held by another grant, by another holder's or by a live activation still
+     * counts.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAGrantBeingRevokedIsLeftOut(): void
+    {
+        $target = self::holding('target', 7);
+        $senior = Role::create(['name' => 'senior', 'rank' => 1]);
+        $tenant = new Reference('tenant', 'a');
+        $holder = Reference::of($target);
+        $rank   = static fn (Reference $grantee, ?Reference $in = null, ?string $application = null): ?int => RankComparison::rankAcross(
+            $target,
+            GrantScope::platform(),
+            new RevokedGrants($grantee, new GrantScope($in, $application), [$senior->id => true]),
+        );
+
+        GrantService::instance()?->grantRole($target, $senior);
+
+        self::assertSame(1, RankComparison::rankAcross($target, GrantScope::platform()));
+        self::assertSame(7, $rank($holder));
+        self::assertSame(1, $rank(new Reference($holder->type, 'other')));
+        self::assertSame(1, $rank($holder, $tenant));
+
+        self::activate($target, $senior);
+
+        self::assertSame(1, $rank($holder));
+
+        GrantService::instance()?->revokeRole($target, $senior);
+        BreakGlassActivation::query()->toBase()->delete();
+        GrantService::instance()?->grantRole($target, $senior, tenant: $tenant, application: 'billing');
+
+        self::assertSame(7, $rank($holder, $tenant, 'billing'));
+        self::assertSame(1, $rank($holder, $tenant));
+        self::assertSame(1, $rank($holder));
     }
 
     /**

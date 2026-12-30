@@ -62,7 +62,9 @@ administration never grants anything it cannot justify.
 
 6. **Batches decompose and are atomic.** A sync, `revokeAll()`, `removeAll()` and `detachAll()` decide each change under
    its own action, all before any is written, so one refusal writes and reports nothing, and no change is decided on
-   authority an earlier change would have handed out. There is no blanket action. `revokeAll()` decides
+   authority an earlier change would have handed out. A sync of roles weighs the grantee's rank, for each role it
+   grants, without the grants it revokes (decision 10, `Administration\RevokedGrants`, carried by those changes alone, so
+   no other check made meanwhile sees it), and a role is swapped in one call. There is no blanket action. `revokeAll()` decides
    `boundary.remove` for each boundary it removes and `break-glass.revoke` for each unexpired activation it ends, in the
    activation's scope. A sync judges which kept rows are live at one instant and re-arms as of the same instant, so a
    row it decided as kept unchanged is never re-armed undecided, even when it expires before it is written. A role a
@@ -139,7 +141,8 @@ administration never grants anything it cannot justify.
       strictly senior to the most senior rank the grantee holds, by a grant or a live break-glass activation, anywhere
       the change reaches (platform-wide, the grant's tenant and its ancestors, the tenants below for a grant reaching
       below, every tenant for a platform-wide grant, any application for a grant to every application,
-      `RankComparison::rankAcross()`), and to the rank a role grant would give it, or the change is
+      `RankComparison::rankAcross()`, a role a sync grants leaving out the exact grants that sync revokes, which are
+      decided with it, and nothing else), and to the rank a role grant would give it, or the change is
       `administration.rank` (`administration.rank_uncomparable` when a side or the reach cannot be read), a revocation,
       a sync, `revokeAll()`, a boundary change and a call that changes nothing included, so a refusal never depends on
       what the grantee holds;
@@ -450,6 +453,8 @@ administration never grants anything it cannot justify.
   authority held before them, and a screen and the service agreeing over random grants.
 - `SyncQueryBudgetTest` -- a sync of a role's permissions or a grantee's permissions costs the same for ten as for two,
   trusted or delegated; a delegated sync of roles costs three queries for each further role.
+- `RoleSwapTest` -- a sync that swaps a role: by a peer, refused when any revocation or grant is, or when a role left
+  held outranks the actor, with the hooks and exclusions seeing the whole call.
 - `SharedReadsTest` -- a read is shared only while the changes are decided.
 - `DelegatedGrantQueryBudgetTest` -- a delegated grant and a sync's additions read as much with unrelated resource
   policies and guardrails as without.

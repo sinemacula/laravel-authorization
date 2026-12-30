@@ -33,6 +33,7 @@ final readonly class OperationChange
      * @param  \SineMacula\Laravel\Authorization\Support\GrantScope  $scope
      * @param  \DateTimeInterface|null  $expiresAt
      * @param  bool  $isUnchanged
+     * @param  \SineMacula\Laravel\Authorization\Administration\RevokedGrants|null  $revoked
      */
     public function __construct(
 
@@ -50,6 +51,9 @@ final readonly class OperationChange
 
         /** Whether the change changes nothing. */
         public bool $isUnchanged = false,
+
+        /** The role grants the same sync revokes from the grantee; null for a change made alone. */
+        public ?RevokedGrants $revoked = null,
     ) {
         $this->expiresAt = UtcDateTime::toUtc($expiresAt);
     }

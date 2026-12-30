@@ -6,6 +6,7 @@ namespace SineMacula\Laravel\Authorization\Services\Support;
 
 use Illuminate\Database\Eloquent\Model;
 use SineMacula\Laravel\Authorization\Administration\OperationResource;
+use SineMacula\Laravel\Authorization\Administration\RevokedGrants;
 use SineMacula\Laravel\Authorization\Config\TableNames;
 use SineMacula\Laravel\Authorization\Database\AuthorizationConnection;
 use SineMacula\Laravel\Authorization\Enums\GrantTarget;
@@ -68,8 +69,9 @@ final class GrantChanges
      * reach it had. Each kept row is decided in the scope the plan writes it in
      * (`SyncPlan::scopeOf()`). The sync judges the live rows at one instant and
      * re-arms its rows as of the same instant, so a row decided as kept
-     * unchanged is never re-armed; a sync that changes nothing at all decides
-     * its revocation unchanged, so its action is still decided.
+     * unchanged is never re-armed. Each role kept names the grants the sync
+     * revokes, which its rank is weighed without. A sync that changes nothing
+     * at all decides its revocation unchanged, so its action is still decided.
      *
      * @param  \SineMacula\Laravel\Authorization\Services\Support\SyncPlan  $plan
      * @param  \SineMacula\Laravel\Authorization\Support\Reference  $grantee
@@ -83,13 +85,14 @@ final class GrantChanges
         $kind    = $plan->kind;
         $changes = [];
         $kept    = self::keptAsHeld($live, $plan->reaches);
+        $dropped = $kind === GrantTarget::ROLE ? new RevokedGrants($grantee, $plan->written, $revoked) : null;
 
         foreach ($plan->keep as $model) {
             $id        = self::key($model);
             $scope     = $plan->scopeOf($id);
             $changes[] = \in_array($id, $kept, true)
-                ? OperationResource::unchanged($kind->grantAction(), $grantee, $model, $scope)
-                : OperationResource::grant($kind->grantAction(), $grantee, $model, $scope, self::expiryOf($live, $id, $expiresAt), \array_key_exists($id, $live));
+                ? OperationResource::unchanged($kind->grantAction(), $grantee, $model, $scope, $dropped)
+                : OperationResource::grant($kind->grantAction(), $grantee, $model, $scope, self::expiryOf($live, $id, $expiresAt), \array_key_exists($id, $live), $dropped);
         }
 
         foreach ($kind->find(\array_map(\strval(...), \array_keys($revoked))) as $model) {
