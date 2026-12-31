@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use Carbon\CarbonImmutable;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Cache\Repository;
+use Illuminate\Database\Events\TransactionCommitting;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
@@ -94,6 +95,59 @@ final class OperationScopeTest extends TestCase
 
         self::assertSame('done', $result);
         self::assertSame([$operation, $operation, 1, 1], $seen);
+    }
+
+    /**
+     * What a delegated operation resolved is dropped when it fails, in its work
+     * or as it commits; what a trusted one resolved, or one that succeeds,
+     * stands.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAFailedDelegatedOperationLeavesNothingResolved(): void
+    {
+        $this->useAnAuthorizationConnection();
+
+        $cache = new ResolutionCache;
+        $user  = new StubGrantee(['id' => 'user']);
+        $reads = 0;
+
+        $this->app?->instance(ResolutionCache::class, $cache);
+
+        $resolve = static function () use ($cache, $user, &$reads): int {
+            $cache->rememberRoles($user, static function () use (&$reads): Resolution {
+                $reads++;
+
+                return new Resolution([]);
+            });
+
+            return $reads;
+        };
+
+        $delegated = new Operation('op', new Reference('user', '1'), CarbonImmutable::now('UTC'), false);
+        $refuse    = static fn (): never => throw new \RuntimeException('refused');
+        $attempt   = static function (Operation $operation, \Closure $end) use ($resolve): int {
+            try {
+                OperationScope::run($operation, static function () use ($resolve, $end): void {
+                    $resolve();
+                    $end();
+                });
+            } catch (\RuntimeException) {
+                return $resolve();
+            }
+
+            return $resolve();
+        };
+
+        self::assertSame(1, $attempt(Operation::begin(), $refuse));
+        self::assertSame(1, $attempt($delegated, static fn (): null => null));
+        self::assertSame(2, $attempt($delegated, $refuse));
+
+        Event::listen(TransactionCommitting::class, $refuse);
+
+        self::assertSame(3, $attempt($delegated, static fn (): null => null));
     }
 
     /**

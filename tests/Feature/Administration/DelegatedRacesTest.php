@@ -303,6 +303,47 @@ final class DelegatedRacesTest extends TestCase
     }
 
     /**
+     * A refused call leaves nothing it resolved to a later check: what a
+     * listener checked during it, on a chain that has moved since, unreported,
+     * is resolved again.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testARefusalLeavesNothingToALaterCheck(): void
+    {
+        [$parent, $child] = \array_map(self::createTenant(...), ['parent', 'child']);
+
+        $tree = (new StubTenantTree)->put(Reference::of($child), Reference::of($parent));
+
+        $this->app?->instance(TenantTree::class, $tree);
+
+        $admin = self::user('admin');
+
+        self::grants()->grantPermission($admin, self::permission('posts:read'), tenant: $parent, includeSubtree: true);
+        $this->actAsTenant($child);
+
+        $actor = ActingContext::for($admin);
+
+        self::assertTrue($actor->decide('posts:read')->isAllowed());
+
+        Event::listen(DecisionEvaluated::class, static function (DecisionEvaluated $event) use ($actor, $child, $tree): void {
+            if ($event->action !== Actions::PERMISSION_GRANT) {
+                return;
+            }
+
+            $tree->put(Reference::of($child), null);
+            $actor->decide('posts:read');
+        });
+
+        $refusal = self::refusalOf(static fn (): GrantOutcome => self::grants()->grantPermission(self::user('user'), self::permission('posts:edit'), actor: $actor));
+
+        self::assertSame(DecisionReason::NO_MATCH, $refusal->getReason());
+        self::assertFalse($actor->decide('posts:read')->isAllowed());
+    }
+
+    /**
      * A tenant moved below the grant's tenant after the decision, with no
      * report of it here, has the grant tried again, and refused now that the
      * grantee holds a more senior role in its reach.

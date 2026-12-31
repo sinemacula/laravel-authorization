@@ -55,7 +55,8 @@ final readonly class TenantChain
      *
      * While a batch of checks is open, the tree is asked for a tenant's
      * ancestors once (see `ResolutionCache::answerTree()`), unless they are
-     * read afresh, which replaces the answer kept.
+     * read afresh, which replaces the answer kept. A chain the delegated
+     * operation running pinned is returned as pinned, unless read afresh.
      *
      * @param  \SineMacula\Laravel\Authorization\Support\Reference|null  $tenant
      * @param  \SineMacula\Laravel\Authorization\Contracts\TenantTree  $tree
@@ -67,6 +68,12 @@ final readonly class TenantChain
     {
         if ($tenant === null) {
             return new self;
+        }
+
+        $pinned = $isFresh ? null : OperationScope::pins()?->chain($tenant);
+
+        if ($pinned !== null) {
+            return new self($pinned, $isBelow);
         }
 
         $ancestors = static fn (): array => $tree->ancestors($tenant);
@@ -81,7 +88,8 @@ final readonly class TenantChain
     /**
      * Determine whether the tenant is the ancestor or below it in the bound
      * tree. The platform is within no tenant. While a batch of checks is open,
-     * the tree is asked about each pair of tenants once.
+     * the tree is asked about each pair of tenants once; a chain the delegated
+     * operation running pinned answers without it.
      *
      * @param  \SineMacula\Laravel\Authorization\Support\Reference|null  $tenant
      * @param  \SineMacula\Laravel\Authorization\Support\Reference  $ancestor
@@ -91,6 +99,12 @@ final readonly class TenantChain
     {
         if ($tenant === null) {
             return false;
+        }
+
+        $pinned = OperationScope::pins()?->chain($tenant);
+
+        if ($pinned !== null) {
+            return \in_array([$ancestor->type, $ancestor->id], \array_map(static fn (Reference $within): array => [$within->type, $within->id], $pinned), true);
         }
 
         $tree     = self::tree();

@@ -276,12 +276,15 @@ administration never grants anything it cannot justify.
     chain of each tenant is read afresh and pinned, and `treeChanged()` reported meanwhile marks every running
     delegated operation moved (`OperationScope::treeChanged()`).
 
-    What several decisions of one operation read alike, such as the actor's rank or what limits it in a grant's reach,
-    is read once while they are decided and dropped after (`Administration\SharedReads`). The tenants below a grant's
-    tenant are read once too and pinned.
+    What several decisions of one operation read alike, such as the actor's rank, the chain of its roles or what limits
+    it in a grant's reach, is read once while they are decided and dropped after (`Administration\SharedReads`). A
+    tenant's chain is read once, when it is pinned, and every decision reads it as pinned until the validation
+    (`DependencyPins::chain()`); the validation, and the coverage check after it, ask the tree again. The tenants below
+    a grant's tenant are read once too and pinned. While break-glass is disabled no activation counts, so these
+    sets leave them out; `revokeAll()` still locks and ends them.
 
-    Once every change is allowed, and before anything is written, every pinned set is read again, once as a decision
-    reads it and once under the lock, and every chain afresh; anything that differs (a row written, inserted or removed,
+    Once every change is allowed, and before anything is written, every pinned set is read again as a decision reads it,
+    on MySQL and MariaDB under the lock too, and every chain afresh; anything that differs (a row written, inserted or removed,
     a snapshot older than the locks, a tenant moved) throws `DependencyChangedException`. The write then touches only
     what was decided: `revokeAll()` and `BoundaryService::removeAll()` delete exactly the decided rows by key,
     `revokeAll()` ends exactly the activations it locked and decided, and a row decided as held by a sync, or a boundary
@@ -306,9 +309,13 @@ administration never grants anything it cannot justify.
     tried again, or thrown as `TransactionConflictException` inside the application's transaction.
 
     What each database gives: PostgreSQL and MySQL hold the row locks until the transaction ends, so a concurrent write
-    of a locked row waits, and the second read catches an insertion the locks do not cover (PostgreSQL's read committed)
+    of a locked row waits, and the validation catches an insertion the locks do not cover (PostgreSQL's read committed)
     or a snapshot older than the locks (MySQL's repeatable read, whose next-key locks also hold back most insertions).
-    SQLite serialises writers and compiles no row lock, so the locks are a no-op there and the second read alone catches
+    PostgreSQL and SQLite are read once, without the lock, since a second read under it finds nothing more there. The
+    validation is one last look at each set, not a lock on what is not there: a row inserted after it, which no lock
+    holds back, is not seen, nor, inside an application's transaction at PostgreSQL's repeatable read, is one inserted
+    since that transaction's snapshot.
+    SQLite serialises writers and compiles no row lock, so the locks are a no-op there and the validation alone catches
     a change; the tests reach that path by making the change between a read and the write from a listener.
 
     The protocol takes no lock until the service first reads what the operation changes, and a service's work starts

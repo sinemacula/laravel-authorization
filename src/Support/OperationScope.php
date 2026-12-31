@@ -386,18 +386,27 @@ final class OperationScope
 
         $operation = $operation->withoutClient();
 
-        return $connection->transaction(static function () use ($operation, $work, $pins, $retried): mixed {
-            self::$operations[] = $operation;
-            self::$pins[]       = $pins;
-            self::$retried[]    = $retried;
+        try {
+            return $connection->transaction(static function () use ($operation, $work, $pins, $retried): mixed {
+                self::$operations[] = $operation;
+                self::$pins[]       = $pins;
+                self::$retried[]    = $retried;
 
-            try {
-                return $work($operation);
-            } finally {
-                \array_pop(self::$operations);
-                \array_pop(self::$pins);
-                \array_pop(self::$retried);
+                try {
+                    return $work($operation);
+                } finally {
+                    \array_pop(self::$operations);
+                    \array_pop(self::$pins);
+                    \array_pop(self::$retried);
+                }
+            });
+        } catch (\Throwable $exception) {
+            // What a delegated try resolved read chains that may have moved.
+            if ($pins !== null) {
+                ResolutionCache::instance()?->tenantChanged(true);
             }
-        });
+
+            throw $exception;
+        }
     }
 }

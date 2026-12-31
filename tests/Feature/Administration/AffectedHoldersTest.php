@@ -100,6 +100,24 @@ final class AffectedHoldersTest extends TestCase
     }
 
     /**
+     * With break-glass disabled, an activation counts for nothing, and the
+     * activations are not read.
+     *
+     * @return void
+     */
+    public function testNoActivationIsReadWithBreakGlassDisabled(): void
+    {
+        $role = Role::query()->create(['name' => 'responder']);
+
+        self::activate(self::user('one'), $role);
+        self::switchBreakGlass(false);
+        DB::enableQueryLog();
+
+        self::assertSame([], self::ids(self::holdersOf($role)));
+        self::assertStringNotContainsString('break_glass_activations', \implode("\n", \array_column(DB::getQueryLog(), 'query')));
+    }
+
+    /**
      * A holder whose grant of the role has expired is still reached, since
      * re-arming the grant restores what it carried: it counts toward the limit,
      * and a change to the role is refused on its live rank elsewhere and, when

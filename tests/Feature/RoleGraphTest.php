@@ -4,6 +4,7 @@ declare(strict_types = 1);
 
 namespace Tests\Feature;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -13,6 +14,9 @@ use SineMacula\Laravel\Authorization\Exceptions\RoleHierarchyCycleException;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Scopes\TenantScope;
+use SineMacula\Laravel\Authorization\Support\Operation;
+use SineMacula\Laravel\Authorization\Support\OperationScope;
+use SineMacula\Laravel\Authorization\Support\Reference;
 use SineMacula\Laravel\Authorization\Support\RoleGraph;
 use Tests\Concerns\ActsAsTenant;
 use Tests\TestCase;
@@ -528,6 +532,31 @@ final class RoleGraphTest extends TestCase
         self::assertEqualsCanonicalizing([['id' => $read->id, 'name' => 'posts:read'], ['id' => $edit->id, 'name' => 'posts:edit']], $carried->byRole[$leaf->id] ?? null);
         self::assertSame([], RoleGraph::carriedWithin([])->byRole);
         self::assertNull(RoleGraph::permissionsWithin(RoleGraph::reach([$leaf->id]), [$leaf->id])?->byRole);
+    }
+
+    /**
+     * The decisions of a delegated operation read the chains of the same roles
+     * once, in whatever order they are given, and those of others on their own;
+     * once the decisions end, each is read again.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testTheDecisionsReadAChainOnce(): void
+    {
+        [$a, $b]   = self::ids([...self::chainOf(1, 'a'), ...self::chainOf(1, 'b')]);
+        $operation = new Operation('op', new Reference('user', 'admin'), CarbonImmutable::now('UTC'), false);
+        $reach     = static function () use ($a, $b): void {
+            self::assertEqualsCanonicalizing([$a, $b], \array_keys(RoleGraph::reach([$a, $b])));
+            self::assertEqualsCanonicalizing([$a, $b], \array_keys(RoleGraph::reach([$b, $a])));
+            self::assertSame([$a], \array_keys(RoleGraph::reach([$a])));
+        };
+
+        OperationScope::run($operation, static function () use ($reach): void {
+            self::assertSame(2, self::queriesFor(static fn () => OperationScope::delegatedPins()->shared->during($reach)));
+            self::assertSame(3, self::queriesFor($reach));
+        });
     }
 
     /**

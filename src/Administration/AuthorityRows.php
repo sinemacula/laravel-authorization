@@ -286,7 +286,11 @@ final class AuthorityRows
         $pairs    = static fn (Builder $query): Builder => self::pairs($query, 'authorizable_type', 'authorizable_id', $grantees);
 
         $this->roles(...$this->lockKeys($pairs(self::table('authorizable_roles')), 'role_id'));
-        $this->roles(...$this->lockKeys(BreakGlassActivations::live($pairs(self::table('break_glass')), TableNames::get('break_glass')), 'role_id'));
+
+        if (BreakGlassActivations::isEnabled()) {
+            $this->roles(...$this->lockKeys(BreakGlassActivations::live($pairs(self::table('break_glass')), TableNames::get('break_glass')), 'role_id'));
+        }
+
         $this->permissions(...$this->lockKeys($pairs(self::table('authorizable_permissions')), 'permission_id'));
         $this->policies(...$this->lockKeys($pairs(self::table('authorizable_policies')), 'policy_id'));
         $this->policies(...$this->lockKeys($pairs(self::table('authorizable_boundaries')), 'policy_id'));

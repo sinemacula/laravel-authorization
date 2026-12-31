@@ -127,7 +127,10 @@ final class AffectedHolders
         $roles = self::withRolesBelow($keys);
 
         $this->addFrom(self::table('authorizable_roles')->whereIn('role_id', $roles));
-        $this->addFrom(BreakGlassActivations::live(self::table('break_glass')->whereIn('role_id', $roles), TableNames::get('break_glass')));
+
+        if (BreakGlassActivations::isEnabled()) {
+            $this->addFrom(BreakGlassActivations::live(self::table('break_glass')->whereIn('role_id', $roles), TableNames::get('break_glass')));
+        }
 
         return $this;
     }

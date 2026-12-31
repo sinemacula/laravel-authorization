@@ -115,6 +115,13 @@ final class ResolvedTenant
      */
     public function chain(TenantTree $tree): TenantChain
     {
+        // Held from before the operation's locks, the chain may be older.
+        if ($this->tenant !== null && OperationScope::pins()?->chain(new Reference(...TenantScope::extractTenantPair($this->tenant))) !== null) {
+            $this->chain = null;
+
+            return $this->read($tree, false);
+        }
+
         if ($this->chain === null || $this->chain[0] !== $tree || $this->chain[2] !== TenantScope::treeVersion()) {
             $this->chain = [$tree, $this->read($tree, false), TenantScope::treeVersion()];
         }
