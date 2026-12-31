@@ -390,14 +390,14 @@ final class RoleObserver
     }
 
     /**
-     * Discard a version set on a stored role, which only a change raises.
+     * Discard a version set on the model, which only a change raises.
      *
      * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
      * @return void
      */
     private static function discardVersion(Role $role): void
     {
-        if (!$role->exists || !$role->isDirty('version')) {
+        if (!$role->isDirty('version')) {
             return;
         }
 

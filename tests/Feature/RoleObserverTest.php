@@ -721,6 +721,22 @@ final class RoleObserverTest extends TestCase
     }
 
     /**
+     * A role read without its version is updated, and its version raised, as
+     * any other.
+     *
+     * @return void
+     */
+    public function testUpdatesARoleReadWithoutItsVersion(): void
+    {
+        Role::query()->create(['name' => 'editor']);
+
+        $role = Role::query()->select(['id', 'name', 'guard', 'parent_id', 'tenant_type', 'tenant_id', 'is_system'])->sole();
+
+        self::assertTrue($role->forceFill(['description' => 'Edits'])->save());
+        self::assertEquals(2, DB::table('roles')->value('version'));
+    }
+
+    /**
      * Record the class of every role model hydrated from here on.
      *
      * @return \ArrayObject<int, string>
