@@ -60,6 +60,9 @@ final class RoleObserver
      * changed, the pairs of mutually exclusive roles (see `ExclusionGuard`)
      * before any persistence.
      *
+     * A version set on the model is discarded first, before Eloquent asks
+     * whether the model is dirty, so one set alone writes nothing.
+     *
      * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
      * @return void
      *
@@ -75,6 +78,8 @@ final class RoleObserver
      */
     public function saving(Role $role): void
     {
+        self::discardVersion($role);
+
         RecordOwner::assertValid($role, 'role');
         $this->assertNoSystemRoleNameIsShared($role);
         $this->assertParity($role);
@@ -90,10 +95,10 @@ final class RoleObserver
 
     /**
      * Keep the catalogue key to the sync (see `CatalogueKeys`), here rather
-     * than on save so an increment is checked too, discard a version set on the
-     * model, which only a change raises, and capture the changed fields' values
-     * before the update, so the paired `updated` hook can report a complete
-     * before/after diff.
+     * than on save so an increment is checked too, discard a version set since
+     * the save began or before an increment, and capture the changed fields'
+     * values before the update, so the paired `updated` hook can report a
+     * complete before/after diff.
      *
      * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
      * @return void
@@ -103,10 +108,7 @@ final class RoleObserver
     public function updating(Role $role): void
     {
         CatalogueKeys::assertKept($role);
-
-        if ($role->isDirty('version')) {
-            $role->setAttribute('version', $role->getRawOriginal('version'));
-        }
+        self::discardVersion($role);
 
         RecordChanges::capture($role);
     }
@@ -385,5 +387,20 @@ final class RoleObserver
             $parent ??= $ancestor?->name;
             $current = $ancestor?->parent_id;
         }
+    }
+
+    /**
+     * Discard a version set on the model, which only a change raises.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
+     * @return void
+     */
+    private static function discardVersion(Role $role): void
+    {
+        if (!$role->isDirty('version')) {
+            return;
+        }
+
+        $role->setAttribute('version', $role->getRawOriginal('version'));
     }
 }
