@@ -684,10 +684,40 @@ final class RoleObserverTest extends TestCase
         $role->save();
         self::assertEquals([2, 2], [$role->version, DB::table('roles')->value('version')]);
 
+        $updated = DB::table('roles')->value('updated_at');
+
+        $this->travel(1)->minutes();
+        Event::fake([RoleUpdated::class]);
+
         $role->forceFill(['version' => 1])->save();
+        Event::assertNotDispatched(RoleUpdated::class);
+        self::assertSame($updated, DB::table('roles')->value('updated_at'));
         self::assertEquals([2, 2], [$role->version, DB::table('roles')->value('version')]);
 
         self::assertSame(1, tap((new Role)->forceFill(['name' => 'author', 'version' => 9]))->save()->version);
+    }
+
+    /**
+     * A version set by a listener that runs after the observer, or before an
+     * increment, is discarded too, and is no part of the change reported.
+     *
+     * @return void
+     */
+    public function testAVersionSetLateOrBeforeAnIncrementIsDiscarded(): void
+    {
+        $role = Role::query()->create(['name' => 'editor']);
+
+        Event::fake([RoleUpdated::class]);
+        Role::saving(static fn (Role $saved) => $saved->forceFill(['version' => 40]));
+
+        $role->forceFill(['description' => 'Edits'])->save();
+        self::assertEquals([2, 2], [$role->version, DB::table('roles')->value('version')]);
+
+        $role->forceFill(['version' => 40])->increment('version', 0, ['description' => 'Writes']);
+        self::assertEquals([3, 3], [$role->version, DB::table('roles')->value('version')]);
+
+        Event::assertDispatchedTimes(RoleUpdated::class, 2);
+        Event::assertNotDispatched(RoleUpdated::class, static fn (RoleUpdated $event): bool => \array_key_exists('version', $event->changes['after']));
     }
 
     /**
