@@ -384,7 +384,7 @@ final class AffectedHolders
         /** @var list<string> $below */
         $below = \array_column($rows, $model->getKeyName());
 
-        $named = \array_values(\array_unique([...$keys, ...$below]));
+        $named = [...$keys, ...$below];
 
         /** @var list<string> $locked */
         $locked = \array_column(self::pin(self::table('roles')->whereIn($model->getKeyName(), $named)->orWhereIn('parent_id', $below)), $model->getKeyName());

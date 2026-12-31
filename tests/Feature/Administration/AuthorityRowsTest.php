@@ -243,13 +243,14 @@ final class AuthorityRowsTest extends TestCase
      */
     public function testARoleMadeBeforeTheLockIsAConflict(): void
     {
-        $key = (string) Str::uuid7();
+        $known = Role::query()->create(['name' => 'known'])->id;
+        $key   = (string) Str::uuid7();
 
         self::raceOnQuery('/with recursive authorization_role_chain/', static fn (): Role => Role::query()->forceCreate(['id' => $key, 'name' => 'late']));
 
         $this->expectException(DependencyChangedException::class);
 
-        AuthorityRows::in(self::pins(), DependencyPhase::TARGET)->roles($key)->lock();
+        AuthorityRows::in(self::pins(), DependencyPhase::TARGET)->roles($known, $key)->lock();
     }
 
     /**

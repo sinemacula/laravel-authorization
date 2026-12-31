@@ -351,14 +351,15 @@ final class AffectedHoldersTest extends TestCase
      */
     public function testARoleMadeBeforeTheLockIsWeighed(): void
     {
-        $key  = (string) Str::uuid7();
-        $user = self::user('one');
-        $make = static fn (): GrantOutcome => self::grants()->grantRole($user, Role::query()->forceCreate(['id' => $key, 'name' => 'late']));
+        $known = Role::query()->create(['name' => 'known'])->id;
+        $key   = (string) Str::uuid7();
+        $user  = self::user('one');
+        $make  = static fn (): GrantOutcome => self::grants()->grantRole($user, Role::query()->forceCreate(['id' => $key, 'name' => 'late']));
 
         self::raceOnQuery('/with recursive authorization_roles_below/', $make);
 
         $operation = new Operation('op', new Reference('user', 'admin'), CarbonImmutable::now('UTC'), false);
-        $holders   = OperationScope::run($operation, static fn (): ?array => AffectedHolders::none()->ofRoles([$key])->holders());
+        $holders   = OperationScope::run($operation, static fn (): ?array => AffectedHolders::none()->ofRoles([$known, $key])->holders());
 
         self::assertSame(['one'], self::ids($holders));
     }
