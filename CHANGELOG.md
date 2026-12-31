@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.1](https://github.com/sinemacula/laravel-authorization/compare/v0.10.0...v0.10.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* write nothing when only a role's version is set ([#324](https://github.com/sinemacula/laravel-authorization/issues/324)) ([c026401](https://github.com/sinemacula/laravel-authorization/commit/c026401302e23185e75ba0ab893929d255ed4a1b))
+
 ## [0.10.0](https://github.com/sinemacula/laravel-authorization/compare/v0.9.0...v0.10.0) (2026-12-30)
 
 
