@@ -384,10 +384,12 @@ final class AffectedHolders
         /** @var list<string> $below */
         $below = \array_column($rows, $model->getKeyName());
 
-        /** @var list<string> $locked */
-        $locked = \array_column(self::pin(self::table('roles')->whereIn($model->getKeyName(), $below)->orWhereIn('parent_id', $below)), $model->getKeyName());
+        $named = \array_values(\array_unique([...$keys, ...$below]));
 
-        // A role moved below one of them since the read has holders not read.
+        /** @var list<string> $locked */
+        $locked = \array_column(self::pin(self::table('roles')->whereIn($model->getKeyName(), $named)->orWhereIn('parent_id', $below)), $model->getKeyName());
+
+        // A role made, or moved below one, since the read has holders not read.
         if (\array_diff($locked, $below) !== []) {
             throw DependencyChangedException::rows(TableNames::get('roles'));
         }

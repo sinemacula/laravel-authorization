@@ -8,11 +8,13 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Administration\ActingContext;
 use SineMacula\Laravel\Authorization\Administration\AffectedHolders;
 use SineMacula\Laravel\Authorization\Administration\DocumentComparison;
 use SineMacula\Laravel\Authorization\Enums\DependencyPhase;
+use SineMacula\Laravel\Authorization\Enums\GrantOutcome;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
 use SineMacula\Laravel\Authorization\Exceptions\AuthorizationException;
 use SineMacula\Laravel\Authorization\Exceptions\DependencyChangedException;
@@ -336,6 +338,28 @@ final class AffectedHoldersTest extends TestCase
         });
 
         self::assertCount(1, $raced);
+        self::assertSame(['one'], self::ids($holders));
+    }
+
+    /**
+     * A role named before it exists, and made and granted between the read and
+     * the lock, has the operation tried again, and its holders weighed.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testARoleMadeBeforeTheLockIsWeighed(): void
+    {
+        $key  = (string) Str::uuid7();
+        $user = self::user('one');
+        $make = static fn (): GrantOutcome => self::grants()->grantRole($user, Role::query()->forceCreate(['id' => $key, 'name' => 'late']));
+
+        self::raceOnQuery('/with recursive authorization_roles_below/', $make);
+
+        $operation = new Operation('op', new Reference('user', 'admin'), CarbonImmutable::now('UTC'), false);
+        $holders   = OperationScope::run($operation, static fn (): ?array => AffectedHolders::none()->ofRoles([$key])->holders());
+
         self::assertSame(['one'], self::ids($holders));
     }
 

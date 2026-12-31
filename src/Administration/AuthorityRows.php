@@ -341,7 +341,7 @@ final class AuthorityRows
         /** @var class-string<\SineMacula\Laravel\Authorization\Models\Role> $class */
         $class = ModelClasses::get('role');
         $reach = RoleGraph::reach(self::sorted($this->roles));
-        $chain = self::sorted(\array_keys($reach));
+        $chain = self::sorted([...$this->roles, ...\array_keys($reach)]);
         $type  = (new $class)->getMorphClass();
 
         RoleGraph::assertUnmoved($reach, $this->pins->lock($this->phase, self::table('roles')->whereIn('id', $chain)));

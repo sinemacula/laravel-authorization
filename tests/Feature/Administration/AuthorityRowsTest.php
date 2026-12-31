@@ -7,6 +7,7 @@ namespace Tests\Feature\Administration;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Administration\AuthorityRows;
 use SineMacula\Laravel\Authorization\Administration\DependencyPins;
@@ -25,6 +26,7 @@ use SineMacula\Laravel\Authorization\Support\Operation;
 use SineMacula\Laravel\Authorization\Support\PackagePermissions;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use Tests\Concerns\ActivatesBreakGlass;
+use Tests\Concerns\RacesDelegatedCalls;
 use Tests\Concerns\RecordsRowLocks;
 use Tests\Feature\Stubs\StubGrantee;
 use Tests\Feature\Stubs\StubTenantTree;
@@ -46,7 +48,7 @@ use Tests\TestCase;
 #[CoversClass(AuthorityRows::class)]
 final class AuthorityRowsTest extends TestCase
 {
-    use ActivatesBreakGlass, RecordsRowLocks;
+    use ActivatesBreakGlass, RacesDelegatedCalls, RecordsRowLocks;
 
     /** @var list<string> The grant tables, in the order a grantee's rows are locked. */
     private const array GRANTS = ['authorizable_roles', 'break_glass_activations', 'authorizable_permissions', 'authorizable_policies', 'authorizable_boundaries'];
@@ -229,6 +231,25 @@ final class AuthorityRowsTest extends TestCase
         AuthorityRows::in(self::pins(), DependencyPhase::TARGET)->change($parentSet)->lock();
 
         self::assertSame(self::sorted([$role->getKey(), $parent->getKey()]), $locks[1][1] ?? null);
+    }
+
+    /**
+     * A role made between the read of its chain and the lock is a conflict: it
+     * is locked by the key given, though the chain read did not find it.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testARoleMadeBeforeTheLockIsAConflict(): void
+    {
+        $key = (string) Str::uuid7();
+
+        self::raceOnQuery('/with recursive authorization_role_chain/', static fn (): Role => Role::query()->forceCreate(['id' => $key, 'name' => 'late']));
+
+        $this->expectException(DependencyChangedException::class);
+
+        AuthorityRows::in(self::pins(), DependencyPhase::TARGET)->roles($key)->lock();
     }
 
     /**
