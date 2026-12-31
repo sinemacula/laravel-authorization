@@ -30,6 +30,7 @@ use SineMacula\Laravel\Authorization\Support\PackagePermissions;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use Tests\Concerns\ActivatesBreakGlass;
 use Tests\Concerns\CatchesRefusals;
+use Tests\Concerns\RacesDelegatedCalls;
 use Tests\Concerns\RecordsRowLocks;
 use Tests\Feature\Stubs\StubGrantee;
 use Tests\TestCase;
@@ -46,7 +47,7 @@ use Tests\TestCase;
 #[CoversClass(AffectedHolders::class)]
 final class AffectedHoldersTest extends TestCase
 {
-    use ActivatesBreakGlass, CatchesRefusals, RecordsRowLocks;
+    use ActivatesBreakGlass, CatchesRefusals, RacesDelegatedCalls, RecordsRowLocks;
 
     /**
      * A role reaches its grantees and those of every role below it, in any
@@ -305,6 +306,37 @@ final class AffectedHoldersTest extends TestCase
 
         self::assertTrue($changed);
         self::assertStringContainsString('select policy_id from resource_policies where policy_id = ? limit 1', $reads[0] ?? '');
+    }
+
+    /**
+     * A role moved below the one named between the read of the roles below it
+     * and their lock has the operation tried again, and its holders weighed.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testARoleMovedBelowBeforeTheLockIsWeighed(): void
+    {
+        $role  = Role::query()->create(['name' => 'editor']);
+        $moved = Role::query()->create(['name' => 'junior']);
+
+        self::grants()->grantRole(self::user('one'), $moved);
+
+        $move      = static fn (): int => DB::table('roles')->where('id', $moved->id)->update(['parent_id' => $role->id]);
+        $raced     = self::raceOnQuery('/with recursive authorization_roles_below/', $move);
+        $operation = new Operation('op', new Reference('user', 'admin'), CarbonImmutable::now('UTC'), false);
+
+        $holders = OperationScope::run($operation, static function () use ($role): ?array {
+            $holders = self::holdersOf($role);
+
+            OperationScope::delegatedPins()->validate();
+
+            return $holders;
+        });
+
+        self::assertCount(1, $raced);
+        self::assertSame(['one'], self::ids($holders));
     }
 
     /**

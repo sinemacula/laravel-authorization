@@ -8,6 +8,7 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\CoversClass;
+use SineMacula\Laravel\Authorization\Exceptions\DependencyChangedException;
 use SineMacula\Laravel\Authorization\Exceptions\RoleHierarchyCycleException;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Role;
@@ -527,6 +528,36 @@ final class RoleGraphTest extends TestCase
         self::assertEqualsCanonicalizing([['id' => $read->id, 'name' => 'posts:read'], ['id' => $edit->id, 'name' => 'posts:edit']], $carried->byRole[$leaf->id] ?? null);
         self::assertSame([], RoleGraph::carriedWithin([])->byRole);
         self::assertNull(RoleGraph::permissionsWithin(RoleGraph::reach([$leaf->id]), [$leaf->id])?->byRole);
+    }
+
+    /**
+     * The roles as locked are as read while each has the parent read for it, in
+     * any order; one under another parent has moved, unless the hierarchy is
+     * disabled.
+     *
+     * @return void
+     */
+    public function testARoleUnderAnotherParentHasMoved(): void
+    {
+        $reach   = ['a' => 'b', 'b' => null];
+        $locked  = static fn (?string $parent): array => [['id' => 'b', 'parent_id' => $parent, 'name' => 'b'], ['id' => 'a', 'parent_id' => 'b', 'name' => 'a']];
+        $isMoved = static function (?string $parent) use ($reach, $locked): bool {
+            try {
+                RoleGraph::assertUnmoved($reach, $locked($parent));
+            } catch (DependencyChangedException $exception) {
+                self::assertStringContainsString('[roles]', $exception->getMessage());
+
+                return true;
+            }
+
+            return false;
+        };
+
+        self::assertSame([false, true], [$isMoved(null), $isMoved('c')]);
+
+        config(['authorization.hierarchy.enabled' => false]);
+
+        self::assertFalse($isMoved('c'));
     }
 
     /**

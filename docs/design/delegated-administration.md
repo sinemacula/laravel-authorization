@@ -266,6 +266,10 @@ administration never grants anything it cannot justify.
       (`DependencyPins::lockCoverage()`, `Support\GrantRoots::appliesUnderLock()`). A trusted grant, which has no pins,
       reads them under the lock directly.
 
+    The roles above and below a role are read to know which to lock, so they are compared with the rows as locked: a role
+    moved under another parent in between, whose new chain or whose holders were not read, throws
+    `DependencyChangedException`.
+
     Within a part, the rows are locked in `AuthorityRows`' fixed order, each query's keys sorted, and a part never
     locks before an earlier one (a `LogicException`). Every lock is `lockForUpdate()` on the write connection, outside
     every tenant scope, expired grants included. The tenant tree is the application's and cannot be locked, so the
