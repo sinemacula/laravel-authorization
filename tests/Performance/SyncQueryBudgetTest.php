@@ -55,6 +55,9 @@ final class SyncQueryBudgetTest extends TestCase
     /** @var int The most queries a delegated swap of a grantee's role runs. */
     private const int DELEGATED_SWAP_BUDGET = 125;
 
+    /** @var int The most queries MySQL and MariaDB add, whose validation reads each set under the lock too. */
+    private const int LOCKED_VALIDATION = 25;
+
     /** @var list<string> The permissions the syncs list. */
     private array $names = [];
 
@@ -244,7 +247,7 @@ final class SyncQueryBudgetTest extends TestCase
 
         $swap = static fn (): mixed => $grants->syncRoles($user, ['manager'], actor: ActingContext::for($owner), tenant: $tenant, includeSubtree: true);
 
-        self::assertLessThanOrEqual(self::DELEGATED_SWAP_BUDGET, TenantScope::within($tenant, null, static fn (): int => self::queriesOf($swap)));
+        self::assertLessThanOrEqual(self::budget(self::DELEGATED_SWAP_BUDGET), TenantScope::within($tenant, null, static fn (): int => self::queriesOf($swap)));
         self::assertSame(['manager'], Role::query()->whereIn('id', DB::table('authorizable_roles')->where('authorizable_id', 'user')->pluck('role_id'))->pluck('name')->all());
     }
 
@@ -274,8 +277,19 @@ final class SyncQueryBudgetTest extends TestCase
     {
         foreach ($costs as $name => $cost) {
             self::assertSame($cost[0], $cost[1], $name);
-            self::assertLessThanOrEqual($budget, $cost[1], $name);
+            self::assertLessThanOrEqual(self::budget($budget), $cost[1], $name);
         }
+    }
+
+    /**
+     * Return the budget on the database the tests run on.
+     *
+     * @param  int  $budget
+     * @return int
+     */
+    private static function budget(int $budget): int
+    {
+        return \in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true) ? $budget + self::LOCKED_VALIDATION : $budget;
     }
 
     /**
