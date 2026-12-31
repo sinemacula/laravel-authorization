@@ -9,7 +9,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use SineMacula\Laravel\Authorization\Administration\ActingContext;
+use SineMacula\Laravel\Authorization\Cache\ResolutionCache;
 use SineMacula\Laravel\Authorization\Contracts\GrantHook;
 use SineMacula\Laravel\Authorization\Contracts\GrantRemovalHook;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
@@ -206,14 +208,21 @@ final class SyncQueryBudgetTest extends TestCase
     /**
      * A delegated swap of a grantee's one role in a tenant, by an owner whose
      * authority is a role held there, a grant and a removal hook bound, stays
-     * within its budget.
+     * within its budget, with a cache store or without one.
      *
+     * @param  string|null  $store
      * @return void
      *
      * @throws \Throwable
      */
-    public function testADelegatedSwapOfARoleStaysWithinItsBudget(): void
+    #[TestWith([null])]
+    #[TestWith(['array'])]
+    public function testADelegatedSwapOfARoleStaysWithinItsBudget(?string $store): void
     {
+        config()->set('authorization.cache.store', $store);
+
+        $this->app?->forgetInstance(ResolutionCache::class);
+
         $tenant  = new Reference('tenant', 'a');
         $grants  = app(GrantService::class);
         $owner   = StubGrantee::query()->create(['id' => 'owner']);

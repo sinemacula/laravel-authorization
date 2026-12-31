@@ -339,6 +339,7 @@ final class TenantChainTest extends TestCase
 
             $tree->put($account, $group);
 
+            self::assertEquals([$account, $org], $holder->refreshChain($tree)->tenants);
             self::assertEquals([$account, $org], TenantChain::of($account, $tree)->tenants);
             self::assertTrue(TenantChain::of($account, $tree, true)->isBelow);
             self::assertSame([true, true, false], [
@@ -353,6 +354,13 @@ final class TenantChainTest extends TestCase
 
             self::assertEquals([$account, $group], TenantChain::of($account, $tree)->tenants);
             self::assertEquals([$account, $group], $holder->chain($tree)->tenants);
+
+            $tree->put($account, $org);
+
+            self::assertEquals([$account, $org], $holder->refreshChain($tree)->tenants);
+
+            $tree->put($account, $group);
+
             self::assertTrue(TenantChain::isWithin($account, $group));
         });
     }

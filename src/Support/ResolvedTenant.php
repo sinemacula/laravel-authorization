@@ -116,7 +116,7 @@ final class ResolvedTenant
     public function chain(TenantTree $tree): TenantChain
     {
         // Held from before the operation's locks, the chain may be older.
-        if ($this->tenant !== null && OperationScope::pins()?->chain(new Reference(...TenantScope::extractTenantPair($this->tenant))) !== null) {
+        if ($this->isPinned()) {
             $this->chain = null;
 
             return $this->read($tree, false);
@@ -132,7 +132,8 @@ final class ResolvedTenant
     /**
      * Read the tenant's ancestors again through the given tree, in place of the
      * chain held, and of the answer a batch of checks keeps, and return the
-     * chain read.
+     * chain read; or the chain the delegated operation running pinned, which is
+     * read again before it writes, and whose resolutions are never stored.
      *
      * @param  \SineMacula\Laravel\Authorization\Contracts\TenantTree  $tree
      * @return \SineMacula\Laravel\Authorization\Support\TenantChain
@@ -141,9 +142,24 @@ final class ResolvedTenant
      */
     public function refreshChain(TenantTree $tree): TenantChain
     {
+        if ($this->isPinned()) {
+            return $this->chain($tree);
+        }
+
         $this->chain = [$tree, $this->read($tree, true), TenantScope::treeVersion()];
 
         return $this->chain[1];
+    }
+
+    /**
+     * Determine whether the delegated operation running pinned the tenant's
+     * chain.
+     *
+     * @return bool
+     */
+    private function isPinned(): bool
+    {
+        return $this->tenant !== null && OperationScope::pins()?->chain(new Reference(...TenantScope::extractTenantPair($this->tenant))) !== null;
     }
 
     /**
