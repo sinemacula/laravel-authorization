@@ -192,6 +192,54 @@ final class DelegatedRacesTest extends TestCase
     }
 
     /**
+     * A role above the one granted moved under another parent between the read
+     * of the chain and its lock has the grant tried again with the new parent
+     * locked, so a permission that parent is then given is seen, and refused.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testAParentMovedBeforeItsChainIsLockedIsRefusedOnTheRetry(): void
+    {
+        $actor  = self::actor('admin', [Actions::ROLE_GRANT, 'posts:read']);
+        $user   = self::user('user');
+        $new    = Role::query()->create(['name' => 'new']);
+        $middle = Role::query()->create(['name' => 'middle', 'parent_id' => Role::query()->create(['name' => 'old'])->id]);
+        $role   = Role::query()->create(['name' => 'reader', 'parent_id' => $middle->id]);
+        $delete = self::permission('posts:delete');
+
+        $move      = static fn (): int => DB::table('roles')->where('id', $middle->id)->update(['parent_id' => $new->id]);
+        $moved     = self::raceOnQuery('/with recursive authorization_role_chain/', $move, 2);
+        $decisions = self::raceWith(Actions::ROLE_GRANT, static fn (): bool => DB::table('role_permissions')->insert(['role_id' => $new->id, 'permission_id' => $delete->id]));
+
+        $refusal = self::refusalOf(static fn (): GrantOutcome => self::grants()->grantRole($user, $role, actor: $actor));
+
+        self::assertCount(1, $moved);
+        self::assertSame(DecisionReason::ADMINISTRATION_NOT_GRANTABLE, $refusal->getReason());
+        self::assertSame([true, false], $decisions->getArrayCopy());
+        self::assertSame(0, DB::table('authorizable_roles')->where('authorizable_id', 'user')->count());
+    }
+
+    /**
+     * With the hierarchy disabled, a role that names a parent is granted at
+     * once, its parent never read as moved.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testARoleWithAParentIsGrantedWithTheHierarchyDisabled(): void
+    {
+        config(['authorization.hierarchy.enabled' => false]);
+
+        $actor = self::actor('admin', [Actions::ROLE_GRANT, 'posts:read']);
+        $role  = Role::query()->create(['name' => 'reader', 'parent_id' => Role::query()->create(['name' => 'parent'])->id]);
+
+        self::assertSame(GrantOutcome::GRANTED, self::grants()->grantRole(self::user('user'), $role, actor: $actor));
+    }
+
+    /**
      * A policy rewritten to allow what the actor does not hold between the
      * decision and the write has the attachment tried again, and refused.
      *

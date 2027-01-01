@@ -330,6 +330,7 @@ final class AuthorityRows
      * @return void
      *
      * @throws \LogicException
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\DependencyChangedException
      */
     private function lockRoles(): void
     {
@@ -339,10 +340,11 @@ final class AuthorityRows
 
         /** @var class-string<\SineMacula\Laravel\Authorization\Models\Role> $class */
         $class = ModelClasses::get('role');
-        $chain = self::sorted(\array_keys(RoleGraph::reach(self::sorted($this->roles))));
+        $reach = RoleGraph::reach(self::sorted($this->roles));
+        $chain = self::sorted([...$this->roles, ...\array_keys($reach)]);
         $type  = (new $class)->getMorphClass();
 
-        $this->pins->lock($this->phase, self::table('roles')->whereIn('id', $chain));
+        RoleGraph::assertUnmoved($reach, $this->pins->lock($this->phase, self::table('roles')->whereIn('id', $chain)));
 
         $this->permissions(...$this->lockKeys(self::table('role_permissions')->whereIn('role_id', $chain), 'permission_id'));
         $this->policies(...$this->lockKeys(self::table('authorizable_policies')->where('authorizable_type', $type)->whereIn('authorizable_id', $chain), 'policy_id'));

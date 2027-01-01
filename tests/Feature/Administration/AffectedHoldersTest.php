@@ -8,11 +8,13 @@ use Carbon\CarbonImmutable;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Administration\ActingContext;
 use SineMacula\Laravel\Authorization\Administration\AffectedHolders;
 use SineMacula\Laravel\Authorization\Administration\DocumentComparison;
 use SineMacula\Laravel\Authorization\Enums\DependencyPhase;
+use SineMacula\Laravel\Authorization\Enums\GrantOutcome;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason;
 use SineMacula\Laravel\Authorization\Exceptions\AuthorizationException;
 use SineMacula\Laravel\Authorization\Exceptions\DependencyChangedException;
@@ -30,6 +32,7 @@ use SineMacula\Laravel\Authorization\Support\PackagePermissions;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use Tests\Concerns\ActivatesBreakGlass;
 use Tests\Concerns\CatchesRefusals;
+use Tests\Concerns\RacesDelegatedCalls;
 use Tests\Concerns\RecordsRowLocks;
 use Tests\Feature\Stubs\StubGrantee;
 use Tests\TestCase;
@@ -46,7 +49,7 @@ use Tests\TestCase;
 #[CoversClass(AffectedHolders::class)]
 final class AffectedHoldersTest extends TestCase
 {
-    use ActivatesBreakGlass, CatchesRefusals, RecordsRowLocks;
+    use ActivatesBreakGlass, CatchesRefusals, RacesDelegatedCalls, RecordsRowLocks;
 
     /**
      * A role reaches its grantees and those of every role below it, in any
@@ -305,6 +308,60 @@ final class AffectedHoldersTest extends TestCase
 
         self::assertTrue($changed);
         self::assertStringContainsString('select policy_id from resource_policies where policy_id = ? limit 1', $reads[0] ?? '');
+    }
+
+    /**
+     * A role moved below the one named between the read of the roles below it
+     * and their lock has the operation tried again, and its holders weighed.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testARoleMovedBelowBeforeTheLockIsWeighed(): void
+    {
+        $role  = Role::query()->create(['name' => 'editor']);
+        $moved = Role::query()->create(['name' => 'junior']);
+
+        self::grants()->grantRole(self::user('one'), $moved);
+
+        $move      = static fn (): int => DB::table('roles')->where('id', $moved->id)->update(['parent_id' => $role->id]);
+        $raced     = self::raceOnQuery('/with recursive authorization_roles_below/', $move);
+        $operation = new Operation('op', new Reference('user', 'admin'), CarbonImmutable::now('UTC'), false);
+
+        $holders = OperationScope::run($operation, static function () use ($role): ?array {
+            $holders = self::holdersOf($role);
+
+            OperationScope::delegatedPins()->validate();
+
+            return $holders;
+        });
+
+        self::assertCount(1, $raced);
+        self::assertSame(['one'], self::ids($holders));
+    }
+
+    /**
+     * A role named before it exists, and made and granted between the read and
+     * the lock, has the operation tried again, and its holders weighed.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testARoleMadeBeforeTheLockIsWeighed(): void
+    {
+        $known = Role::query()->create(['name' => 'known'])->id;
+        $key   = (string) Str::uuid7();
+        $user  = self::user('one');
+        $make  = static fn (): GrantOutcome => self::grants()->grantRole($user, Role::query()->forceCreate(['id' => $key, 'name' => 'late']));
+
+        self::raceOnQuery('/with recursive authorization_roles_below/', $make);
+
+        $operation = new Operation('op', new Reference('user', 'admin'), CarbonImmutable::now('UTC'), false);
+        $holders   = OperationScope::run($operation, static fn (): ?array => AffectedHolders::none()->ofRoles([$known, $key])->holders());
+
+        self::assertSame(['one'], self::ids($holders));
     }
 
     /**

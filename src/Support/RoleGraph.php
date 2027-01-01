@@ -6,6 +6,8 @@ namespace SineMacula\Laravel\Authorization\Support;
 
 use SineMacula\Laravel\Authorization\Config\ModelClasses;
 use SineMacula\Laravel\Authorization\Config\SwitchConfigValidator;
+use SineMacula\Laravel\Authorization\Config\TableNames;
+use SineMacula\Laravel\Authorization\Exceptions\DependencyChangedException;
 use SineMacula\Laravel\Authorization\Exceptions\RoleHierarchyCycleException;
 use SineMacula\Laravel\Authorization\Models\Role;
 
@@ -189,6 +191,26 @@ final class RoleGraph
     public static function reach(array $keys): array
     {
         return self::isHierarchyEnabled() ? self::links($keys) : \array_fill_keys($keys, null);
+    }
+
+    /**
+     * Throw when a role's parent as locked is not the one `reach()` read: a
+     * role moved in between has ancestors that are not locked.
+     *
+     * @param  array<string, string|null>  $reach
+     * @param  list<array<string, mixed>>  $locked
+     * @return void
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\DependencyChangedException
+     */
+    public static function assertUnmoved(array $reach, array $locked): void
+    {
+        /** @var array<string, string|null> $parents */
+        $parents = \array_column($locked, 'parent_id', 'id');
+
+        if (self::isHierarchyEnabled() && \array_diff_assoc($parents, $reach) !== []) {
+            throw DependencyChangedException::rows(TableNames::get('roles'));
+        }
     }
 
     /**

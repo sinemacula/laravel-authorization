@@ -15,6 +15,7 @@ use SineMacula\Laravel\Authorization\Enums\DependencyPhase;
 use SineMacula\Laravel\Authorization\Evaluation\Enums\PolicyEffect;
 use SineMacula\Laravel\Authorization\Evaluation\Policy as EvaluationPolicy;
 use SineMacula\Laravel\Authorization\Evaluation\StatementValidator;
+use SineMacula\Laravel\Authorization\Exceptions\DependencyChangedException;
 use SineMacula\Laravel\Authorization\Models\Permission;
 use SineMacula\Laravel\Authorization\Models\Policy;
 use SineMacula\Laravel\Authorization\Support\OperationScope;
@@ -346,7 +347,9 @@ final class AffectedHolders
      * in the stored hierarchy ends the recursion.
      *
      * @param  list<string>  $keys
-     * @return list<mixed>
+     * @return list<string>
+     *
+     * @throws \SineMacula\Laravel\Authorization\Exceptions\DependencyChangedException
      */
     private static function withRolesBelow(array $keys): array
     {
@@ -378,9 +381,18 @@ final class AffectedHolders
             $keys,
         );
 
+        /** @var list<string> $below */
         $below = \array_column($rows, $model->getKeyName());
 
-        self::pin(self::table('roles')->whereIn($model->getKeyName(), $below)->orWhereIn('parent_id', $below));
+        $named = [...$keys, ...$below];
+
+        /** @var list<string> $locked */
+        $locked = \array_column(self::pin(self::table('roles')->whereIn($model->getKeyName(), $named)->orWhereIn('parent_id', $below)), $model->getKeyName());
+
+        // A role made, or moved below one, since the read has holders not read.
+        if (\array_diff($locked, $below) !== []) {
+            throw DependencyChangedException::rows(TableNames::get('roles'));
+        }
 
         return $below;
     }
@@ -390,16 +402,17 @@ final class AffectedHolders
      * whose work is running is delegated (see `DependencyPins`), so a role
      * re-parented in or out meanwhile is noticed before the change is written,
      * and a concurrent grant of one of them, which locks its row too, waits for
-     * the operation or is seen by it.
+     * the operation or is seen by it; return them, none when it is not
+     * delegated.
      *
      * @param  \Illuminate\Database\Query\Builder  $query
-     * @return void
+     * @return list<array<string, mixed>>
      *
      * @throws \LogicException
      */
-    private static function pin(Builder $query): void
+    private static function pin(Builder $query): array
     {
-        OperationScope::pins()?->lock(DependencyPhase::HOLDERS, $query);
+        return OperationScope::pins()?->lock(DependencyPhase::HOLDERS, $query) ?? [];
     }
 
     /**
