@@ -44,18 +44,20 @@ final class OperationGrantee
     }
 
     /**
-     * Determine whether the reference is to a role of the configured role
-     * model.
+     * Determine whether the grantee is a role of the configured role model; one
+     * that does not exist yet never is.
      *
-     * @param  \SineMacula\Laravel\Authorization\Support\Reference  $grantee
+     * @param  \SineMacula\Laravel\Authorization\Administration\ProspectiveGrantee|\SineMacula\Laravel\Authorization\Support\Reference  $grantee
      * @return bool
+     *
+     * @phpstan-assert-if-true \SineMacula\Laravel\Authorization\Support\Reference $grantee
      */
-    public static function isRole(Reference $grantee): bool
+    public static function isRole(ProspectiveGrantee|Reference $grantee): bool
     {
         /** @var class-string<\SineMacula\Laravel\Authorization\Models\Role> $class */
         $class = ModelClasses::get('role');
 
-        return $grantee->type === (new $class)->getMorphClass();
+        return $grantee instanceof Reference && $grantee->type === (new $class)->getMorphClass();
     }
 
     /**
@@ -70,7 +72,7 @@ final class OperationGrantee
     {
         $grantee = $operation->change?->grantee;
 
-        return $grantee !== null && self::isActor($grantee, $actor);
+        return $grantee instanceof Reference && self::isActor($grantee, $actor);
     }
 
     /**

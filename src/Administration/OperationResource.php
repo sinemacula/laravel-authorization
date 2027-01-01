@@ -141,6 +141,31 @@ final readonly class OperationResource implements AuthorizableResource
     }
 
     /**
+     * Return the operation resource of a role grant to a grantee that does not
+     * exist yet, such as the member an invitation will create, named by the
+     * morph type or class it will have. It is decided as a grant to a grantee
+     * of that type holding nothing: no `grantee_id` is offered to policies, and
+     * the rank weighed is the one the role gives. It is only ever checked; no
+     * service takes it, and an allow is no authority for a later grant.
+     *
+     * @param  string  $granteeType
+     * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
+     * @param  \SineMacula\Laravel\Authorization\Support\GrantScope  $scope
+     * @param  \DateTimeInterface|null  $expiresAt
+     * @return self
+     *
+     * @throws \InvalidArgumentException
+     */
+    public static function grantRoleToNewGrantee(string $granteeType, Role $role, GrantScope $scope, ?\DateTimeInterface $expiresAt = null): self
+    {
+        $grantee    = new ProspectiveGrantee($granteeType);
+        $change     = new OperationChange($grantee, $role, $scope, $expiresAt);
+        $attributes = [...self::grantAttributes($grantee, $role, $scope), 'expires_at' => $change->expiresAt?->format(\DATE_ATOM)];
+
+        return new self(PackagePermissions::ROLE_GRANT, false, $scope->tenant, $attributes, $change);
+    }
+
+    /**
      * Return the operation resource of a revocation, a detach or a boundary
      * removal: the target taken from the grantee in the scope. Whether it can
      * only narrow is judged from the action and the target (see `Narrowing`).
@@ -276,9 +301,9 @@ final readonly class OperationResource implements AuthorizableResource
      */
     public static function rewrite(Model $policy, mixed $document, array $change = [], string $action = PackagePermissions::POLICY_UPDATE): self
     {
-        $named = self::storedForm($document, $change['name'] ?? $policy->getAttribute('name'));
+        [$named, $digest] = self::storedForm($document, $change['name'] ?? $policy->getAttribute('name'));
 
-        return self::definition($action, $policy, [...$change, 'digest' => self::digestOf($named)], $named);
+        return self::definition($action, $policy, [...$change, 'digest' => $digest], $named);
     }
 
     /**
@@ -400,52 +425,44 @@ final readonly class OperationResource implements AuthorizableResource
 
     /**
      * Return the document as it would be stored, decoded and given the name
-     * unless it names itself, or null when it cannot be read.
+     * unless it names itself, and its digest: both null when it cannot be read,
+     * and the digest alone when it cannot be encoded.
      *
      * @param  mixed  $document
      * @param  mixed  $name
-     * @return array<string, mixed>|null
+     * @return array{array<string, mixed>|null, string|null}
      */
-    private static function storedForm(mixed $document, mixed $name): ?array
+    private static function storedForm(mixed $document, mixed $name): array
     {
         try {
-            return PolicyDocument::named(PolicyDocument::decode($document, ''), $name);
+            $named = PolicyDocument::named(PolicyDocument::decode($document, ''), $name);
         } catch (InvalidPolicyDocumentException) {
-            return null;
+            return [null, null];
         }
-    }
 
-    /**
-     * Return the digest of a document as it would be stored, or null for one
-     * that cannot be read or encoded.
-     *
-     * @param  array<string, mixed>|null  $document
-     * @return string|null
-     */
-    private static function digestOf(?array $document): ?string
-    {
         try {
-            return $document === null ? null : DocumentDigest::of($document)->digest;
+            return [$named, DocumentDigest::of($named)->digest];
         } catch (\JsonException) {
-            return null;
+            return [$named, null];
         }
     }
 
     /**
      * Return what a grant or a removal names: the target, when there is one,
-     * the grantee, and the scope's application and reach.
+     * the grantee, with no key for one that does not exist yet, and the scope's
+     * application and reach.
      *
-     * @param  \SineMacula\Laravel\Authorization\Support\Reference  $reference
+     * @param  \SineMacula\Laravel\Authorization\Administration\ProspectiveGrantee|\SineMacula\Laravel\Authorization\Support\Reference  $grantee
      * @param  \Illuminate\Database\Eloquent\Model|null  $target
      * @param  \SineMacula\Laravel\Authorization\Support\GrantScope  $scope
      * @return array<string, mixed>
      */
-    private static function grantAttributes(Reference $reference, ?Model $target, GrantScope $scope): array
+    private static function grantAttributes(ProspectiveGrantee|Reference $grantee, ?Model $target, GrantScope $scope): array
     {
         return [
             ...($target === null ? [] : self::targetAttributes($target)),
-            'grantee_type' => $reference->type,
-            'grantee_id'   => $reference->id,
+            'grantee_type' => $grantee->type,
+            'grantee_id'   => $grantee instanceof Reference ? $grantee->id : null,
             'application'  => $scope->application,
             'subtree'      => $scope->includeSubtree,
         ];

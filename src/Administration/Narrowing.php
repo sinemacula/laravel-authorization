@@ -18,6 +18,7 @@ use SineMacula\Laravel\Authorization\Services\Support\GrantChanges;
 use SineMacula\Laravel\Authorization\Support\InlinePolicies;
 use SineMacula\Laravel\Authorization\Support\PackagePermissions;
 use SineMacula\Laravel\Authorization\Support\PolicyDocument;
+use SineMacula\Laravel\Authorization\Support\Reference;
 use SineMacula\Laravel\Authorization\Support\RoleGraph;
 use SineMacula\Laravel\Authorization\Support\TenantChain;
 
@@ -92,17 +93,20 @@ final class Narrowing
      */
     public static function isShortening(string $action, OperationChange $change): bool
     {
+        $grantee = $change->grantee;
+
         if ($action === PackagePermissions::BOUNDARY_SET) {
-            return $change->target instanceof Policy && self::isTightening($change, $change->target);
+            return $grantee instanceof Reference && $change->target instanceof Policy && self::isTightening($grantee, $change, $change->target);
         }
 
         $kind = self::kindGranting($action);
 
-        if ($kind === null || $change->target === null || OperationGrantee::isRole($change->grantee)) {
+        // A grantee that does not exist yet holds no grant to shorten.
+        if ($kind === null || $change->target === null || !$grantee instanceof Reference || OperationGrantee::isRole($grantee)) {
             return false;
         }
 
-        $held = GrantChanges::table($kind, $change->grantee, null, $change->scope)->liveRow(GrantChanges::key($change->target));
+        $held = GrantChanges::table($kind, $grantee, null, $change->scope)->liveRow(GrantChanges::key($change->target));
 
         return $held !== null && self::isWithin($change, ...$held) && self::isNarrowing($kind->revokeAction(), $change->target);
     }
@@ -125,13 +129,14 @@ final class Narrowing
      * the one it has reaches no further below, and is the same policy or one
      * the new policy's document can only narrow.
      *
+     * @param  \SineMacula\Laravel\Authorization\Support\Reference  $grantee
      * @param  \SineMacula\Laravel\Authorization\Administration\OperationChange  $change
      * @param  \SineMacula\Laravel\Authorization\Models\Policy  $policy
      * @return bool
      */
-    private static function isTightening(OperationChange $change, Policy $policy): bool
+    private static function isTightening(Reference $grantee, OperationChange $change, Policy $policy): bool
     {
-        $held = self::boundaryOf($change);
+        $held = self::boundaryOf($grantee, $change);
 
         if ($held === null) {
             return true;
@@ -149,16 +154,17 @@ final class Narrowing
      * is and whether it reaches the tenants below, read on the write
      * connection, or null when it has none there.
      *
+     * @param  \SineMacula\Laravel\Authorization\Support\Reference  $grantee
      * @param  \SineMacula\Laravel\Authorization\Administration\OperationChange  $change
      * @return array{string, bool}|null
      */
-    private static function boundaryOf(OperationChange $change): ?array
+    private static function boundaryOf(Reference $grantee, OperationChange $change): ?array
     {
         $table  = TableNames::get('authorizable_boundaries');
         $tenant = $change->scope->tenant;
         $query  = AuthorizationConnection::connection()->table($table)->useWritePdo()
-            ->where('authorizable_type', $change->grantee->type)
-            ->where('authorizable_id', $change->grantee->id);
+            ->where('authorizable_type', $grantee->type)
+            ->where('authorizable_id', $grantee->id);
 
         $tenant === null ? TenantChain::whereNullTenant($query, 'tenant_type', 'tenant_id') : $query->where('tenant_type', $tenant->type)->where('tenant_id', $tenant->id);
 

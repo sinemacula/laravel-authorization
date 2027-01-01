@@ -371,6 +371,9 @@ administration never grants anything it cannot justify.
 
 1. An administrator's screen builds `ActingContext::current()` and an `OperationResource` for the change it offers, and
    shows the control when `$actor->check($resource)` allows.
+   For a grantee that does not exist yet, `OperationResource::grantRoleToNewGrantee()` names it by its type alone
+   (`ProspectiveGrantee`), held to hold nothing. It has no key, so it is no `Reference` and no service takes it, and
+   locking it for a write is refused.
 2. The screen calls the service with `actor: $actor`. The service resolves the records, runs its structural checks,
    begins the operation (delegated, with the actor's principal, identity and the call's actions), and inside its
    transaction decides every change as the actor, each on its operation resource stamped with the operation's id.

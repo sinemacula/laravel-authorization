@@ -28,7 +28,7 @@ final readonly class OperationChange
     /**
      * Create a new operation change.
      *
-     * @param  \SineMacula\Laravel\Authorization\Support\Reference  $grantee
+     * @param  \SineMacula\Laravel\Authorization\Administration\ProspectiveGrantee|\SineMacula\Laravel\Authorization\Support\Reference  $grantee
      * @param  \Illuminate\Database\Eloquent\Model|null  $target
      * @param  \SineMacula\Laravel\Authorization\Support\GrantScope  $scope
      * @param  \DateTimeInterface|null  $expiresAt
@@ -37,8 +37,8 @@ final readonly class OperationChange
      */
     public function __construct(
 
-        /** The identity, principal or role the change is for, or the resource a policy is attached to. */
-        public Reference $grantee,
+        /** The identity, principal or role the change is for, or the resource a policy is attached to; or one that does not exist yet. */
+        public ProspectiveGrantee|Reference $grantee,
 
         /** The role, permission or policy handed out or taken away; null for a call that names none. */
         public ?Model $target,

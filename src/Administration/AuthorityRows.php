@@ -187,6 +187,8 @@ final class AuthorityRows
      *
      * @param  \SineMacula\Laravel\Authorization\Administration\OperationResource  $change
      * @return self
+     *
+     * @throws \LogicException
      */
     public function change(OperationResource $change): self
     {
@@ -195,7 +197,13 @@ final class AuthorityRows
         $grant = $change->change;
 
         if ($grant !== null) {
-            $this->grantee($change->action, $grant->grantee)->record($grant->target);
+            $grantee = $grant->grantee;
+
+            if ($grantee instanceof ProspectiveGrantee) {
+                throw new \LogicException('A grant to a grantee that does not exist yet can only be checked.');
+            }
+
+            $this->grantee($change->action, $grantee)->record($grant->target);
         }
 
         $parent = $change->definition->values['parent'] ?? null;

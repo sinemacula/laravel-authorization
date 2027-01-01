@@ -136,6 +136,31 @@ under `resource`:
 | `resource.change.owner_type`, `resource.change.owner_id`                                                      | string | The grantee an inline policy is created for                           |
 | `resource.impersonated`, `resource.impersonator_type`, `resource.impersonator_id`                             | mixed  | Whether the actor is impersonated, and by whom                        |
 
+**A grantee that does not exist yet.** An invitation names a role before the member it is for is created. Check the
+grant with `OperationResource::grantRoleToNewGrantee()`, naming the grantee by its morph type or class:
+
+```php
+$decision = $actor->check(OperationResource::grantRoleToNewGrantee(
+    Member::class,
+    $role, // freshly loaded
+    new GrantScope(Reference::of($account), includeSubtree: false),
+    $expiresAt,
+));
+```
+
+It gets the decision a grant to a newly created grantee of that type, holding nothing, would get, a step-up included.
+It is only ever checked: no service takes such a grantee. Three things it does not settle:
+
+- **Policies on the grantee's key.** There is no `resource.grantee_id`, so a deny that compares it applies and an allow
+  that compares it does not. An operator ending `_if_exists` passes and `null` tells the key is missing, as for any
+  missing key, so an allow written with either can hold here and not for the stored grantee.
+- **What a service checks outside the decision**, as with any check: the role's guard, whether the role can be granted
+  in that tenant, the limits of the role as stored, role exclusions and your grant hooks. Nor can the self rule apply.
+- **The later grant.** An allow now is not permission to grant later. Whether the grant on acceptance is made with the
+  inviter as `actor:`, and so decided again, or without one, as trusted work that stands even if the inviter has since
+  lost the right, is your application's choice. `ActingContext::for($inviter)` has no session, so a right that needs a
+  step-up is refused then.
+
 `resource.change.rank` is a number and the rest of `resource.change` strings. An attribute provider you register that
 declares one of these keys must declare it with the same type.
 
