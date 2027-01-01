@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.10.2](https://github.com/sinemacula/laravel-authorization/compare/v0.10.1...v0.10.2) (2027-01-01)
+
+
+### Bug Fixes
+
+* try a delegated change again when a role moves before it is locked ([#326](https://github.com/sinemacula/laravel-authorization/issues/326)) ([c313e5f](https://github.com/sinemacula/laravel-authorization/commit/c313e5fddb91b202cbc41f4f260ebb4ceeac2cc2))
+
+
+### Performance Improvements
+
+* read less to decide a delegated grant or sync ([#327](https://github.com/sinemacula/laravel-authorization/issues/327)) ([1f790a7](https://github.com/sinemacula/laravel-authorization/commit/1f790a7e374fb4cbe116c018d1c15baf2eba5a51))
+
 ## [0.10.1](https://github.com/sinemacula/laravel-authorization/compare/v0.10.0...v0.10.1) (2026-12-31)
 
 
