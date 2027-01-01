@@ -7,9 +7,11 @@ namespace Tests\Feature\Administration;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\SQLiteConnection;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use SineMacula\Laravel\Authorization\Administration\DependencyPins;
 use SineMacula\Laravel\Authorization\Administration\GrantReach;
 use SineMacula\Laravel\Authorization\Administration\OperationResource;
@@ -27,6 +29,7 @@ use SineMacula\Laravel\Authorization\Support\OperationScope;
 use SineMacula\Laravel\Authorization\Support\PackagePermissions;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use SineMacula\Laravel\Authorization\Support\TenantChain;
+use Tests\Concerns\ActivatesBreakGlass;
 use Tests\Concerns\ActsAsTenant;
 use Tests\Concerns\RecordsRowLocks;
 use Tests\Feature\Stubs\StubGrantee;
@@ -52,7 +55,7 @@ use Tests\TestCase;
 #[CoversClass(DependencyPins::class)]
 final class DependencyPinsTest extends TestCase
 {
-    use ActsAsTenant, RecordsRowLocks;
+    use ActivatesBreakGlass, ActsAsTenant, RecordsRowLocks;
 
     /**
      * A set of rows is read under a lock, its rows returned, and a set pinned
@@ -268,13 +271,18 @@ final class DependencyPinsTest extends TestCase
 
     /**
      * A set read under the lock that differs from what was pinned fails
-     * validation, even when the read without it agrees.
+     * validation, even when the read without it agrees, on a database whose
+     * plain reads may show an older snapshot, or that is not known.
      *
+     * @param  string  $driver
      * @return void
      */
-    public function testAReadUnderTheLockThatDiffersFails(): void
+    #[TestWith(['mysql'])]
+    #[TestWith(['mariadb'])]
+    #[TestWith(['other'])]
+    public function testAReadUnderTheLockThatDiffersFails(string $driver): void
     {
-        $connection = self::sqlite();
+        $connection = new SQLiteConnection(self::sqlite()->getPdo(), ':memory:', '', ['driver' => $driver]);
         $grammar    = new EmptyLockGrammar($connection);
 
         $grammar->isEmptying = false;
@@ -283,19 +291,76 @@ final class DependencyPinsTest extends TestCase
 
         $connection->setQueryGrammar($grammar);
 
-        try {
-            $pins = self::pins();
+        $pins = self::pins();
 
-            self::assertCount(1, $pins->lock(DependencyPhase::ACTOR, self::permissions('posts:read')));
+        self::assertCount(1, $pins->lock(DependencyPhase::ACTOR, $connection->table('permissions')->where('name', 'posts:read')));
 
-            $grammar->isEmptying = true;
+        $grammar->isEmptying = true;
 
-            $this->expectException(DependencyChangedException::class);
+        $this->expectException(DependencyChangedException::class);
 
-            $pins->validate();
-        } finally {
-            $connection->useDefaultQueryGrammar();
-        }
+        $pins->validate();
+    }
+
+    /**
+     * Validation reads a set once, without the lock, on a database whose plain
+     * reads see what is committed, and twice on any other.
+     *
+     * @param  string  $driver
+     * @param  int  $reads
+     * @return void
+     */
+    #[TestWith(['pgsql', 1])]
+    #[TestWith(['sqlite', 1])]
+    #[TestWith(['mysql', 2])]
+    public function testASetIsReadAgainAsOftenAsTheDatabaseNeeds(string $driver, int $reads): void
+    {
+        $connection = new SQLiteConnection(self::sqlite()->getPdo(), ':memory:', '', ['driver' => $driver]);
+        $pins       = self::pins();
+
+        $pins->lock(DependencyPhase::ACTOR, $connection->table('permissions'));
+        $connection->enableQueryLog();
+        $pins->validate();
+
+        self::assertCount($reads, $connection->getQueryLog());
+    }
+
+    /**
+     * A tenant's chain stands as pinned until the pins are validated or the
+     * tree is reported moved; one of another type, or not pinned, is not known.
+     *
+     * @return void
+     */
+    public function testAChainStandsUntilTheValidation(): void
+    {
+        $child  = new Reference('stub_tenant', 'child');
+        $parent = new Reference('stub_tenant', 'parent');
+
+        $this->app?->instance(TenantTree::class, (new StubTenantTree)->put($child, $parent));
+
+        $pins = self::pins();
+
+        self::assertNull($pins->chain($child));
+
+        $pins->lockChains(DependencyPhase::TARGET, $child);
+
+        self::assertEquals([$child, $parent], $pins->chain(new Reference('stub_tenant', 'child')));
+        self::assertNull($pins->chain(new Reference('other_tenant', 'child')));
+
+        $pins->validate();
+
+        self::assertNull($pins->chain($child));
+
+        $moved = self::pins();
+
+        $moved->lockChains(DependencyPhase::TARGET, $child);
+        $moved->treeChanged();
+
+        self::assertNull($moved->chain($child));
+
+        $moved->lockChains(DependencyPhase::TARGET, $child);
+
+        self::assertNull($moved->chain($child));
     }
 
     /**
@@ -323,7 +388,7 @@ final class DependencyPinsTest extends TestCase
 
         $pins->lockChains(DependencyPhase::TARGET, $child);
 
-        self::assertSame($reads + 3, $tree->reads);
+        self::assertSame($reads + 2, $tree->reads);
 
         $pins->validate();
         $tree->put($child, $other);

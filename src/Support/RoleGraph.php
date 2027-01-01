@@ -4,6 +4,7 @@ declare(strict_types = 1);
 
 namespace SineMacula\Laravel\Authorization\Support;
 
+use SineMacula\Laravel\Authorization\Administration\SharedReads;
 use SineMacula\Laravel\Authorization\Config\ModelClasses;
 use SineMacula\Laravel\Authorization\Config\SwitchConfigValidator;
 use SineMacula\Laravel\Authorization\Config\TableNames;
@@ -324,7 +325,8 @@ final class RoleGraph
      *
      * `union` rather than `union all` drops a row the chain has already
      * produced, so a cycle in the stored hierarchy ends the recursion instead
-     * of running it forever.
+     * of running it forever. The decisions of a delegated operation read the
+     * chains of the same roles once (see `SharedReads`).
      *
      * @param  list<string>  $keys
      * @return array<string, string|null>
@@ -344,7 +346,7 @@ final class RoleGraph
         $chain      = $grammar->wrap(self::CHAIN);
         $marks      = \implode(', ', \array_map(static fn (): string => '?', $keys));
 
-        $rows = $connection->select(
+        $read = static fn (): array => $connection->select(
             "with recursive {$chain} ({$key}, {$parent}) as ("
                 . "select {$key}, {$parent} from {$table} where {$key} in ({$marks})"
                 . " union select {$table}.{$key}, {$table}.{$parent} from {$table}"
@@ -354,8 +356,10 @@ final class RoleGraph
             false,
         );
 
+        \sort($keys, \SORT_STRING);
+
         /** @var array<string, string|null> */
-        return \array_column($rows, 'parent_id', $model->getKeyName());
+        return \array_column(SharedReads::once(['role chain', \spl_object_id($connection), $table, $keys], $read), 'parent_id', $model->getKeyName());
     }
 
     /**

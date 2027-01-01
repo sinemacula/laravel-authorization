@@ -104,6 +104,22 @@ final class AuthorityRowsTest extends TestCase
     }
 
     /**
+     * With break-glass disabled, no activation counts, so none is locked.
+     *
+     * @return void
+     */
+    public function testNoActivationIsLockedWithBreakGlassDisabled(): void
+    {
+        self::switchBreakGlass(false);
+
+        $locks = $this->recordRowLocks();
+
+        AuthorityRows::in(self::pins(), DependencyPhase::ACTOR)->grantees(new Reference(StubGrantee::class, 'user'))->lock();
+
+        self::assertSame(\array_values(\array_diff(self::GRANTS, ['break_glass_activations'])), \array_column($locks->getArrayCopy(), 0));
+    }
+
+    /**
      * The guardrails locked are the platform's and those of every tenant of the
      * chains named, read afresh and pinned, so a moved tenant is noticed; no
      * tenant named locks none, and the platform alone locks the platform's,

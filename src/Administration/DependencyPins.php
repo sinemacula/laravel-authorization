@@ -4,6 +4,7 @@ declare(strict_types = 1);
 
 namespace SineMacula\Laravel\Authorization\Administration;
 
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder;
 use SineMacula\Laravel\Authorization\Cache\ResolutionCache;
@@ -45,16 +46,18 @@ use SineMacula\Laravel\Authorization\Support\TenantChain;
  * detect the deadlock and refuse one of the two, which is tried again when it
  * opened the transaction (see `ConflictRetries`). The tenant tree is the
  * application's and cannot be locked, so the chain of each tenant the operation
- * holds in is read afresh and kept, and a `treeChanged()` reported meanwhile
- * marks the operation moved.
+ * holds in is read afresh and kept, every decision reads it as kept (see
+ * `chain()`), and a `treeChanged()` reported meanwhile marks the operation
+ * moved.
  *
  * Once every change is decided and before anything is written, `validate()`
- * reads every set again, once as the decision would read it and once under the
- * lock, and every chain afresh, and throws `DependencyChangedException` when
- * any differs from what was pinned, or the tree was reported moved: a row the
- * locks could not hold, one inserted where none was, or one a snapshot older
- * than the locks shows, so the operation is rolled back and tried again (see
- * `ConflictRetries`).
+ * reads every set again as the decision would read it and, on a database whose
+ * plain reads may show an older snapshot than its locks (MySQL and MariaDB),
+ * under the lock too, and every chain afresh, and throws
+ * `DependencyChangedException` when any differs from what was pinned, or the
+ * tree was reported moved: a row the locks could not hold, one inserted where
+ * none was, or one a snapshot older than the locks shows, so the operation is
+ * rolled back and tried again (see `ConflictRetries`).
  *
  * The locks hold until the operation's transaction ends, so on PostgreSQL and
  * MySQL a concurrent write of a locked row waits for the operation, and only an
@@ -69,6 +72,9 @@ use SineMacula\Laravel\Authorization\Support\TenantChain;
  */
 final class DependencyPins
 {
+    /** @var list<string> The drivers a plain read is enough to validate on. */
+    private const array CURRENT_READS = ['pgsql', 'sqlite'];
+
     /** @var \SineMacula\Laravel\Authorization\Administration\SharedReads What the decisions read alike. */
     public readonly SharedReads $shared;
 
@@ -83,6 +89,9 @@ final class DependencyPins
 
     /** @var array<string, array{\Closure(): mixed, string}> Each part of the tenant tree pinned, a tenant's chain or the tenants below it, by its key, with how it is read and what was read. */
     private array $tree = [];
+
+    /** @var array<string, list<\SineMacula\Laravel\Authorization\Support\Reference>> The chain of each tenant pinned, by its key, until the pins are validated. */
+    private array $chains = [];
 
     /** @var bool Whether the tenant tree was reported changed since the first decision. */
     private bool $isTreeChanged = false;
@@ -335,19 +344,32 @@ final class DependencyPins
     {
         $this->enter($phase);
 
-        $chains  = [];
         $chained = [];
 
         foreach (\array_filter($tenants) as $tenant) {
             $key   = \serialize([$tenant->type, $tenant->id]);
-            $chain = $chains[$key] ??= self::chainOf($tenant);
+            $read  = static fn (): array => TenantChain::of($tenant, TenantChain::tree(), isFresh: true)->tenants;
+            $chain = $this->chains[$key] ??= $read();
 
-            $this->tree[$key] ??= [static fn (): array => self::chainOf($tenant), \serialize($chain)];
+            $this->tree[$key] ??= [$read, \serialize($chain)];
 
             $chained = [...$chained, ...$chain];
         }
 
         return $chained;
+    }
+
+    /**
+     * Return the tenant's chain as pinned, the tenant first, so every decision
+     * reads one chain; null when it is not pinned, once the pins are validated,
+     * and once the tree is reported moved, when it is read afresh.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Support\Reference  $tenant
+     * @return list<\SineMacula\Laravel\Authorization\Support\Reference>|null
+     */
+    public function chain(Reference $tenant): ?array
+    {
+        return $this->isTreeChanged ? null : $this->chains[\serialize([$tenant->type, $tenant->id])] ?? null;
     }
 
     /**
@@ -399,6 +421,9 @@ final class DependencyPins
             throw DependencyChangedException::tree();
         }
 
+        // Everything read from here on asks the tree again.
+        $this->chains = [];
+
         foreach ($this->tree as [$read, $pinned]) {
             if (\serialize($read()) !== $pinned) {
                 throw DependencyChangedException::tree();
@@ -414,7 +439,8 @@ final class DependencyPins
 
     /**
      * Determine whether the rows the query selects differ from the digest
-     * pinned, read as a decision reads them or under the lock.
+     * pinned, read as a decision reads them and, unless the database's plain
+     * reads see what is committed, under the lock too.
      *
      * @param  \Illuminate\Database\Query\Builder  $query
      * @param  string  $digest
@@ -422,7 +448,10 @@ final class DependencyPins
      */
     private static function isChanged(Builder $query, string $digest): bool
     {
-        return self::read($query, false)[0] !== $digest || self::read($query, true)[0] !== $digest;
+        $connection = $query->getConnection();
+        $isCurrent  = $connection instanceof Connection && \in_array($connection->getDriverName(), self::CURRENT_READS, true);
+
+        return self::read($query, false)[0] !== $digest || (!$isCurrent && self::read($query, true)[0] !== $digest);
     }
 
     /**
@@ -497,16 +526,5 @@ final class DependencyPins
         \sort($lines, \SORT_STRING);
 
         return [\hash('sha256', \implode("\n", $lines)), $rows];
-    }
-
-    /**
-     * Return the tenant's chain, read afresh through the bound tenant tree.
-     *
-     * @param  \SineMacula\Laravel\Authorization\Support\Reference  $tenant
-     * @return list<\SineMacula\Laravel\Authorization\Support\Reference>
-     */
-    private static function chainOf(Reference $tenant): array
-    {
-        return TenantChain::of($tenant, TenantChain::tree(), isFresh: true)->tenants;
     }
 }

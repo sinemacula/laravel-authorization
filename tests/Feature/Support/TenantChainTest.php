@@ -4,14 +4,20 @@ declare(strict_types = 1);
 
 namespace Tests\Feature\Support;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Cache\ResolutionCache;
+use SineMacula\Laravel\Authorization\Contracts\SubjectResolver;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
+use SineMacula\Laravel\Authorization\Enums\DependencyPhase;
 use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Scopes\TenantScope;
+use SineMacula\Laravel\Authorization\Support\Operation;
+use SineMacula\Laravel\Authorization\Support\OperationScope;
 use SineMacula\Laravel\Authorization\Support\Reference;
+use SineMacula\Laravel\Authorization\Support\ResolvedTenant;
 use SineMacula\Laravel\Authorization\Support\TenantChain;
 use Tests\Concerns\ActsAsTenant;
 use Tests\Feature\Stubs\StubTenant;
@@ -27,6 +33,7 @@ use Tests\TestCase;
  *
  * @internal
  */
+#[CoversClass(ResolvedTenant::class)]
 #[CoversClass(TenantChain::class)]
 final class TenantChainTest extends TestCase
 {
@@ -295,6 +302,67 @@ final class TenantChainTest extends TestCase
         self::assertEquals([$account, $org], TenantChain::of($account, $tree)->tenants);
         self::assertFalse(TenantChain::isWithin(null, $org));
         self::assertSame(9, $tree->reads);
+    }
+
+    /**
+     * Inside a delegated operation, a tenant's chain is the one pinned, however
+     * it is asked for, though the tree has moved since, until it is read afresh
+     * or the pins are validated.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testADelegatedOperationReadsTheChainItPinned(): void
+    {
+        [$account, $org, $group] = self::tenants();
+        $tree                    = self::tree($account, $org, $group);
+        $holder                  = new ResolvedTenant(self::createStub(SubjectResolver::class), $account);
+        $below                   = new ResolvedTenant(self::createStub(SubjectResolver::class), $account, isBelow: true);
+
+        $this->app?->instance(TenantTree::class, $tree);
+
+        // Held from before the operation, as a request's checks leave it.
+        self::assertEquals([$account, $org, $group], $holder->chain($tree)->tenants);
+
+        $tree->put($org, null);
+
+        $operation = new Operation('op', new Reference('user', 'admin'), CarbonImmutable::now('UTC'), false);
+
+        OperationScope::run($operation, static function () use ($account, $org, $group, $tree, $holder, $below): void {
+            $pins = OperationScope::delegatedPins();
+
+            $pins->lockChains(DependencyPhase::ACTOR, $account);
+
+            self::assertEquals([$account, $org], $holder->chain($tree)->tenants);
+            self::assertTrue($below->chain($tree)->isBelow);
+
+            $tree->put($account, $group);
+
+            self::assertEquals([$account, $org], $holder->refreshChain($tree)->tenants);
+            self::assertEquals([$account, $org], TenantChain::of($account, $tree)->tenants);
+            self::assertTrue(TenantChain::of($account, $tree, true)->isBelow);
+            self::assertSame([true, true, false], [
+                TenantChain::isWithin($account, $account), TenantChain::isWithin($account, $org), TenantChain::isWithin($account, $group),
+            ]);
+            self::assertFalse(TenantChain::isWithin($account, new Reference('other_tenant', $org->id)));
+            self::assertEquals([$account, $group], TenantChain::of($account, $tree, isFresh: true)->tenants);
+
+            $tree->put($account, $org);
+            $pins->validate();
+            $tree->put($account, $group);
+
+            self::assertEquals([$account, $group], TenantChain::of($account, $tree)->tenants);
+            self::assertEquals([$account, $group], $holder->chain($tree)->tenants);
+
+            $tree->put($account, $org);
+
+            self::assertEquals([$account, $org], $holder->refreshChain($tree)->tenants);
+
+            $tree->put($account, $group);
+
+            self::assertTrue(TenantChain::isWithin($account, $group));
+        });
     }
 
     /**

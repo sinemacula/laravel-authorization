@@ -9,7 +9,11 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use SineMacula\Laravel\Authorization\Administration\ActingContext;
+use SineMacula\Laravel\Authorization\Cache\ResolutionCache;
+use SineMacula\Laravel\Authorization\Contracts\GrantHook;
+use SineMacula\Laravel\Authorization\Contracts\GrantRemovalHook;
 use SineMacula\Laravel\Authorization\Contracts\TenantTree;
 use SineMacula\Laravel\Authorization\Events\Role\PermissionGranted;
 use SineMacula\Laravel\Authorization\Models\Permission;
@@ -21,7 +25,9 @@ use SineMacula\Laravel\Authorization\Services\GrantService;
 use SineMacula\Laravel\Authorization\Services\RoleService;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use Tests\Feature\Stubs\StubGrantee;
+use Tests\Fixtures\GrantHooks\RecordingGrantHook;
 use Tests\Fixtures\QueryScoping\ClosureTenantTree;
+use Tests\Fixtures\RemovalHooks\RecordingRemovalHook;
 use Tests\TestCase;
 
 /**
@@ -41,10 +47,16 @@ use Tests\TestCase;
 final class SyncQueryBudgetTest extends TestCase
 {
     /** @var int The most queries a delegated sync of a role's permissions runs. */
-    private const int DELEGATED_ROLE_BUDGET = 100;
+    private const int DELEGATED_ROLE_BUDGET = 72;
 
     /** @var int The most queries a delegated sync of a grantee's rows runs. */
-    private const int DELEGATED_GRANTEE_BUDGET = 130;
+    private const int DELEGATED_GRANTEE_BUDGET = 90;
+
+    /** @var int The most queries a delegated swap of a grantee's role runs. */
+    private const int DELEGATED_SWAP_BUDGET = 125;
+
+    /** @var int The most queries MySQL and MariaDB add, whose validation reads each set under the lock too. */
+    private const int LOCKED_VALIDATION = 25;
 
     /** @var list<string> The permissions the syncs list. */
     private array $names = [];
@@ -197,6 +209,49 @@ final class SyncQueryBudgetTest extends TestCase
     }
 
     /**
+     * A delegated swap of a grantee's one role in a tenant, by an owner whose
+     * authority is a role held there, a grant and a removal hook bound, stays
+     * within its budget, with a cache store or without one.
+     *
+     * @param  string|null  $store
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    #[TestWith([null])]
+    #[TestWith(['array'])]
+    public function testADelegatedSwapOfARoleStaysWithinItsBudget(?string $store): void
+    {
+        config()->set('authorization.cache.store', $store);
+
+        $this->app?->forgetInstance(ResolutionCache::class);
+
+        $tenant  = new Reference('tenant', 'a');
+        $grants  = app(GrantService::class);
+        $owner   = StubGrantee::query()->create(['id' => 'owner']);
+        $user    = StubGrantee::query()->create(['id' => 'user']);
+        $carried = ['owner' => ['authorization:*', 'posts:*'], 'manager' => ['posts:edit-0', 'posts:edit-1'], 'member' => ['posts:edit-0']];
+
+        Permission::query()->create(['name' => 'authorization:*']);
+        Permission::query()->create(['name' => 'posts:*']);
+
+        foreach (['owner' => 1, 'manager' => 10, 'member' => 20] as $name => $rank) {
+            self::roles()->syncPermissions(Role::query()->create(['name' => $name, 'rank' => $rank]), $carried[$name]);
+        }
+
+        $grants->grantRole($owner, 'owner', tenant: $tenant, includeSubtree: true);
+        $grants->grantRole($user, 'member', tenant: $tenant, includeSubtree: true);
+
+        $this->app?->instance(GrantHook::class, new RecordingGrantHook);
+        $this->app?->instance(GrantRemovalHook::class, new RecordingRemovalHook);
+
+        $swap = static fn (): mixed => $grants->syncRoles($user, ['manager'], actor: ActingContext::for($owner), tenant: $tenant, includeSubtree: true);
+
+        self::assertLessThanOrEqual(self::budget(self::DELEGATED_SWAP_BUDGET), TenantScope::within($tenant, null, static fn (): int => self::queriesOf($swap)));
+        self::assertSame(['manager'], Role::query()->whereIn('id', DB::table('authorizable_roles')->where('authorizable_id', 'user')->pluck('role_id'))->pluck('name')->all());
+    }
+
+    /**
      * Sync the role's permissions in the tenant that owns it.
      *
      * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
@@ -222,8 +277,19 @@ final class SyncQueryBudgetTest extends TestCase
     {
         foreach ($costs as $name => $cost) {
             self::assertSame($cost[0], $cost[1], $name);
-            self::assertLessThanOrEqual($budget, $cost[1], $name);
+            self::assertLessThanOrEqual(self::budget($budget), $cost[1], $name);
         }
+    }
+
+    /**
+     * Return the budget on the database the tests run on.
+     *
+     * @param  int  $budget
+     * @return int
+     */
+    private static function budget(int $budget): int
+    {
+        return \in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true) ? $budget + self::LOCKED_VALIDATION : $budget;
     }
 
     /**
