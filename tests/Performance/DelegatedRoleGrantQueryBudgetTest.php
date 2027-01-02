@@ -7,6 +7,7 @@ namespace Tests\Performance;
 use Illuminate\Support\Facades\DB;
 use PHPUnit\Framework\Attributes\CoversClass;
 use SineMacula\Laravel\Authorization\Administration\ActingContext;
+use SineMacula\Laravel\Authorization\Administration\OperationResource;
 use SineMacula\Laravel\Authorization\Administration\Possession;
 use SineMacula\Laravel\Authorization\Administration\RoleAuthority;
 use SineMacula\Laravel\Authorization\Models\Permission;
@@ -14,6 +15,8 @@ use SineMacula\Laravel\Authorization\Models\Policy;
 use SineMacula\Laravel\Authorization\Models\Role;
 use SineMacula\Laravel\Authorization\Services\GrantService;
 use SineMacula\Laravel\Authorization\Services\RoleService;
+use SineMacula\Laravel\Authorization\Support\GrantScope;
+use SineMacula\Laravel\Authorization\Support\PackagePermissions;
 use SineMacula\Laravel\Authorization\Support\Reference;
 use Tests\Feature\Stubs\StubGrantee;
 use Tests\TestCase;
@@ -37,6 +40,9 @@ use Tests\TestCase;
 #[CoversClass(Possession::class)]
 final class DelegatedRoleGrantQueryBudgetTest extends TestCase
 {
+    /** @var int The most queries a check of a grant to a new grantee makes. */
+    private const int CHECK_BUDGET = 52;
+
     /**
      * Freeze time, since what is live is read as of now, so no call reads more
      * for running across a second.
@@ -106,6 +112,56 @@ final class DelegatedRoleGrantQueryBudgetTest extends TestCase
         $perPolicy = static fn (array $cost): array => [$cost[2] - $cost[1], ($cost[4] - $cost[2]) / 2];
 
         self::assertSame($perPolicy($costs['node']), $perPolicy($costs['platform']));
+    }
+
+    /**
+     * Checking a grant to a grantee that does not exist yet stays within its
+     * budget whatever the role carries, and reads three times less than for a
+     * stored one: its held grant, its row and its rank.
+     *
+     * @return void
+     *
+     * @throws \Throwable
+     */
+    public function testCheckingAGrantToANewGranteeStaysWithinItsBudget(): void
+    {
+        $actor  = self::administrator();
+        $user   = StubGrantee::create(['id' => 'stored']);
+        $tenant = new GrantScope(new Reference('tenant', 't0'));
+        $new    = static fn (Role $role): OperationResource => OperationResource::grantRoleToNewGrantee(StubGrantee::class, $role, $tenant);
+        $stored = static fn (Role $role): OperationResource => OperationResource::grant(PackagePermissions::ROLE_GRANT, $user, $role, $tenant);
+        $few    = self::carrying('few', 'posts', 3);
+        $many   = self::carrying('many', 'posts', 30);
+
+        $cost = self::checkQueriesOf($actor, $new, $few);
+
+        self::assertSame($cost, self::checkQueriesOf($actor, $new, $many));
+        self::assertSame($cost + 3, self::checkQueriesOf($actor, $stored, $few));
+        self::assertLessThanOrEqual(self::CHECK_BUDGET, $cost);
+    }
+
+    /**
+     * Count the queries building and checking the operation of the role makes.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Administration\ActingContext  $actor
+     * @param  \Closure(\SineMacula\Laravel\Authorization\Models\Role): \SineMacula\Laravel\Authorization\Administration\OperationResource  $operation
+     * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
+     * @return int
+     *
+     * @throws \Throwable
+     */
+    private static function checkQueriesOf(ActingContext $actor, \Closure $operation, Role $role): int
+    {
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+
+        self::assertTrue($actor->check($operation($role))->isAllowed());
+
+        $count = \count(DB::getQueryLog());
+
+        DB::disableQueryLog();
+
+        return $count;
     }
 
     /**

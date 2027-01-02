@@ -5,6 +5,7 @@ declare(strict_types = 1);
 namespace SineMacula\Laravel\Authorization\Support;
 
 use Illuminate\Database\Eloquent\Relations\Relation;
+use SineMacula\Laravel\Authorization\Administration\ProspectiveGrantee;
 use SineMacula\Laravel\Authorization\Contracts\AuthorizableMachine;
 use SineMacula\Laravel\Authorization\Enums\GranteeKind;
 use SineMacula\Laravel\Authorization\Enums\GrantPlacement;
@@ -36,16 +37,16 @@ final class GrantLimits
      *
      * @param  \SineMacula\Laravel\Authorization\Enums\GrantPlacement|null  $placement
      * @param  \SineMacula\Laravel\Authorization\Enums\GranteeKind|null  $grantees
-     * @param  \SineMacula\Laravel\Authorization\Support\Reference  $grantee
+     * @param  \SineMacula\Laravel\Authorization\Administration\ProspectiveGrantee|\SineMacula\Laravel\Authorization\Support\Reference  $grantee
      * @param  \SineMacula\Laravel\Authorization\Support\Reference|null  $tenant
      * @return \SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason|null
      */
-    public static function refusal(?GrantPlacement $placement, ?GranteeKind $grantees, Reference $grantee, ?Reference $tenant): ?DecisionReason
+    public static function refusal(?GrantPlacement $placement, ?GranteeKind $grantees, ProspectiveGrantee|Reference $grantee, ?Reference $tenant): ?DecisionReason
     {
         return match (true) {
-            !self::isPlaced($placement, $tenant)                                   => DecisionReason::ADMINISTRATION_PLACEMENT,
-            $grantees === GranteeKind::NON_MACHINE && !self::isNoMachine($grantee) => DecisionReason::ADMINISTRATION_GRANTEE,
-            default                                                                => null,
+            !self::isPlaced($placement, $tenant)                                         => DecisionReason::ADMINISTRATION_PLACEMENT,
+            $grantees === GranteeKind::NON_MACHINE && !self::isNoMachine($grantee->type) => DecisionReason::ADMINISTRATION_GRANTEE,
+            default                                                                      => null,
         };
     }
 
@@ -95,11 +96,11 @@ final class GrantLimits
      * tenant, or null when they allow it.
      *
      * @param  \SineMacula\Laravel\Authorization\Models\Role  $role
-     * @param  \SineMacula\Laravel\Authorization\Support\Reference  $grantee
+     * @param  \SineMacula\Laravel\Authorization\Administration\ProspectiveGrantee|\SineMacula\Laravel\Authorization\Support\Reference  $grantee
      * @param  \SineMacula\Laravel\Authorization\Support\Reference|null  $tenant
      * @return \SineMacula\Laravel\Authorization\Evaluation\Enums\DecisionReason|null
      */
-    public static function refusalOf(Role $role, Reference $grantee, ?Reference $tenant): ?DecisionReason
+    public static function refusalOf(Role $role, ProspectiveGrantee|Reference $grantee, ?Reference $tenant): ?DecisionReason
     {
         return self::refusal($role->placement, $role->grantees, $grantee, $tenant);
     }
@@ -125,12 +126,12 @@ final class GrantLimits
      * Determine whether the grantee's type resolves to a class that is no
      * machine.
      *
-     * @param  \SineMacula\Laravel\Authorization\Support\Reference  $grantee
+     * @param  string  $type
      * @return bool
      */
-    private static function isNoMachine(Reference $grantee): bool
+    private static function isNoMachine(string $type): bool
     {
-        $class = Relation::getMorphedModel($grantee->type) ?? $grantee->type;
+        $class = Relation::getMorphedModel($type) ?? $type;
 
         return \class_exists($class) && !\is_a($class, AuthorizableMachine::class, true);
     }

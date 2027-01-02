@@ -299,21 +299,38 @@ final class OperationConstraints
      */
     private static function ranks(OperationResource $operation, OperationChange $change, Subject $actor): ?array
     {
-        $target = OperationGrantee::model($change->grantee);
+        $held = RankComparison::isComparable($actor) ? self::heldRank($change) : null;
 
-        if ($target === null || !RankComparison::isComparable($actor) || !RankComparison::isComparable($target)) {
-            return null;
-        }
-
-        try {
-            $held = RankComparison::rankAcross($target, $change->scope, $change->revoked);
-        } catch (\Throwable) {
+        if ($held === null) {
             return null;
         }
 
         $granted = $operation->action === PackagePermissions::ROLE_GRANT && $change->target instanceof Role ? $change->target->rank : null;
 
-        return [RankComparison::rankIn($actor, $operation->tenant, $change->scope->application), \min($held ?? \PHP_INT_MAX, $granted ?? \PHP_INT_MAX)];
+        return [RankComparison::rankIn($actor, $operation->tenant, $change->scope->application), \min($held, $granted ?? \PHP_INT_MAX)];
+    }
+
+    /**
+     * Return the most senior rank the grantee holds anywhere the change
+     * reaches, `PHP_INT_MAX` for none, as one that does not exist yet has; or
+     * null when it, or the reach, cannot be read.
+     *
+     * @param  \SineMacula\Laravel\Authorization\Administration\OperationChange  $change
+     * @return int|null
+     */
+    private static function heldRank(OperationChange $change): ?int
+    {
+        if ($change->grantee instanceof ProspectiveGrantee) {
+            return RankComparison::isComparableType($change->grantee->type) ? \PHP_INT_MAX : null;
+        }
+
+        $target = OperationGrantee::model($change->grantee);
+
+        try {
+            return $target !== null && RankComparison::isComparable($target) ? RankComparison::rankAcross($target, $change->scope, $change->revoked) ?? \PHP_INT_MAX : null;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /**
