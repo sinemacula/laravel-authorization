@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.11.0](https://github.com/sinemacula/laravel-authorization/compare/v0.10.2...v0.11.0) (2027-01-02)
+
+
+### Features
+
+* check a role grant to a grantee that does not exist yet ([#329](https://github.com/sinemacula/laravel-authorization/issues/329)) ([48efba9](https://github.com/sinemacula/laravel-authorization/commit/48efba9bffb5044549a581ba53f6546b5e9f2824))
+
 ## [0.10.2](https://github.com/sinemacula/laravel-authorization/compare/v0.10.1...v0.10.2) (2027-01-01)
 
 
